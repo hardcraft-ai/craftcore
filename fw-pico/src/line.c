@@ -25,6 +25,9 @@ void craft_out(const void *p, size_t n) { sink(p, n); }
 void craft_reply(const char *s) { craft_out(s, strlen(s)); }
 bool craft_trusted(void) { return trusted; }
 
+craft_link_t craft_link(void) { return (craft_link_t)sink; }
+void craft_send(craft_link_t link, const char *text) { if (link) ((craft_sink_t)link)(text, strlen(text)); }
+
 void craft_reply_int(int v) {
     char b[16];
     snprintf(b, sizeof b, "%d\n", v);

@@ -32,5 +32,10 @@ void craft_reply_int(int value);
 // True if the current line came over USB or over a paired Bluetooth link. The TCP socket is not trusted: anyone on
 // the network can open it, so nothing that changes the adapter itself is accepted there.
 bool craft_trusted(void);
+// The link the current line came from, to answer on later, outside a handler: a stream of readings the host asked
+// for, a result that takes time. craft_send() on a link that has gone away does nothing.
+typedef const void *craft_link_t;
+craft_link_t craft_link(void);
+void craft_send(craft_link_t link, const char *text);
 // Does `line` start with the word `name`? *arg is set to what follows it, or NULL.
 bool craft_is_cmd(const char *line, const char *name, const char **arg);
