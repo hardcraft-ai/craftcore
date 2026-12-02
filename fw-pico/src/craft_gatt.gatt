@@ -1,0 +1,13 @@
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ | DYNAMIC,
+
+PRIMARY_SERVICE, GATT_SERVICE
+CHARACTERISTIC, GATT_DATABASE_HASH, READ,
+
+// The line protocol service, the same for every Hardcraft adapter.
+// Command: write a line (a ++ command or a line for the device); every write ends a line. Needs an encrypted (paired) link.
+// Response: notifications with the replies. Status: one readable text line (Wi-Fi state, address).
+PRIMARY_SERVICE, B72B0001-CE61-48A9-8A39-81A476335192
+CHARACTERISTIC, B72B0002-CE61-48A9-8A39-81A476335192, WRITE | WRITE_WITHOUT_RESPONSE | DYNAMIC | WRITE_ENCRYPTED,
+CHARACTERISTIC, B72B0003-CE61-48A9-8A39-81A476335192, NOTIFY | DYNAMIC,
+CHARACTERISTIC, B72B0005-CE61-48A9-8A39-81A476335192, READ | DYNAMIC,

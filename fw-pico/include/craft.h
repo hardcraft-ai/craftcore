@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+// craftcore: what every Hardcraft adapter built on a Raspberry Pi Pico has in common. The same line protocol on USB
+// serial, a TCP socket and Bluetooth LE; a name of its own on the network; Wi-Fi settings; firmware update.
+// A device supplies its name and two handlers, calls craft_init() once and craft_poll() from its main loop.
+//
+// Lines starting with "++" are commands. craftcore answers ++id, ++ver, ++fw, ++wifi, ++led, ++rst and ++help itself
+// and hands every other command, and every line that is not a command, to the device.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+
+typedef struct {
+    const char *name;       // lower case, for names on the network: "buscraft" gives buscraft-xxxxxx
+    const char *title;      // for the Bluetooth name, at most 8 characters: "BusCraft" gives BusCraft-xxxxxx
+    const char *what;       // the first words of the ++ver line: "BusCraft GPIB adapter"
+    const char *service;    // DNS-SD service type announced for the TCP socket, e.g. "_scpi-raw"; NULL for none
+    // A command craftcore does not know, without its "++". Return false if the device does not know it either.
+    bool (*command)(const char *line);
+    // A line that is not a command: its bytes (ESC already resolved) and their number.
+    void (*line)(const char *data, size_t len);
+    const char *help;       // the device's own commands for ++help: text ending in "\n"
+} craft_device_t;
+
+void craft_init(const craft_device_t *device);
+void craft_poll(void);
+const craft_device_t *craft_device(void);
+
+// For the handlers: answer on the link the current line came from.
+void craft_out(const void *data, size_t n);
+void craft_reply(const char *text);
+void craft_reply_int(int value);
+// True if the current line came over USB or over a paired Bluetooth link. The TCP socket is not trusted: anyone on
+// the network can open it, so nothing that changes the adapter itself is accepted there.
+bool craft_trusted(void);
+// Does `line` start with the word `name`? *arg is set to what follows it, or NULL.
+bool craft_is_cmd(const char *line, const char *name, const char **arg);

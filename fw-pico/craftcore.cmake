@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+# craftcore for the Raspberry Pi Pico family. Include this file after pico_sdk_init() and call
+#
+#     add_executable(mydevice-pico src/main.c ...)
+#     craft_firmware(mydevice-pico VERSION 0.1.0)
+#
+# The target gets the line protocol on USB serial, and on a board with a radio also on a TCP socket and Bluetooth LE,
+# with identity, Wi-Fi settings and firmware update. On an RP2040 the build also makes the update bootloader and
+# packs two files: <target>-full.uf2 (bootloader and application, for the first installation) and <target>.fw (the
+# application alone, for updates).
+
+set(CRAFTCORE_FW ${CMAKE_CURRENT_LIST_DIR})
+option(CRAFT_WIFI_POWERSAVE "Wi-Fi power saving (battery builds); off = lowest latency" OFF)
+option(CRAFT_BOOT_TEST "Fault injection in the bootloader and the ++fw commands that drive it (update tests only)" OFF)
+set(CRAFT_BOOT_VERSION "1" CACHE STRING "Bootloader version")
+
+function(craft_firmware TARGET)
+    cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
+    if(NOT CF_VERSION)
+        message(FATAL_ERROR "craft_firmware(${TARGET} VERSION x.y.z)")
+    endif()
+    if(PICO_CYW43_SUPPORTED)
+        set(RADIO 1)
+    else()
+        set(RADIO 0)
+    endif()
+
+    target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/src/line.c ${CRAFTCORE_FW}/src/id.c ${CRAFTCORE_FW}/src/fw.c)
+    target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_FW}/include ${CRAFTCORE_FW}/src ${CRAFTCORE_FW}/boot ${CRAFTCORE_FW}/config)
+    target_compile_definitions(${TARGET} PRIVATE
+        CRAFT_VERSION="${CF_VERSION}"
+        CRAFT_TARGET="${PICO_BOARD}"
+        CRAFT_RADIO=${RADIO}
+        CRAFT_BOOTLOADER=$<BOOL:${PICO_RP2040}>
+        CRAFT_BOOT_TEST=$<BOOL:${CRAFT_BOOT_TEST}>
+        CRAFT_WIFI_POWERSAVE=$<BOOL:${CRAFT_WIFI_POWERSAVE}>
+        PICO_STDIO_DEFAULT_CRLF=0
+    )
+    target_link_libraries(${TARGET} pico_stdlib pico_flash pico_unique_id hardware_watchdog)
+    if(RADIO)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/src/net.c ${CRAFTCORE_FW}/src/ble.c)
+        target_link_libraries(${TARGET} pico_cyw43_arch_lwip_poll pico_lwip_mdns pico_btstack_ble pico_btstack_cyw43
+            pico_mbedtls pico_rand)
+        pico_btstack_make_gatt_header(${TARGET} PRIVATE "${CRAFTCORE_FW}/src/craft_gatt.gatt")
+    endif()
+    pico_enable_stdio_usb(${TARGET} 1)
+    pico_enable_stdio_uart(${TARGET} 0)
+    pico_add_extra_outputs(${TARGET})
+
+    if(PICO_RP2040)
+        # The application runs behind the update bootloader: it is linked to start at slot A instead of the start of
+        # flash, and without the second stage boot code, which the bootloader image carries. The linker script is the
+        # SDK's own with those two changes, made at configure time.
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/boot/sha256.c)
+        file(READ ${PICO_SDK_PATH}/src/rp2_common/pico_crt0/rp2040/memmap_default.ld APP_LD)
+        string(REPLACE "INCLUDE \"pico_flash_region.ld\"" "FLASH(rx) : ORIGIN = 0x10008000, LENGTH = 0xEE000" APP_LD "${APP_LD}")
+        string(REGEX REPLACE "\\.boot2 : {[^}]*} > FLASH" "/DISCARD/ : { *(.boot2) }" APP_LD "${APP_LD}")
+        string(REGEX REPLACE "ASSERT\\(__boot2_end__[^\"]*\"[^\"]*\"\\)" "" APP_LD "${APP_LD}")
+        file(WRITE ${CMAKE_BINARY_DIR}/craft_app.ld "${APP_LD}")
+        pico_set_linker_script(${TARGET} ${CMAKE_BINARY_DIR}/craft_app.ld)
+
+        if(NOT TARGET craft-boot)
+            add_executable(craft-boot ${CRAFTCORE_FW}/boot/main.c ${CRAFTCORE_FW}/boot/sha256.c)
+            target_include_directories(craft-boot PRIVATE ${CRAFTCORE_FW}/boot)
+            target_compile_definitions(craft-boot PRIVATE BOOT_TEST=$<BOOL:${CRAFT_BOOT_TEST}>)
+            target_compile_options(craft-boot PRIVATE -Wall -Wextra -Os)
+            target_link_libraries(craft-boot pico_runtime hardware_flash hardware_watchdog pico_bootrom)
+            pico_add_extra_outputs(craft-boot)
+        endif()
+
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_custom_target(${TARGET}-images ALL
+            COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_FW}/tools/fwimage.py
+                    --boot craft-boot.bin --app ${TARGET}.bin --version ${CF_VERSION} --boot-version ${CRAFT_BOOT_VERSION}
+                    --target ${PICO_BOARD} --uf2 ${TARGET}-full.uf2 --fw ${TARGET}.fw
+            DEPENDS ${TARGET} craft-boot ${CRAFTCORE_FW}/tools/fwimage.py
+            WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+    endif()
+endfunction()

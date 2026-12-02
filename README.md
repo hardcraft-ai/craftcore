@@ -1,0 +1,68 @@
+# craftcore
+
+What every [Hardcraft](https://hardcraft.ai) adapter has in common, kept in one place: a device that is built on it
+brings only what makes it that device.
+
+> **Status:** taken out of [BusCraft](https://github.com/hardcraft-ai/buscraft) in December 2026, where all of it was
+> written and tested first. BusCraft is the first device built on it, [ObdCraft](https://github.com/hardcraft-ai/obdcraft)
+> the second.
+
+## What a device gets
+
+For a Raspberry Pi Pico (`fw-pico/`):
+
+- **One line protocol on every link:** USB serial, a TCP socket (port 5025) and Bluetooth LE. Lines starting with
+  `++` are commands; every other line belongs to the device.
+- **A name of its own:** `mydevice-xxxxxx`, from the board's serial number. It is the host name, the mDNS name and
+  the end of the Bluetooth name, and `++id` prints it. A UDP datagram `++id` to port 5025, usually broadcast, is
+  answered by every adapter on the network.
+- **Wi-Fi settings** that can only be changed over USB or Bluetooth, stored encrypted.
+- **Firmware update** over the same protocol (`++fw`), on the RP2040 through a bootloader with a staging slot: a new
+  image starts on trial and the previous one comes back by itself if it is not confirmed.
+- A watchdog, and the tools to pack, send and test images.
+
+Boards without a radio get the same over USB alone.
+
+## Using it
+
+```cmake
+# after pico_sdk_init()
+include(FetchContent)
+FetchContent_Declare(craftcore GIT_REPOSITORY https://github.com/hardcraft-ai/craftcore.git GIT_TAG <commit>)
+FetchContent_MakeAvailable(craftcore)
+include(${craftcore_SOURCE_DIR}/fw-pico/craftcore.cmake)
+
+add_executable(mydevice-pico src/main.c)
+craft_firmware(mydevice-pico VERSION 0.1.0)
+```
+
+```c
+#include "craft.h"
+
+static bool command(const char *line) { /* "++" commands of the device; false if unknown */ }
+static void line(const char *data, size_t len) { /* every other line */ }
+
+int main(void) {
+    static const craft_device_t device = { .name = "mydevice", .title = "MyDevice", .what = "MyDevice adapter",
+                                           .command = command, .line = line, .help = "++mine ...\n" };
+    craft_init(&device);
+    for (;;) craft_poll();
+}
+```
+
+[fw-pico/include/craft.h](fw-pico/include/craft.h) is the whole interface.
+
+## What has been tested, and on what
+
+| | |
+|---|---|
+| Line protocol on USB, TCP and Bluetooth; identity; discovery | In BusCraft on a Pico W (RP2040) with an instrument, and on a Pico 2 W (RP2350) without one |
+| Update bootloader (RP2040) | In BusCraft on a Pico W: updates over USB and Bluetooth, return of an unconfirmed image, 42 restarts injected into the exchange |
+| After the move into this repository | See the commit log: each claim above is repeated there as it is repeated on hardware |
+| Boards without a radio | Builds; not run |
+| RP2350 update through the ROM's partitions | Not written |
+
+## Licences
+
+Code Apache-2.0 ([LICENSE](LICENSE)). Original work only, as in every Hardcraft repository: no vendor code, no
+copied documents.
