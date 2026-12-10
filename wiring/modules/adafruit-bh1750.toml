@@ -1,0 +1,23 @@
+# Adafruit BH1750 light sensor with STEMMA QT / Qwiic connectors. Qwiic cable colours.
+id = "adafruit-bh1750"
+name = "BH1750 STEMMA QT"
+what = "light"
+maker = "Adafruit"
+part = "4681"
+size = [25.4, 17.8]
+colour = "#1b1b1f"
+supply = [3.0, 5.0]
+io = 3.3
+i2c = ["0x23", "0x5C"]
+verified = "maker"
+
+[[connector]]
+name = "J1"
+type = "qwiic"
+cable = true
+pins = [
+  { n = 1, name = "GND", kind = "ground", wire = "black" },
+  { n = 2, name = "V+", kind = "supply", wire = "red" },
+  { n = 3, name = "SDA", kind = "data", wire = "blue" },
+  { n = 4, name = "SCL", kind = "clock", wire = "yellow" },
+]

@@ -1,0 +1,24 @@
+# HLK-LD2410C: 24 GHz presence radar, 5-pin 2.54 mm header. Supply 5 V, its serial port and OUT at 3.3 V.
+id = "hilink-ld2410c"
+name = "LD2410C"
+what = "presence radar 24 GHz"
+maker = "Hi-Link"
+part = "HLK-LD2410C"
+size = [22, 16]
+colour = "#24527a"
+supply = [5.0, 12.0]
+io = 3.3
+supply_ma = 80
+verified = "no"
+verified_note = "pin order from memory of the maker's manual; check the header's print"
+
+[[connector]]
+name = "J1"
+type = "header"
+pins = [
+  { n = 1, name = "VCC", kind = "supply" },
+  { n = 2, name = "GND", kind = "ground" },
+  { n = 3, name = "TX", kind = "out" },
+  { n = 4, name = "RX", kind = "in" },
+  { n = 5, name = "OUT", kind = "out" },
+]

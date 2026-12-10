@@ -23,6 +23,9 @@ For a Raspberry Pi Pico (`fw-pico/`):
 
 Boards without a radio get the same over USB alone.
 
+And for builds made of ready-made modules on jumper wires, [wiring](wiring): the wiring as data, drawn as a map of
+wires in jumper colours, checked, and turned into the firmware's pin header and a KiCad schematic.
+
 ## Using it
 
 ```cmake
