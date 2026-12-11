@@ -66,6 +66,7 @@
   </select>
   <button class="primary" id="usb">Connect USB</button>
   <button id="ble">Bluetooth</button>
+  <button class="primary" id="net" hidden>Connect</button>
 </header>
 <main>
   <section class="term">
@@ -78,6 +79,18 @@
     </form>
   </section>
   <aside>
+    <div id="netinfo" hidden>
+      <h2>Over Wi-Fi</h2>
+      <p class="muted">This page comes from the device itself and talks to it over the network. Reading and commands work;
+        Wi-Fi settings and firmware are changed over USB or Bluetooth only, from
+        <a href="https://hardcraft-ai.github.io/craftcore/">the console on the web</a>.</p>
+    </div>
+    <div id="mine" hidden>
+      <h2>Your devices on Wi-Fi</h2>
+      <p class="muted">Seen in this browser over USB or Bluetooth. Each serves this console itself:</p>
+      <ul id="minelist"></ul>
+    </div>
+    <div id="offline">
     <h2>Try it with a Raspberry Pi Pico</h2>
     <ol>
       <li>Hold the <b>BOOTSEL</b> button on the Pico and plug it into this computer. A drive called <code>RPI-RP2</code> (Pico 2: <code>RP2350</code>) appears.</li>
@@ -117,6 +130,7 @@
     <h2>Any serial device</h2>
     <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
       before connecting. Lines end in a newline.</p>
+    </div>
 
     <h2>What it needs</h2>
     <p class="muted" id="support">Chrome or Edge on a computer. Firefox and Safari do not let a page use a serial port or Bluetooth.</p>
@@ -194,6 +208,25 @@ async function openUsb(port, baud) {
   return l;
 }
 
+// The device's own page: its WebSocket at /ws is a line link like the TCP socket
+function openNet() {
+  return new Promise((ok, fail) => {
+    const sock = new WebSocket(`ws://${location.host}/ws`);
+    sock.binaryType = 'arraybuffer';
+    const dec = new TextDecoder();
+    const l = {
+      kind: 'net', sock,
+      // a browser frame of a line: at most 125 bytes each, the device's limit
+      async write(t) { const b = enc.encode(t); for (let i = 0; i < b.length; i += 120) sock.send(b.slice(i, i + 120)); },
+      async close() { sock.close(); },
+    };
+    sock.onmessage = (ev) => received(typeof ev.data === 'string' ? ev.data : dec.decode(ev.data, { stream: true }));
+    sock.onopen = () => ok(l);
+    sock.onerror = () => fail(new Error('no WebSocket at ' + location.host));
+    sock.onclose = () => { if (link === l) disconnect('the connection closed'); };
+  });
+}
+
 async function openBle(device) {
   const server = await device.gatt.connect();
   const service = await server.getPrimaryService(BLE.service);
@@ -211,6 +244,7 @@ async function openBle(device) {
 }
 
 // ---------------------------------------------------------------- connecting
+const LINKS = { usb: 'USB', ble: 'Bluetooth', net: 'Wi-Fi' };
 let craft = false;   // a Hardcraft device: answers ++id
 let busy = false;    // an update or an installation is under way
 function state(text) {
@@ -219,8 +253,9 @@ function state(text) {
   $('line').disabled = $('go').disabled = !on;
   $('usb').textContent = link && link.kind === 'usb' ? 'Disconnect' : 'Connect USB';
   $('ble').textContent = link && link.kind === 'ble' ? 'Disconnect' : 'Bluetooth';
-  $('usb').disabled = !!link && link.kind !== 'usb';
-  $('ble').disabled = !!link && link.kind !== 'ble';
+  $('usb').disabled = !('serial' in navigator) || (!!link && link.kind !== 'usb');
+  $('ble').disabled = !navigator.bluetooth || (!!link && link.kind !== 'ble');
+  $('net').textContent = link && link.kind === 'net' ? 'Disconnect' : 'Connect';
   $('bootsel').disabled = !(on && link.kind === 'usb');
   $('update').disabled = !(on && link.kind === 'usb' && craft);
   if (!on) $('quick').replaceChildren();
@@ -230,12 +265,14 @@ async function hello(quiet = false) {
   // Is it a Hardcraft device? Then name it and make a button for each of its commands.
   const id = await ask('++id', { wait: 1200 });
   craft = !!id && !id.startsWith('error') && /fw-/.test(id);
-  if (!craft) { state(`<b>${link.kind === 'usb' ? 'serial port' : 'Bluetooth'}</b> open`); log('connected; it did not answer ++id, so this is a plain terminal', 'i'); return; }
+  if (!craft) { state(`<b>${LINKS[link.kind]}</b> open`); log('connected; it did not answer ++id, so this is a plain terminal', 'i'); return; }
   if (!quiet) log(id);
-  state(`<b>${id.split(',')[0]}</b> · ${link.kind === 'usb' ? 'USB' : 'Bluetooth'}`);
+  state(`<b>${id.split(',')[0]}</b> · ${LINKS[link.kind]}`);
   // ++help answers with a line from craftcore and one from the device: take what comes in half a second
   const help = await gather('++help', 600);
-  const cmds = [...new Set(help.join(' ').match(/\+\+[a-z]+/g) || [])];
+  // over Wi-Fi the device takes no changes to itself: no buttons for those
+  const cmds = [...new Set(help.join(' ').match(/\+\+[a-z]+/g) || [])].filter((c) => link.kind !== 'net' || !['++fw', '++wifi', '++bootsel'].includes(c));
+  if (cmds.includes('++wifi') && link.kind !== 'net') remember(id, (await gather('++wifi', 500)).join(' '));
   $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => send(c); return b; }));
 }
 
@@ -272,6 +309,32 @@ $('ble').onclick = async () => {
     await hello();
   } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
+
+// ---------------------------------------------------------------- devices on Wi-Fi
+// "wifi Home: up, 192.168.1.57 port 5025 (hello-5678f0.local), console http://hello-5678f0.local/": kept in this browser
+function remember(id, status) {
+  const name = id.split(',')[0];
+  const m = status.match(/up, ([0-9.]+) port \d+ \(([\w-]+\.local)\)/);
+  const all = JSON.parse(localStorage.getItem('craft-devices') || '{}');
+  if (m) {
+    all[name] = { ip: m[1], local: m[2], seen: new Date().toISOString().slice(0, 10), web: /console http/.test(status) };
+    log(`on Wi-Fi: ${m[2]} (${m[1]})` + (all[name].web ? `: http://${m[2]}/ serves this console` : ''), 'i');
+  } else if (/wifi off/.test(status)) {
+    log('Wi-Fi is not set up: ++wifi "network" password', 'i');
+  }
+  localStorage.setItem('craft-devices', JSON.stringify(all));
+  showMine();
+}
+function showMine() {
+  const all = JSON.parse(localStorage.getItem('craft-devices') || '{}');
+  const rows = Object.entries(all).filter(([, d]) => d.web);
+  $('mine').hidden = !rows.length || serving;
+  $('minelist').replaceChildren(...rows.map(([name, d]) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<a href="http://${d.local}/">${name}</a> <span class="muted">or <a href="http://${d.ip}/">${d.ip}</a>, seen ${d.seen}</span>`;
+    return li;
+  }));
+}
 
 // ---------------------------------------------------------------- typing
 const history = JSON.parse(localStorage.getItem('craft-console-history') || '[]');
@@ -491,6 +554,20 @@ if (!can.length) $('support').innerHTML = '<span class="warn">This browser canno
 if (!('serial' in navigator)) { $('usb').disabled = true; $('baud').disabled = true; }
 if (!navigator.bluetooth) $('ble').disabled = true;
 if (!navigator.usb) $('install').disabled = $('installfile').disabled = true;
+// Served by a device itself (plain http, not this computer): connect to it over its WebSocket, and leave out what
+// needs USB or Bluetooth
+const serving = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+if (serving) {
+  for (const id of ['usb', 'ble', 'baud', 'offline']) $(id).hidden = true;
+  $('net').hidden = $('netinfo').hidden = false;
+  $('support').textContent = 'Any browser that runs this page.';
+  $('net').onclick = async () => {
+    if (link) return disconnect('disconnected');
+    try { link = await openNet(); state('connected'); await hello(); } catch (e) { log(e.message, 'e'); }
+  };
+  $('net').click();
+}
+showMine();
 state('not connected');
 // Ports allowed before come back when they are plugged in again
 if ('serial' in navigator) navigator.serial.addEventListener('connect', () => { if (!link && !busy) log('a device you allowed before is plugged in: Connect USB', 'i'); });

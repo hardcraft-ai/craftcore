@@ -13,6 +13,11 @@ dependencies, nothing to install. Served from main at **https://hardcraft-ai.git
 - **Install** writes a `.uf2` onto a Pico in BOOTSEL through its boot ROM's own USB interface (PICOBOOT, over
   WebUSB): erased, written and read back sector by sector, then the Pico restarts. Nothing to drag. Windows needs a
   driver for that interface on an RP2040; there the drive is the way.
+- **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
+  (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
+  TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console
+  meets a device over USB or Bluetooth it asks `++wifi` and keeps the device's name and address in the browser:
+  "Your devices on Wi-Fi" links to each. No fixed address is needed, nor anything in the cloud.
 - The first steps with a new Pico, and the [hello](../examples/hello) firmware for each board, are on the page.
 
 Chrome and Edge on a computer have both interfaces; Chrome on Android has Web Bluetooth. Firefox and Safari have

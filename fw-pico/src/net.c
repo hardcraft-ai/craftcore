@@ -11,6 +11,7 @@
 #include "id.h"
 #include "craft.h"
 #include "line.h"
+#include "web.h"
 #include "lwip/apps/mdns.h"
 #include "lwip/tcp.h"
 #include "lwip/udp.h"
@@ -278,6 +279,7 @@ void net_poll(void) {
         if (link == CYW43_LINK_UP) {
             cyw43_wifi_pm(&cyw43_state, WIFI_PM);
             start_server();
+            web_start();
             mdns_resp_announce(netif_default);
         }
     }
@@ -298,6 +300,7 @@ void net_poll(void) {
         tcp_unsent = false;
         if (client) tcp_output(client);
     }
+    web_poll();
     ble_poll();
 }
 
@@ -334,8 +337,8 @@ void net_status(char *buf, size_t n) {
                   : link == CYW43_LINK_BADAUTH ? "wrong password" : link == CYW43_LINK_NONET ? "network not found"
                   : link == CYW43_LINK_FAIL ? "failed" : "down";
     if (link == CYW43_LINK_UP)
-        snprintf(buf, n, "wifi %s: up, %s port %d (%s.local)%s\n", cfg.ssid, ip4addr_ntoa(netif_ip4_addr(netif_default)),
-                 NET_PORT, id_name(), client ? ", client connected" : "");
+        snprintf(buf, n, "wifi %s: up, %s port %d (%s.local), console http://%s.local/%s\n", cfg.ssid,
+                 ip4addr_ntoa(netif_ip4_addr(netif_default)), NET_PORT, id_name(), id_name(), client ? ", client connected" : "");
     else
         snprintf(buf, n, "wifi %s: %s\n", cfg.ssid, s);
 }

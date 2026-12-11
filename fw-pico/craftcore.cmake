@@ -38,7 +38,17 @@ function(craft_firmware TARGET)
     )
     target_link_libraries(${TARGET} pico_stdlib pico_flash pico_unique_id hardware_watchdog)
     if(RADIO)
-        target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/src/net.c ${CRAFTCORE_FW}/src/ble.c)
+        # The console, served by the device itself at http://NAME.local/ (src/web.c): gzipped into a header
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(PAGE ${CMAKE_CURRENT_BINARY_DIR}/craft_page/craft_page.h)
+        add_custom_command(OUTPUT ${PAGE}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/craft_page
+            COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_FW}/tools/embed.py ${CRAFTCORE_FW}/../console/index.html ${PAGE} craft_page_gz
+            DEPENDS ${CRAFTCORE_FW}/../console/index.html ${CRAFTCORE_FW}/tools/embed.py)
+        add_custom_target(${TARGET}-page DEPENDS ${PAGE})
+        add_dependencies(${TARGET} ${TARGET}-page)
+        target_include_directories(${TARGET} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/craft_page)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/src/net.c ${CRAFTCORE_FW}/src/ble.c ${CRAFTCORE_FW}/src/web.c)
         target_link_libraries(${TARGET} pico_cyw43_arch_lwip_poll pico_lwip_mdns pico_btstack_ble pico_btstack_cyw43
             pico_mbedtls pico_rand)
         pico_btstack_make_gatt_header(${TARGET} PRIVATE "${CRAFTCORE_FW}/src/craft_gatt.gatt")

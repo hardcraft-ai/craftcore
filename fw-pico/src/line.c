@@ -62,7 +62,7 @@ bool craft_is_cmd(const char *line, const char *name, const char **arg) {
 
 #if CRAFT_RADIO
 static void wifi(const char *a) {
-    char b[96];
+    char b[192];
     if (a && !trusted) {
         craft_reply("error: Wi-Fi settings can only be changed over USB or Bluetooth\n");
         return;
