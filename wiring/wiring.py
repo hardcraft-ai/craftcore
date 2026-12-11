@@ -691,7 +691,7 @@ def schematic(build, parts, ctrl, nets, out_dir):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("wiring")
-    ap.add_argument("--modules", action="append", default=[], help="another folder of module files")
+    ap.add_argument("--modules", action="append", default=[], help="another folder of module files (before the build's modules/, MODULECRAFT_PATH and ModuleCraft)")
     ap.add_argument("--schematic", action="store_true", help="also make the KiCad schematic with pcbcraft")
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     a = ap.parse_args()
@@ -702,7 +702,9 @@ def main():
     build["_date"] = a.date
     r = subprocess.run(["git", "-C", bdir, "describe", "--always", "--dirty"], capture_output=True, text=True)
     build["_rev"] = r.stdout.strip() if r.returncode == 0 else ""
-    dirs = a.modules + [os.path.join(bdir, "modules"), os.path.join(HERE, "modules")]
+    mc = os.environ.get("MODULECRAFT", os.path.join(os.path.dirname(os.path.dirname(HERE)), "modulecraft"))
+    own = [d for d in os.environ.get("MODULECRAFT_PATH", "").split(":") if d]
+    dirs = a.modules + [os.path.join(bdir, "modules")] + own + [os.path.join(mc, "modules")]   # ModuleCraft's registry
     try:
         parts, ctrl, nets = resolve(build, dirs)
         checks = check(parts, ctrl, nets)

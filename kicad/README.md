@@ -1,6 +1,6 @@
 # KiCad library
 
-Symbols (and later footprints) for parts KiCad's own libraries do not have, used by the [sheet archive](../sheets).
+Symbols (and later footprints) for parts KiCad's own libraries do not have, used by the module sheets of [ModuleCraft](https://github.com/hardcraft-ai/modulecraft).
 Drawn by us from the makers' pin tables.
 
 | symbol | part | footprint |
