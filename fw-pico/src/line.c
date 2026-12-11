@@ -20,6 +20,23 @@ static const craft_device_t *dev;
 static craft_sink_t sink;       // replies go to the stream whose line is being handled
 static bool trusted;
 
+// The board's LED: on a Pico W it sits on the radio chip, on a Pico at PICO_DEFAULT_LED_PIN.
+#if CRAFT_RADIO
+void craft_led(bool on) { net_led(on); }
+bool craft_led_state(void) { return net_led_state(); }
+#elif defined(PICO_DEFAULT_LED_PIN)
+static bool led_on, led_ready;
+void craft_led(bool on) {
+    if (!led_ready) { gpio_init(PICO_DEFAULT_LED_PIN); gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT); led_ready = true; }
+    gpio_put(PICO_DEFAULT_LED_PIN, on);
+    led_on = on;
+}
+bool craft_led_state(void) { return led_on; }
+#else
+void craft_led(bool on) { (void)on; }
+bool craft_led_state(void) { return false; }
+#endif
+
 const craft_device_t *craft_device(void) { return dev; }
 void craft_out(const void *p, size_t n) { sink(p, n); }
 void craft_reply(const char *s) { craft_out(s, strlen(s)); }
@@ -90,12 +107,12 @@ static void command(const char *line) {
 #if CRAFT_RADIO
     } else if (craft_is_cmd(line, "wifi", &a)) {
         wifi(a);
-    } else if (craft_is_cmd(line, "led", &a)) {
-        if (a) net_led(atoi(a) != 0); else craft_reply_int(net_led_state());
 #else
     } else if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no radio on this board\n");
 #endif
+    } else if (craft_is_cmd(line, "led", &a)) {
+        if (a) craft_led(atoi(a) != 0); else craft_reply_int(craft_led_state());
     } else if (craft_is_cmd(line, "help", &a)) {
         craft_reply("++id (name on the network, serial number)  ++ver  ++fw (firmware update state)  "
                     "++wifi [ssid password | off]  ++led [0|1]  ++rst  ++help\n");

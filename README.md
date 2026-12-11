@@ -23,6 +23,10 @@ For a Raspberry Pi Pico (`fw-pico/`):
 
 Boards without a radio get the same over USB alone.
 
+And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
+any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
+try a Pico in a minute.
+
 And for builds made of ready-made modules on jumper wires, [wiring](wiring): the wiring as data, drawn as a map of
 wires in jumper colours, checked, and turned into the firmware's pin header and a KiCad schematic.
 

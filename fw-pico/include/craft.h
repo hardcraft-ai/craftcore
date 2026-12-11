@@ -37,5 +37,8 @@ bool craft_trusted(void);
 typedef const void *craft_link_t;
 craft_link_t craft_link(void);
 void craft_send(craft_link_t link, const char *text);
+// The board's own LED (++led): on a Pico W through the radio chip, on a Pico at its LED pin; nothing elsewhere.
+void craft_led(bool on);
+bool craft_led_state(void);
 // Does `line` start with the word `name`? *arg is set to what follows it, or NULL.
 bool craft_is_cmd(const char *line, const char *name, const char **arg);

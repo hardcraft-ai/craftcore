@@ -1,0 +1,79 @@
+name: console
+
+# The console (console/index.html) and the hello firmware it offers for a first try (examples/hello), built for
+# every Pico. Pull requests and branches build the firmware; main also publishes the page with the files on
+# GitHub Pages, so that https://hardcraft-ai.github.io/craftcore/ always serves the console of main.
+on:
+  pull_request:
+  push:
+    branches: [main, "wip/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hello:
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [pico, pico_w, pico2, pico2_w]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+      - uses: actions/cache@v4
+        with:
+          path: pico-sdk
+          key: pico-sdk-2.2.0
+      - name: Pico SDK
+        run: test -d pico-sdk/src || (git clone -q --depth 1 --branch 2.2.0 https://github.com/raspberrypi/pico-sdk.git && git -C pico-sdk submodule update -q --init --depth 1)
+      - name: build
+        run: |
+          cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=$PWD/pico-sdk -DPICO_BOARD=${{ matrix.board }} -DCMAKE_BUILD_TYPE=Release
+          ninja -C build
+      # One file to drop on the Pico's drive: on an RP2040 the bootloader and the program together, so that the
+      # console can update it later; on an RP2350 the program alone (no update bootloader there yet).
+      - name: pack
+        run: |
+          mkdir -p fw
+          if [ -f build/hello-full.uf2 ]; then cp build/hello-full.uf2 fw/hello-${{ matrix.board }}.uf2; cp build/hello.fw fw/hello-${{ matrix.board }}.fw
+          else cp build/hello.uf2 fw/hello-${{ matrix.board }}.uf2; fi
+          ls -l fw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hello-${{ matrix.board }}
+          path: fw
+
+  page:
+    if: github.ref == 'refs/heads/main'
+    needs: hello
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: the site
+        run: |
+          mkdir -p site/fw
+          cp console/index.html site/
+          cp art/hello-*/* site/fw/
+          printf 'User-agent: *\nAllow: /\n' > site/robots.txt
+          ls -l site site/fw
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

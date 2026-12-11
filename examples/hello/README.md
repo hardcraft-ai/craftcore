@@ -1,0 +1,37 @@
+# hello: a Pico to try
+
+The smallest device built on craftcore, made to be tried from a browser with nothing installed:
+
+1. Hold BOOTSEL on a Raspberry Pi Pico and plug it in; a drive appears.
+2. Drop the `.uf2` for the board on it (from [the console](https://hardcraft-ai.github.io/craftcore/), or built here).
+3. Open the console in Chrome or Edge, press **Connect USB** and type.
+
+| command | what it does |
+| --- | --- |
+| `++blink [ms]` | blinks the LED every ms milliseconds; `0` stops |
+| `++temp` | the chip's own temperature in °C (a few degrees above the room: the chip warms itself) |
+| `++adc N` | the voltage on ADC input N, 0..2 = GP26..GP28 |
+| `++pin N [0\|1\|in\|up\|down]` | sets GPIO N high or low, or makes it an input with a pull; alone, reads it |
+| `++watch [ms]` | a line `temp 24.6` every ms milliseconds, until `++watch 0` |
+| `++bootsel` | restarts into the Pico's drive, for the next `.uf2` |
+| any other line | is answered `hello, ` and the line |
+
+And what every craftcore device has: `++id`, `++ver`, `++led`, `++fw`, `++rst`, `++help`; on a Pico W and Pico 2 W
+also `++wifi` and Bluetooth (the console's **Bluetooth** button).
+
+GP23, GP24, GP25 and GP29 run the board itself (power, USB sensing, LED, radio) and are only read. On a Pico 2 an
+input with a pull-down may still read 1: the RP2350's input pads can hold a pin high against a weak pull-down (an
+erratum of the chip); use an external resistor of 10 kΩ or less to ground, or a pull-up.
+
+## Building
+
+```sh
+cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico   # pico_w, pico2, pico2_w
+ninja -C build
+```
+
+On an RP2040 (Pico, Pico W) `hello-full.uf2` is the first installation: the update bootloader and the program. After
+that the console updates it over USB from `hello.fw`. On an RP2350 (Pico 2) `hello.uf2` goes on the drive each time.
+
+To make it your own device, copy `main.c` and `CMakeLists.txt`, give the device its name, and fetch craftcore as its
+[README](../../README.md#using-it) shows.

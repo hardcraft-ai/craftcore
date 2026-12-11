@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardcraft console</title>
+<meta name="description" content="A serial console in the browser: talk to a Raspberry Pi Pico or any serial device over USB or Bluetooth, update its firmware. Nothing to install.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2337c47a'/%3E%3C/svg%3E">
+<!-- SPDX-License-Identifier: Apache-2.0. craftcore's console: one file, no dependencies. USB over Web Serial,
+     Bluetooth LE over Web Bluetooth, the line protocol of Hardcraft devices, and a plain terminal for anything else. -->
+<style>
+  :root { --bg: #f7f6f2; --fg: #1b1d1f; --muted: #6b6f73; --line: #dcd9d0; --panel: #fff; --accent: #1f7a4d; --accent-fg: #fff;
+          --err: #b3261e; --sent: #1f5fa8; --code: #efede6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141516; --fg: #e9e9e6; --muted: #9a9d9f; --line: #2e3033; --panel: #1c1d1f; --accent: #37c47a; --accent-fg: #0d1f15;
+            --err: #ff8a80; --sent: #7ab8ff; --code: #222427; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; text-decoration: none; color: var(--fg); }
+  header .brand svg { flex: none; }
+  #status { color: var(--muted); font-size: 14px; flex: 1; min-width: 140px; }
+  #status b { color: var(--fg); font-weight: 600; }
+  button, select { font: inherit; font-size: 15px; padding: 7px 13px; border-radius: 8px; border: 1px solid var(--line);
+                   background: var(--panel); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 1fr) auto; } }
+  .term { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  #log { flex: 1; margin: 0; padding: 12px 16px; overflow: auto; font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+         white-space: pre-wrap; word-break: break-word; min-height: 200px; }
+  #log .s { color: var(--sent); } #log .e { color: var(--err); } #log .i { color: var(--muted); }
+  .quick { display: flex; gap: 6px; padding: 0 16px 8px; flex-wrap: wrap; }
+  .quick button { padding: 4px 10px; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+  form { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
+  #line { flex: 1; min-width: 0; font: 15px ui-monospace, Menlo, Consolas, monospace; padding: 8px 10px; border-radius: 8px;
+          border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+  aside { overflow: auto; padding: 14px 16px 24px; font-size: 15px; }
+  aside h2 { font-size: 15px; margin: 18px 0 6px; }
+  aside h2:first-child { margin-top: 0; }
+  aside p, aside li { color: var(--fg); margin: 4px 0; }
+  aside ol { padding-left: 20px; margin: 4px 0; }
+  aside .muted { color: var(--muted); font-size: 14px; }
+  aside code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+  .boards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+  .boards a { display: block; text-align: center; padding: 7px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+              text-decoration: none; color: var(--fg); font-size: 14px; }
+  .boards a:hover { border-color: var(--accent); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  #progress { width: 100%; height: 8px; display: none; }
+  .warn { color: var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="https://hardcraft.ai" title="Hardcraft"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#111"/><circle cx="16" cy="16" r="5" fill="#37c47a"/></svg>Hardcraft console</a>
+  <span id="status">not connected</span>
+  <select id="baud" title="Speed of a USB serial adapter's UART (a Pico on USB ignores it)">
+    <option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option>
+    <option>230400</option><option>460800</option><option>921600</option><option>1000000</option>
+  </select>
+  <button class="primary" id="usb">Connect USB</button>
+  <button id="ble">Bluetooth</button>
+</header>
+<main>
+  <section class="term">
+    <pre id="log" aria-live="polite"><span class="i">Connect a device. Lines go to it as you type them; lines starting with ++ are commands of a Hardcraft device.
+</span></pre>
+    <div class="quick" id="quick"></div>
+    <form id="send">
+      <input id="line" placeholder="++help" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
+      <button class="primary" id="go" disabled>Send</button>
+    </form>
+  </section>
+  <aside>
+    <h2>Try it with a Raspberry Pi Pico</h2>
+    <ol>
+      <li>Hold the <b>BOOTSEL</b> button on the Pico and plug it into this computer. A drive called <code>RPI-RP2</code> (Pico 2: <code>RP2350</code>) appears.</li>
+      <li>Download the file for your board and drag it onto that drive:
+        <div class="boards">
+          <a href="fw/hello-pico.uf2" download>Pico</a>
+          <a href="fw/hello-pico_w.uf2" download>Pico W</a>
+          <a href="fw/hello-pico2.uf2" download>Pico 2</a>
+          <a href="fw/hello-pico2_w.uf2" download>Pico 2 W</a>
+        </div>
+        <span class="muted">The drive goes away by itself: the Pico now runs <i>hello</i>.</span></li>
+      <li>Press <b>Connect USB</b> above and choose the Pico (<i>Hardcraft hello</i>, or a port named usbmodem / ttyACM / COM).</li>
+      <li>Try <code>++temp</code>, <code>++blink 200</code>, <code>++watch 1000</code>, <code>++pin 15 up</code> and <code>++pin 15</code>, or just type <code>hi</code>.</li>
+    </ol>
+    <p class="muted">Nothing is installed: the file is the Pico's whole program, and the browser talks to its USB port.
+      <a href="https://github.com/hardcraft-ai/craftcore/tree/main/examples/hello">Its source</a> is short; make it yours.</p>
+
+    <h2>Firmware</h2>
+    <div class="row">
+      <button id="bootsel" disabled title="Restarts a Pico on USB into its own drive, to drop a .uf2 on it">Pico to its drive (BOOTSEL)</button>
+    </div>
+    <div class="row">
+      <button id="update" disabled title="A .fw file of a Hardcraft device, sent over USB through its update bootloader">Update from a .fw file…</button>
+      <input type="file" id="fwfile" accept=".fw" hidden>
+    </div>
+    <progress id="progress" max="1" value="0"></progress>
+    <p class="muted">A Hardcraft device on an RP2040 (Pico, Pico W) takes a <code>.fw</code> file here: the new program is checked before it runs,
+      and the old one comes back if the new one does not answer. On a Pico 2, use the drive.</p>
+
+    <h2>Any serial device</h2>
+    <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
+      before connecting. Lines end in a newline.</p>
+
+    <h2>What it needs</h2>
+    <p class="muted" id="support">Chrome or Edge on a computer. Firefox and Safari do not let a page use a serial port or Bluetooth.</p>
+    <p class="muted"><a href="https://github.com/hardcraft-ai/craftcore/tree/main/console">This page</a> is one file in
+      <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>, the common part of Hardcraft devices.</p>
+  </aside>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder();
+const BLE = { service: 'b72b0001-ce61-48a9-8a39-81a476335192', command: 'b72b0002-ce61-48a9-8a39-81a476335192',
+              response: 'b72b0003-ce61-48a9-8a39-81a476335192' };
+
+// ---------------------------------------------------------------- the log
+function log(s, cls) {
+  const el = $('log'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = s.endsWith('\n') ? s : s + '\n';
+  el.append(span);
+  while (el.childNodes.length > 4000) el.firstChild.remove();
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+// ---------------------------------------------------------------- links: one interface, two kinds
+// link.write(text), link.close(); incoming text goes to received(). Lines are split here.
+let link = null, partial = '', waiters = [], gathering = null;
+function received(text) {
+  partial += text;
+  let at;
+  while ((at = partial.search(/\r?\n/)) >= 0) {
+    const line = partial.slice(0, at);
+    partial = partial.slice(partial[at] === '\r' ? at + 2 : at + 1);
+    const w = waiters.find((w) => w.match(line));
+    if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); if (!w.show) continue; }
+    if (gathering) { gathering.push(line); continue; }
+    log(line);
+  }
+}
+// Sends a line and waits for the first line that `match` accepts (default: any). null after `wait` ms.
+function ask(line, { wait = 2000, match = () => true, show = false } = {}) {
+  return new Promise((ok) => {
+    const w = { match, show, ok };
+    w.timer = setTimeout(() => { waiters = waiters.filter((x) => x !== w); ok(null); }, wait);
+    waiters.push(w);
+    link.write(line + '\n').catch(() => {});
+  });
+}
+
+// Sends a line and returns every line that comes in the next `ms` milliseconds (not shown in the log).
+async function gather(line, ms) {
+  gathering = [];
+  await link.write(line + '\n').catch(() => {});
+  await new Promise((ok) => setTimeout(ok, ms));
+  const got = gathering; gathering = null;
+  return got;
+}
+
+async function openUsb(port, baud) {
+  await port.open({ baudRate: baud, bufferSize: 65536 });
+  const writer = port.writable.getWriter();
+  const reader = port.readable.getReader();
+  const dec = new TextDecoder();
+  let closing = false;
+  const l = {
+    kind: 'usb', port,
+    write: (t) => writer.write(enc.encode(t)),
+    async close() { closing = true; try { await reader.cancel(); } catch {} reader.releaseLock(); writer.releaseLock(); try { await port.close(); } catch {} },
+  };
+  l.done = (async () => {
+    try { for (;;) { const { value, done } = await reader.read(); if (done) break; received(dec.decode(value, { stream: true })); } }
+    catch (e) { if (!closing) log('USB: ' + e.message, 'i'); }
+  })();
+  return l;
+}
+
+async function openBle(device) {
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(BLE.service);
+  const command = await service.getCharacteristic(BLE.command);
+  const response = await service.getCharacteristic(BLE.response);
+  const dec = new TextDecoder();
+  response.addEventListener('characteristicvaluechanged', (ev) => received(dec.decode(ev.target.value, { stream: true })));
+  await response.startNotifications();
+  let queue = Promise.resolve();
+  return {
+    kind: 'ble', device,
+    write: (t) => (queue = queue.then(async () => { const b = enc.encode(t); for (let i = 0; i < b.length; i += 180) await command.writeValueWithResponse(b.slice(i, i + 180)); })),
+    async close() { device.gatt.disconnect(); },
+  };
+}
+
+// ---------------------------------------------------------------- connecting
+let craft = false;   // a Hardcraft device: answers ++id
+function state(text) {
+  $('status').innerHTML = text;
+  const on = !!link;
+  $('line').disabled = $('go').disabled = !on;
+  $('usb').textContent = link && link.kind === 'usb' ? 'Disconnect' : 'Connect USB';
+  $('ble').textContent = link && link.kind === 'ble' ? 'Disconnect' : 'Bluetooth';
+  $('usb').disabled = !!link && link.kind !== 'usb';
+  $('ble').disabled = !!link && link.kind !== 'ble';
+  $('bootsel').disabled = !(on && link.kind === 'usb');
+  $('update').disabled = !(on && link.kind === 'usb' && craft);
+  if (!on) $('quick').replaceChildren();
+}
+
+async function hello() {
+  // Is it a Hardcraft device? Then name it and make a button for each of its commands.
+  const id = await ask('++id', { wait: 1200 });
+  craft = !!id && !id.startsWith('error') && /fw-/.test(id);
+  if (!craft) { state(`<b>${link.kind === 'usb' ? 'serial port' : 'Bluetooth'}</b> open`); log('connected; it did not answer ++id, so this is a plain terminal', 'i'); return; }
+  log(id);
+  state(`<b>${id.split(',')[0]}</b> · ${link.kind === 'usb' ? 'USB' : 'Bluetooth'}`);
+  // ++help answers with a line from craftcore and one from the device: take what comes in half a second
+  const help = await gather('++help', 600);
+  const cmds = [...new Set(help.join(' ').match(/\+\+[a-z]+/g) || [])];
+  $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => send(c); return b; }));
+}
+
+async function disconnect(note) {
+  const l = link; link = null; craft = false;
+  for (const w of waiters) { clearTimeout(w.timer); w.ok(null); }
+  waiters = []; partial = '';
+  if (l) await l.close();
+  state('not connected');
+  if (note) log(note, 'i');
+}
+
+$('usb').onclick = async () => {
+  if (link) return disconnect('disconnected');
+  if (!('serial' in navigator)) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  try {
+    const port = await navigator.serial.requestPort();
+    link = await openUsb(port, +$('baud').value);
+    state('connected');
+    link.done.then(() => { if (link && link.port === port) disconnect('the device went away'); });
+    await hello();
+  } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); if (link && !link.port.readable) disconnect(); }
+};
+
+$('ble').onclick = async () => {
+  if (link) return disconnect('disconnected');
+  if (!navigator.bluetooth) return log('This browser has no Web Bluetooth: use Chrome or Edge on a computer or on Android.', 'e');
+  try {
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.service] }] });
+    log('connecting to ' + (device.name || 'the device') + '…', 'i');
+    device.addEventListener('gattserverdisconnected', () => { if (link && link.device === device) disconnect('Bluetooth link closed'); });
+    link = await openBle(device);
+    state('connected');
+    await hello();
+  } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
+};
+
+// ---------------------------------------------------------------- typing
+const history = JSON.parse(localStorage.getItem('craft-console-history') || '[]');
+let back = history.length;
+async function send(line) {
+  log('> ' + line, 's');
+  history.push(line); if (history.length > 200) history.shift();
+  localStorage.setItem('craft-console-history', JSON.stringify(history)); back = history.length;
+  try { await link.write(line + '\n'); } catch (e) { log(e.message, 'e'); }
+}
+$('send').onsubmit = (ev) => { ev.preventDefault(); const l = $('line').value; $('line').value = ''; if (link) send(l.trim()); };
+$('line').onkeydown = (ev) => {
+  if (ev.key === 'ArrowUp' && back > 0) { $('line').value = history[--back]; ev.preventDefault(); }
+  else if (ev.key === 'ArrowDown') { back = Math.min(history.length, back + 1); $('line').value = history[back] || ''; ev.preventDefault(); }
+};
+
+// ---------------------------------------------------------------- firmware
+// A Pico on USB (Pico SDK's USB serial) restarts into its drive when its port is opened at 1200 baud and closed.
+$('bootsel').onclick = async () => {
+  const port = link.port;
+  if (craft) { const r = await ask('++bootsel', { wait: 800 }); if (r && r.startsWith('ok')) { await disconnect(); log('the Pico restarts as a drive: drop a .uf2 file on it', 'i'); return; } }
+  await disconnect();
+  try { await port.open({ baudRate: 1200 }); await new Promise((r) => setTimeout(r, 100)); await port.close(); log('asked for the drive (1200 baud): it appears in a moment if the device runs the Pico SDK', 'i'); }
+  catch (e) { log(e.message, 'e'); }
+};
+
+$('update').onclick = () => $('fwfile').click();
+$('fwfile').onchange = async () => {
+  const file = $('fwfile').files[0]; $('fwfile').value = '';
+  if (file) try { await update(new Uint8Array(await file.arrayBuffer())); } catch (e) { log('update: ' + e.message, 'e'); } finally { $('progress').style.display = 'none'; }
+};
+
+function crc32(b) {
+  let c, crc = 0xffffffff;
+  for (let i = 0; i < b.length; i++) { c = (crc ^ b[i]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+const cstr = (b) => new TextDecoder().decode(b.slice(0, b.indexOf(0) < 0 ? b.length : b.indexOf(0)));
+const b64 = (b) => btoa(String.fromCharCode(...b));
+
+// The steps of craftcore's tools/update.py: begin, data, end, install, wait for the restart, confirm.
+async function update(fw) {
+  const dv = new DataView(fw.buffer);
+  if (cstr(fw.slice(0, 4)) !== 'BCFW' || crc32(fw.slice(0, 84)) !== dv.getUint32(84, true)) throw new Error('not a Hardcraft .fw file');
+  const header = dv.getUint32(4, true), size = dv.getUint32(8, true);
+  const sha = hex(fw.slice(12, 44)), version = cstr(fw.slice(44, 68)), target = cstr(fw.slice(68, 84));
+  const image = fw.slice(header);
+  if (image.length !== size) throw new Error('the file is cut short');
+  const reply = (l, wait = 5000) => ask(l, { wait, match: (x) => /^(ok|error)/.test(x) });
+  log(`update to ${version} for ${target}, ${size} bytes`, 'i');
+  let r = await reply(`++fw begin ${size} ${sha} ${target} ${version}`);
+  if (!r || !r.startsWith('ok')) throw new Error(r || 'no answer to ++fw begin');
+  const bar = $('progress'); bar.style.display = 'block';
+  const CHUNK = 288, t0 = performance.now();
+  for (let sent = 0; sent < size;) {
+    r = await reply(`++fw data ${sent} ${b64(image.slice(sent, sent + CHUNK))}`);
+    if (r && r.startsWith('ok ')) sent = +r.slice(3);
+    else if (r && r.startsWith('error: fw expected ')) sent = +r.slice(19);
+    else if (r === null) continue;   // a lost reply: the same piece again, the device says where it is
+    else throw new Error(r);
+    bar.value = sent / size;
+  }
+  log(`sent in ${((performance.now() - t0) / 1000).toFixed(1)} s`, 'i');
+  r = await reply('++fw end', 15000);
+  if (r !== 'ok staged') throw new Error(r || 'no answer to ++fw end');
+  const port = link.port;
+  await reply('++fw install', 3000);
+  await disconnect('installing: the device restarts with the new program…');
+  // The same port comes back once the device is up again; this page may open it without asking.
+  for (let i = 0; i < 90 && !link; i++) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    const again = (await navigator.serial.getPorts()).find((p) => p === port) || (await navigator.serial.getPorts())[0];
+    if (!again) continue;
+    try { link = await openUsb(again, +$('baud').value); } catch { link = null; }
+  }
+  if (!link) throw new Error('the device did not come back on USB; connect it again and see ++fw');
+  state('connected');
+  link.done.then(() => { if (link && link.port === port) disconnect('the device went away'); });
+  const id = await ask('++id', { wait: 3000 });
+  if (!id || !id.includes(`fw-pico ${version}`)) throw new Error('the new program is not running: ' + (id || 'no answer') + '. The previous one comes back by itself.');
+  log(id);
+  r = await reply('++fw confirm');
+  log('confirmed: ' + (r || ''), 'i');
+  await hello();
+}
+
+// ---------------------------------------------------------------- what this browser can do
+const can = [('serial' in navigator) && 'USB', navigator.bluetooth && 'Bluetooth'].filter(Boolean);
+if (!can.length) $('support').innerHTML = '<span class="warn">This browser cannot reach a serial port or Bluetooth.</span> Open this page in Chrome or Edge on a computer.';
+if (!('serial' in navigator)) { $('usb').disabled = true; $('baud').disabled = true; }
+if (!navigator.bluetooth) $('ble').disabled = true;
+state('not connected');
+// Ports allowed before come back when they are plugged in again
+if ('serial' in navigator) navigator.serial.addEventListener('connect', () => { if (!link) log('a device you allowed before is plugged in: Connect USB', 'i'); });
+</script>
+</body>
+</html>
