@@ -137,7 +137,17 @@ def draw(m, work):
         run("schematic", "noconnect", top, *cfg["noconnect"])
     out = run("schematic", "sheet", top, "--new", sid, "--parts", ",".join(parts))
     sub = os.path.join(work, sid + ".kicad_sch")
-    run("schematic", "layout", top, "--sheet", sid, ok=(0, 1))
+    # as the schematic skill lays a sheet out: rewire labels that a clear wire can stand for, the page in order,
+    # a heading over each group, texts off each other
+    if cfg.get("rewire", True):
+        run("schematic", "rewire", top, "--sheet", sid, "--max", str(cfg.get("rewire_max", 20.32)), ok=(0, 1))
+    lay = run("schematic", "layout", top, "--sheet", sid, *([] if cfg.get("edges", True) else ["--no-edges"]), ok=(0, 1))
+    mv = re.search(r"moved\s+(-?[\d.]+),\s*(-?[\d.]+)", lay)
+    dx, dy = (float(mv.group(1)), float(mv.group(2))) if mv else (0.0, 0.0)
+    for h in cfg.get("headings", []):
+        words, at = h.split("@")
+        x, y = (float(v) for v in at.split(","))
+        run("schematic", "text", sub, words, "--at", f"{x + dx:.2f},{y + dy:.2f}", "--size", "2")
     run("schematic", "tidy", top, "--sheet", sid, ok=(0, 1))
     run("schematic", "page", sub, "--title", m["name"], "--company", "Hardcraft sheet archive",
         "--comment1", f"from module {m['id']}", "--rev", cfg.get("version", "0.1.0"), ok=(0, 1))

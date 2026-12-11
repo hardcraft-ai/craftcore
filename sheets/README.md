@@ -72,7 +72,10 @@ parts = [
 - `pins`: the module's pin names as the symbol numbers them.
 - `place`: where the parts stand, as `pcbcraft schematic move` takes them: a pin at a point (mm, y
   down), `/90` to turn. Supplies up, ground down, signals left to right.
+- `headings`: a heading over each group, `"Words@x,y"` in the same frame as `place`.
 - `mirror`, `noconnect`, `style` (`wires` or `labels`): as pcbcraft's commands of those names.
+- `rewire_max` (20.32 mm): labels a wire this short or shorter can stand for become wires; `edges = false` leaves
+  the ports by their pins instead of taking them out to the sheet's edge.
 
 ```sh
 python3 sheets/sheets.py module adafruit-bh1750     # draw one

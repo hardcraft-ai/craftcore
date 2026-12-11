@@ -69,9 +69,9 @@ pins = ["GND", "V+", "SDA", "SCL"]
 
 # From the maker's published schematic, in our own drawing.
 [circuit]
-sheet = { style = "labels", omit = ["J1", "J2", "JP1", "R1", "D1"], rename = { VCC = "VIN" }, internal = ["3V3", "ADDR"], mirror = ["IC1"], noconnect = ["U2.4"], note = "No power LED: our boards light nothing they need not.", place = [
+sheet = { style = "labels", headings = ["Supply, 3.3 V for the sensor@40.64,50.8", "I2C level shifter, host side left@40.64,86.36", "Light sensor, 0x23 (SJ1 bridged: 0x5C)@124.46,68.58"], omit = ["J1", "J2", "JP1", "R1", "D1"], rename = { VCC = "VIN" }, internal = ["3V3", "ADDR"], mirror = ["IC1"], noconnect = ["U2.4"], note = "No power LED: our boards light nothing they need not.", place = [
   "U2.1@60.96,60.96", "C2.1@45.72,63.5", "C3.1@83.82,63.5",
-  "Q2.2@60.96,99.06", "Q2.5@91.44,99.06", "R3.1@73.66,127",
+  "Q2.6@81.28,99.06/90", "Q2.3@81.28,116.84/90", "R3.8@66.04,99.06/180", "R3.7@96.52,99.06/180", "R3.6@71.12,116.84/180", "R3.5@101.6,116.84/180",
   "IC1.4@134.62,99.06", "C1.1@157.48,76.2",
   "R2.1@167.64,91.44/90", "SJ1.2@167.64,81.28/180", "R4.2@167.64,106.68/270", "C4.1@185.42,111.76",
 ] }
@@ -79,7 +79,7 @@ parts = [
   { ref = "IC1", part = "BH1750FVI", what = "sensor: 1 VCC, 2 ADDR, 3 GND, 4 SDA, 5 DVI, 6 SCL", symbol = "hardcraft:BH1750FVI" },
   { ref = "U2", part = "AP2112K-3.3", what = "3.3 V regulator: 1 VIN, 2 GND, 3 EN, 5 VOUT", symbol = "Regulator_Linear:AP2112K-3.3" },
   { ref = "Q2", part = "BSS138BKS", what = "dual FET, I2C level shifter", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6" },
-  { ref = "R3", value = "4x10k", what = "pull-ups: two on the host side, two on the sensor side", symbol = "Device:R_Pack04", footprint = "Resistor_SMD:R_Array_Convex_4x0603" },
+  { ref = "R3", value = "4x10k", what = "pull-ups: two on the host side, two on the sensor side", symbol = "Device:R_Pack04_Split", footprint = "Resistor_SMD:R_Array_Convex_4x0603" },
   { ref = "C2", value = "10uF", what = "regulator in", symbol = "Device:C", footprint = "Capacitor_SMD:C_0805_2012Metric" },
   { ref = "C3", value = "10uF", what = "regulator out", symbol = "Device:C", footprint = "Capacitor_SMD:C_0805_2012Metric" },
   { ref = "C1", value = "100nF", what = "sensor decoupling", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },

@@ -43,10 +43,10 @@ pins = [
 
 
 [circuit]                       # est: the usual Grove regulator and shifter; only U1's pins are from its datasheet
-sheet = { style = "labels", omit = ["J1"], rename = { VCC = "VIN" }, place = [
+sheet = { style = "labels", edges = false, headings = ["Supply, 3.3 V for the sensor@40.64,50.8", "I2C level shifter, host side left@40.64,86.36", "Humidity and temperature, 0x44@124.46,71.12"], omit = ["J1"], rename = { VCC = "VIN" }, place = [
   "U2.3@60.96,60.96", "C2.1@45.72,63.5", "C3.1@83.82,63.5",
-  "Q1.2@60.96,99.06", "Q1.5@91.44,99.06", "R1.2@53.34,86.36", "R2.2@83.82,86.36", "R3.1@111.76,111.76", "R4.1@124.46,111.76",
-  "U1.2@144.78,96.52", "C1.1@167.64,83.82",
+  "Q1.6@81.28,99.06/90", "Q1.3@81.28,116.84/90", "R1.2@66.04,99.06", "R2.2@71.12,116.84", "R3.2@96.52,99.06", "R4.2@101.6,116.84",
+  "U1.2@134.62,96.52", "C1.1@157.48,81.28",
 ] }
 parts = [
   { ref = "U1", part = "SHT40-AD1B", what = "sensor: 1 SDA, 2 SCL, 3 VDD, 4 VSS", symbol = "Sensor_Humidity:SHT4x" },

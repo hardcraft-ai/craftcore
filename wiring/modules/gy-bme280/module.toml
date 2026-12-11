@@ -44,9 +44,9 @@ part3d = [                       # all est
 
 # The usual circuit of these boards. Values are estimates: no maker publishes one. Read yours before copying it.
 [circuit]
-sheet = { style = "labels", omit = ["J1"], mirror = ["U1"], place = [
+sheet = { style = "labels", headings = ["Supply, 3.3 V for the sensor@40.64,50.8", "I2C level shifter, host side left@40.64,86.36", "Pressure, humidity, temperature, 0x76 (JP1 to 3V3: 0x77)@124.46,66.04"], omit = ["J1"], mirror = ["U1"], place = [
   "U2.3@60.96,60.96", "C1.1@45.72,63.5", "C2.1@83.82,63.5",
-  "Q1.1@60.96,99.06", "Q2.1@91.44,99.06", "R1.2@53.34,86.36", "R2.2@83.82,86.36", "R3.1@111.76,111.76", "R4.1@121.92,111.76",
+  "Q1.3@81.28,99.06/90", "Q2.3@81.28,116.84/90", "R1.2@66.04,99.06", "R2.2@71.12,116.84", "R3.2@96.52,99.06", "R4.2@101.6,116.84",
   "U1.4@149.86,96.52", "R5.2@137.16,111.76/90", "JP1.2@137.16,81.28", "C3.1@180.34,76.2",
 ] }
 parts = [
