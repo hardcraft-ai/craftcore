@@ -317,7 +317,7 @@ function remember(id, status) {
   const m = status.match(/up, ([0-9.]+) port \d+ \(([\w-]+\.local)\)/);
   const all = JSON.parse(localStorage.getItem('craft-devices') || '{}');
   if (m) {
-    all[name] = { ip: m[1], local: m[2], seen: new Date().toISOString().slice(0, 10), web: /console http/.test(status) };
+    all[name] = { ip: m[1], local: m[2], seen: new Date().toLocaleDateString('sv'), web: /console http/.test(status) };
     log(`on Wi-Fi: ${m[2]} (${m[1]})` + (all[name].web ? `: http://${m[2]}/ serves this console` : ''), 'i');
   } else if (/wifi off/.test(status)) {
     log('Wi-Fi is not set up: ++wifi "network" password', 'i');
