@@ -26,7 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+        # Only Ubuntu's own archive is needed: a third-party list of the runner image that fails to load does not stop the build
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; sudo apt-get update -q || true; sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
       - uses: actions/cache@v4
         with:
           path: pico-sdk
