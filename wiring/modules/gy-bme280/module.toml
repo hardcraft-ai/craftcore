@@ -50,10 +50,10 @@ sheet = { style = "labels", headings = ["Supply, 3.3 V for the sensor@40.64,50.8
   "U1.4@149.86,96.52", "R5.2@137.16,111.76/90", "JP1.2@137.16,81.28", "C3.1@180.34,76.2",
 ] }
 parts = [
-  { ref = "U1", part = "BME280", what = "sensor", symbol = "Sensor:BME280", pins = { GND = "1", GNDIO = "7" } },
-  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (marked 662K; some lots use others)", symbol = "Regulator_Linear:XC6206PxxxMR", pins = { VIN = "3", VOUT = "2", GND = "1" } },
-  { ref = "Q1", part = "BSS138", what = "level shifter, SCL (est part)", symbol = "Transistor_FET:BSS138" },
-  { ref = "Q2", part = "BSS138", what = "level shifter, SDA (est part)", symbol = "Transistor_FET:BSS138" },
+  { ref = "U1", part = "BME280", what = "sensor", symbol = "Sensor:BME280", pins = { GND = "1", GNDIO = "7" }, lcsc = "C92489" },
+  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (marked 662K; some lots use others)", symbol = "Regulator_Linear:XC6206PxxxMR", pins = { VIN = "3", VOUT = "2", GND = "1" }, lcsc = "C347376" },
+  { ref = "Q1", part = "BSS138", what = "level shifter, SCL (est part)", symbol = "Transistor_FET:BSS138", lcsc = "C52895" },
+  { ref = "Q2", part = "BSS138", what = "level shifter, SDA (est part)", symbol = "Transistor_FET:BSS138", lcsc = "C52895" },
   { ref = "R1", value = "10k", what = "SCL pull-up, host side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "R2", value = "10k", what = "SDA pull-up, host side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "R3", value = "10k", what = "SCL pull-up, sensor side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },

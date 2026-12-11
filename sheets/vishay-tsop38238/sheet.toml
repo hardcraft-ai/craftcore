@@ -12,7 +12,7 @@ ports = [
   { name = "OUT", shape = "output", kind = "out" },
 ]
 parts = [
-  { ref = "U1", symbol = "Interface_Optical:TSOP382xx", part = "TSOP38238" },
+  { ref = "U1", symbol = "Interface_Optical:TSOP382xx", part = "TSOP38238", lcsc = "C141632" },
   { ref = "R1", symbol = "Device:R", value = "100", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "C1", symbol = "Device:C", value = "4.7uF", footprint = "Capacitor_SMD:C_0805_2012Metric" },
 ]

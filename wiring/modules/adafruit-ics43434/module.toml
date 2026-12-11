@@ -51,7 +51,7 @@ sheet = { style = "labels", omit = ["J1"], rename = { VDD = "3V3" }, place = [
   "R2.2@106.68,109.22/180", "R1.1@160.02,104.14/90", "R3.2@152.4,111.76/180",
 ] }
 parts = [
-  { ref = "IC1", part = "ICS-43434", what = "I2S MEMS microphone, bottom port", symbol = "Sensor_Audio:ICS-43434" },
+  { ref = "IC1", part = "ICS-43434", what = "I2S MEMS microphone, bottom port", symbol = "Sensor_Audio:ICS-43434", lcsc = "C5656610" },
   { ref = "C2", value = "100nF", what = "decoupling", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
   { ref = "C4", value = "1uF", what = "bulk", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
   { ref = "R1", value = "68", what = "series in the data line", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },

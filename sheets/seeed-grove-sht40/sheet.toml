@@ -13,8 +13,8 @@ ports = [
   { name = "SDA_HOST", shape = "passive", kind = "" },
 ]
 parts = [
-  { ref = "U1", symbol = "Sensor_Humidity:SHT4x", part = "SHT40-AD1B" },
-  { ref = "U2", symbol = "Regulator_Linear:XC6206PxxxMR", part = "XC6206P332MR" },
+  { ref = "U1", symbol = "Sensor_Humidity:SHT4x", part = "SHT40-AD1B", lcsc = "C2909890" },
+  { ref = "U2", symbol = "Regulator_Linear:XC6206PxxxMR", part = "XC6206P332MR", lcsc = "C347376" },
   { ref = "Q1", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", part = "BSS138 x2", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6" },
   { ref = "R1", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "R2", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },

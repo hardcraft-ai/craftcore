@@ -107,6 +107,8 @@ def draw(m, work):
             a += ["--field", f"MPN={p['part']}"]
         if p.get("what"):
             a += ["--field", f"Purpose={p['what']}"]
+        if p.get("lcsc"):
+            a += ["--field", f"LCSC={p['lcsc']}"]
         run(*a, *where)
         placed.add(ref)
     for i, ref in enumerate(active):
@@ -221,7 +223,7 @@ def write_meta(m, sid, sub, cfg, parts, ports, check, dest):
     lines.append("parts = [")
     for r, p in parts.items():
         f = {"ref": r, "symbol": p["symbol"]}
-        for k in ("value", "part", "footprint"):
+        for k in ("value", "part", "footprint", "lcsc"):
             if p.get(k):
                 f[k] = p[k]
         lines.append("  { " + ", ".join(f"{k} = {toml_str(v)}" for k, v in f.items()) + " },")

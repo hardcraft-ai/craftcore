@@ -14,7 +14,7 @@ ports = [
 parts = [
   { ref = "D1", symbol = "Device:LED", part = "940 nm IR LED, 5 mm", footprint = "LED_THT:LED_D5.0mm" },
   { ref = "D2", symbol = "Device:LED", part = "940 nm IR LED, 5 mm", footprint = "LED_THT:LED_D5.0mm" },
-  { ref = "Q1", symbol = "Transistor_FET:2N7002", part = "2N7002" },
+  { ref = "Q1", symbol = "Transistor_FET:2N7002", part = "2N7002", lcsc = "C65189" },
   { ref = "R1", symbol = "Device:R", value = "22", footprint = "Resistor_SMD:R_0805_2012Metric" },
   { ref = "R2", symbol = "Device:R", value = "100", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "R3", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },

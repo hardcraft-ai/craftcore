@@ -1,10 +1,10 @@
 # The sheets of the archive (sheets/sheets.py index). sha256: the first 16 hex of the .kicad_sch.
 archive = "hardcraft"
 sheets = [
-  { id = "adafruit-bh1750", name = "BH1750 STEMMA QT", version = "0.1.0", status = "drawn", ports = ["VIN", "SCL_HOST", "SDA_HOST"], sha256 = "a03433f8daad9b17" },
-  { id = "adafruit-ics43434", name = "ICS-43434 I2S mic", version = "0.1.0", status = "drawn", ports = ["3V3", "BCLK", "DATA", "WS", "SELECT"], sha256 = "d79256628893f4c8" },
-  { id = "gy-bme280", name = "GY-BME280", version = "0.1.0", status = "drawn", ports = ["VIN", "SCL_HOST", "SDA_HOST"], sha256 = "160f3614441d4125" },
-  { id = "hardcraft-ir-tx", name = "IR transmitter", version = "0.1.0", status = "drawn", ports = ["5V", "SIG"], sha256 = "2ce81c72ff23ebc5" },
-  { id = "seeed-grove-sht40", name = "Grove SHT40", version = "0.1.0", status = "drawn", ports = ["VIN", "SCL_HOST", "SDA_HOST"], sha256 = "b43820d051da63f3" },
-  { id = "vishay-tsop38238", name = "TSOP38238", version = "0.1.0", status = "drawn", ports = ["VS_IN", "OUT"], sha256 = "fe965176acea8f0e" },
+  { id = "adafruit-bh1750", name = "BH1750 STEMMA QT", version = "0.1.0", status = "drawn", ports = ["VIN", "SCL_HOST", "SDA_HOST"], sha256 = "0911a8ecbb740bc4" },
+  { id = "adafruit-ics43434", name = "ICS-43434 I2S mic", version = "0.1.0", status = "drawn", ports = ["3V3", "BCLK", "DATA", "WS", "SELECT"], sha256 = "f6567878bb90f55a" },
+  { id = "gy-bme280", name = "GY-BME280", version = "0.1.0", status = "drawn", ports = ["VIN", "SCL_HOST", "SDA_HOST"], sha256 = "9d0df58623fbfd83" },
+  { id = "hardcraft-ir-tx", name = "IR transmitter", version = "0.1.0", status = "drawn", ports = ["5V", "SIG"], sha256 = "e9e0f759ed6f7f1c" },
+  { id = "seeed-grove-sht40", name = "Grove SHT40", version = "0.1.0", status = "drawn", ports = ["VIN", "SCL_HOST", "SDA_HOST"], sha256 = "1354822e002c4e08" },
+  { id = "vishay-tsop38238", name = "TSOP38238", version = "0.1.0", status = "drawn", ports = ["VS_IN", "OUT"], sha256 = "1f1cd6d08689296d" },
 ]

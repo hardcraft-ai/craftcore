@@ -13,10 +13,10 @@ ports = [
   { name = "SDA_HOST", shape = "passive", kind = "" },
 ]
 parts = [
-  { ref = "U1", symbol = "Sensor:BME280", part = "BME280" },
-  { ref = "U2", symbol = "Regulator_Linear:XC6206PxxxMR", part = "XC6206P332MR" },
-  { ref = "Q1", symbol = "Transistor_FET:BSS138", part = "BSS138" },
-  { ref = "Q2", symbol = "Transistor_FET:BSS138", part = "BSS138" },
+  { ref = "U1", symbol = "Sensor:BME280", part = "BME280", lcsc = "C92489" },
+  { ref = "U2", symbol = "Regulator_Linear:XC6206PxxxMR", part = "XC6206P332MR", lcsc = "C347376" },
+  { ref = "Q1", symbol = "Transistor_FET:BSS138", part = "BSS138", lcsc = "C52895" },
+  { ref = "Q2", symbol = "Transistor_FET:BSS138", part = "BSS138", lcsc = "C52895" },
   { ref = "R1", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "R2", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "R3", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },

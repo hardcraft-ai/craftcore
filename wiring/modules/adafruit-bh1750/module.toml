@@ -76,9 +76,9 @@ sheet = { style = "labels", headings = ["Supply, 3.3 V for the sensor@40.64,50.8
   "R2.1@167.64,91.44/90", "SJ1.2@167.64,81.28/180", "R4.2@167.64,106.68/270", "C4.1@185.42,111.76",
 ] }
 parts = [
-  { ref = "IC1", part = "BH1750FVI", what = "sensor: 1 VCC, 2 ADDR, 3 GND, 4 SDA, 5 DVI, 6 SCL", symbol = "hardcraft:BH1750FVI" },
-  { ref = "U2", part = "AP2112K-3.3", what = "3.3 V regulator: 1 VIN, 2 GND, 3 EN, 5 VOUT", symbol = "Regulator_Linear:AP2112K-3.3" },
-  { ref = "Q2", part = "BSS138BKS", what = "dual FET, I2C level shifter", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6" },
+  { ref = "IC1", part = "BH1750FVI", what = "sensor: 1 VCC, 2 ADDR, 3 GND, 4 SDA, 5 DVI, 6 SCL", symbol = "hardcraft:BH1750FVI", lcsc = "C78960" },
+  { ref = "U2", part = "AP2112K-3.3", what = "3.3 V regulator: 1 VIN, 2 GND, 3 EN, 5 VOUT", symbol = "Regulator_Linear:AP2112K-3.3", lcsc = "C51118" },
+  { ref = "Q2", part = "BSS138BKS", what = "dual FET, I2C level shifter", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6", lcsc = "C456075" },
   { ref = "R3", value = "4x10k", what = "pull-ups: two on the host side, two on the sensor side", symbol = "Device:R_Pack04_Split", footprint = "Resistor_SMD:R_Array_Convex_4x0603" },
   { ref = "C2", value = "10uF", what = "regulator in", symbol = "Device:C", footprint = "Capacitor_SMD:C_0805_2012Metric" },
   { ref = "C3", value = "10uF", what = "regulator out", symbol = "Device:C", footprint = "Capacitor_SMD:C_0805_2012Metric" },

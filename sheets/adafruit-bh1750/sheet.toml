@@ -14,9 +14,9 @@ ports = [
   { name = "SDA_HOST", shape = "passive", kind = "" },
 ]
 parts = [
-  { ref = "IC1", symbol = "hardcraft:BH1750FVI", part = "BH1750FVI" },
-  { ref = "U2", symbol = "Regulator_Linear:AP2112K-3.3", part = "AP2112K-3.3" },
-  { ref = "Q2", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", part = "BSS138BKS", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6" },
+  { ref = "IC1", symbol = "hardcraft:BH1750FVI", part = "BH1750FVI", lcsc = "C78960" },
+  { ref = "U2", symbol = "Regulator_Linear:AP2112K-3.3", part = "AP2112K-3.3", lcsc = "C51118" },
+  { ref = "Q2", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", part = "BSS138BKS", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6", lcsc = "C456075" },
   { ref = "R3", symbol = "Device:R_Pack04_Split", value = "4x10k", footprint = "Resistor_SMD:R_Array_Convex_4x0603" },
   { ref = "C2", symbol = "Device:C", value = "10uF", footprint = "Capacitor_SMD:C_0805_2012Metric" },
   { ref = "C3", symbol = "Device:C", value = "10uF", footprint = "Capacitor_SMD:C_0805_2012Metric" },
