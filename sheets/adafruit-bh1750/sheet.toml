@@ -1,0 +1,51 @@
+# A sheet of the Hardcraft sheet archive, drawn by sheets/sheets.py from the module named below.
+id = "adafruit-bh1750"
+name = "BH1750 STEMMA QT"
+what = "light"
+version = "0.1.0"
+module = "adafruit-bh1750"
+status = "drawn"           # drawn: not yet built on a board of ours; built; tested
+supply = [3.0, 5.0]
+note = "No power LED: our boards light nothing they need not."
+missing = ["IC1: no footprint (the symbol has none and none is given)"]
+ports = [
+  { name = "VIN", shape = "passive", kind = "" },
+  { name = "SCL_HOST", shape = "passive", kind = "" },
+  { name = "SDA_HOST", shape = "passive", kind = "" },
+]
+parts = [
+  { ref = "IC1", symbol = "hardcraft:BH1750FVI", part = "BH1750FVI" },
+  { ref = "U2", symbol = "Regulator_Linear:AP2112K-3.3", part = "AP2112K-3.3" },
+  { ref = "Q2", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", part = "BSS138BKS", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6" },
+  { ref = "R3", symbol = "Device:R_Pack04", value = "4x10k", footprint = "Resistor_SMD:R_Array_Convex_4x0603" },
+  { ref = "C2", symbol = "Device:C", value = "10uF", footprint = "Capacitor_SMD:C_0805_2012Metric" },
+  { ref = "C3", symbol = "Device:C", value = "10uF", footprint = "Capacitor_SMD:C_0805_2012Metric" },
+  { ref = "C1", symbol = "Device:C", value = "100nF", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "R4", symbol = "Device:R", value = "1k", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "C4", symbol = "Device:C", value = "1uF", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "R2", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "SJ1", symbol = "Jumper:SolderJumper_2_Open", footprint = "Jumper:SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm" },
+]
+notes = ["Address 0x23 with ADDR low (default); 0x5C with SJ1 bridged or ADDR high.", "DVI is held low at power-up by 1k and 1uF, as the sensor's datasheet asks.", "VIN at the host's logic level; 3Vo gives about 100 mA."]
+# pcbcraft schematic check, when drawn:
+#   erc        2 error(s), 0 warning(s)
+#     error    Input Power pin not driven by any Output Power pins: Symbol U2 Pin 1 [VIN, Power input, Line] at (101.6, 53.34) (sheet /adafruit-bh1750/)
+#     error    Input Power pin not driven by any Output Power pins: Symbol #PWR01 Pin 1 [Power input, Line] at (109.22, 66.04) (sheet /adafruit-bh1750/)
+#   same       no board named: pcbcraft schematic check FILE BOARD compares the circuit with the board's
+#   grid       everything that joins stands on the 1.27 mm grid
+#   crossings  no wires across each other
+#   through    2 wire(s) through a part or over a label, or part(s) on each other
+#     through  adafruit-bh1750: a wire goes over the label VIN at (116.84, 121.31)
+#     through  adafruit-bh1750: a wire goes over the label VIN at (121.92, 121.31)
+#   texts      2 text(s) or label(s) over something (pcbcraft schematic tidy FILE moves references and values clear)
+#     text     adafruit-bh1750: label VIN lies over the label 3V3 by 0.35 × 0.24 mm at (117.28, 121.86)
+#     text     adafruit-bh1750: label 3V3 lies over "VIN" by 0.35 × 0.24 mm at (120.77, 123.8)
+#   dots       a dot at every join of three or more lines
+#   moved off  no pin stands loose beside the free end of a wire
+#   bends      4 wire(s) that turn more than once on the way (not counted as wrong: a part moved in line makes each straight)
+#     bend     adafruit-bh1750: the wire from the name VIN to U2.1 turns 3 times: with one of them in line with the other it has one corner or none, first at (76.2, 50.8)
+#     bend     adafruit-bh1750: the wire from the name VIN to U2.3 turns 3 times: with one of them in line with the other it has one corner or none, first at (76.2, 71.12)
+#     bend     adafruit-bh1750: the wire from the name SDA_HOST to R3.6 turns 2 times: with one of them in line with the other it has one corner or none, first at (76.2, 82.55)
+#     bend     adafruit-bh1750: the wire from the name SCL_HOST to R3.8 turns 2 times: with one of them in line with the other it has one corner or none, first at (76.2, 106.68)
+#   branches   every part leaves a line by a short wire from a dot
+#   check      6 thing(s) found on the 2 sheets

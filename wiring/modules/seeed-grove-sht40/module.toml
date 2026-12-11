@@ -43,17 +43,22 @@ pins = [
 
 
 [circuit]                       # est: the usual Grove regulator and shifter; only U1's pins are from its datasheet
+sheet = { style = "labels", omit = ["J1"], rename = { VCC = "VIN" }, place = [
+  "U2.3@60.96,60.96", "C2.1@45.72,63.5", "C3.1@83.82,63.5",
+  "Q1.2@60.96,99.06", "Q1.5@91.44,99.06", "R1.2@53.34,86.36", "R2.2@83.82,86.36", "R3.1@111.76,111.76", "R4.1@124.46,111.76",
+  "U1.2@144.78,96.52", "C1.1@167.64,83.82",
+] }
 parts = [
-  { ref = "U1", part = "SHT40-AD1B", what = "sensor: 1 SDA, 2 SCL, 3 VDD, 4 VSS" },
-  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (est part)" },
-  { ref = "Q1", part = "BSS138 x2", what = "I2C level shifter (est)" },
-  { ref = "R1", value = "10k", what = "SCL pull-up, host side (est)" },
-  { ref = "R2", value = "10k", what = "SDA pull-up, host side (est)" },
-  { ref = "R3", value = "10k", what = "SCL pull-up, sensor side (est)" },
-  { ref = "R4", value = "10k", what = "SDA pull-up, sensor side (est)" },
-  { ref = "C1", value = "100nF", what = "sensor decoupling" },
-  { ref = "C2", value = "1uF", what = "regulator in (est)" },
-  { ref = "C3", value = "1uF", what = "regulator out (est)" },
+  { ref = "U1", part = "SHT40-AD1B", what = "sensor: 1 SDA, 2 SCL, 3 VDD, 4 VSS", symbol = "Sensor_Humidity:SHT4x" },
+  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (est part)", symbol = "Regulator_Linear:XC6206PxxxMR", pins = { VIN = "3", VOUT = "2", GND = "1" } },
+  { ref = "Q1", part = "BSS138 x2", what = "I2C level shifter (est)", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6", pins = { S1 = "1", G1 = "2", D2 = "3", S2 = "4", G2 = "5", D1 = "6" } },
+  { ref = "R1", value = "10k", what = "SCL pull-up, host side (est)", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R2", value = "10k", what = "SDA pull-up, host side (est)", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R3", value = "10k", what = "SCL pull-up, sensor side (est)", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R4", value = "10k", what = "SDA pull-up, sensor side (est)", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "C1", value = "100nF", what = "sensor decoupling", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C2", value = "1uF", what = "regulator in (est)", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C3", value = "1uF", what = "regulator out (est)", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
   { ref = "J1", part = "Grove 4-pin" },
 ]
 nets = [

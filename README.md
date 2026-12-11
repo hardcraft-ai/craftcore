@@ -26,6 +26,9 @@ Boards without a radio get the same over USB alone.
 And for builds made of ready-made modules on jumper wires, [wiring](wiring): the wiring as data, drawn as a map of
 wires in jumper colours, checked, and turned into the firmware's pin header and a KiCad schematic.
 
+When a build becomes a board, the [sheet archive](sheets) gives each module's circuit as a KiCad sheet to drop in as a
+hierarchical sheet (`pcbcraft schematic sheet BOARD --add SHEET`), a copy that remembers where it came from.
+
 ## Using it
 
 ```cmake

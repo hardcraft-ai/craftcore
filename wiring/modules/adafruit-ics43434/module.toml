@@ -46,13 +46,17 @@ pins = [
 
 # The circuit, as facts read from the maker's published schematic, in our own drawing.
 [circuit]
+sheet = { style = "labels", omit = ["J1"], rename = { VDD = "3V3" }, place = [
+  "IC1.5@127,93.98", "C2.1@104.14,83.82", "C4.1@91.44,83.82",
+  "R2.2@106.68,109.22/180", "R1.1@160.02,104.14/90", "R3.2@152.4,111.76/180",
+] }
 parts = [
-  { ref = "IC1", part = "ICS-43434", what = "I2S MEMS microphone, bottom port" },
-  { ref = "C2", value = "100nF", what = "decoupling" },
-  { ref = "C4", value = "1uF", what = "bulk" },
-  { ref = "R1", value = "68", what = "series in the data line" },
-  { ref = "R3", value = "47k", what = "pull-down on the data line (holds it low while the mic is silent)" },
-  { ref = "R2", value = "47k", what = "pull-down on SELECT: left channel by default" },
+  { ref = "IC1", part = "ICS-43434", what = "I2S MEMS microphone, bottom port", symbol = "Sensor_Audio:ICS-43434" },
+  { ref = "C2", value = "100nF", what = "decoupling", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C4", value = "1uF", what = "bulk", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "R1", value = "68", what = "series in the data line", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R3", value = "47k", what = "pull-down on the data line (holds it low while the mic is silent)", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R2", value = "47k", what = "pull-down on SELECT: left channel by default", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "J1", part = "1x6 2.54 mm header" },
 ]
 nets = [

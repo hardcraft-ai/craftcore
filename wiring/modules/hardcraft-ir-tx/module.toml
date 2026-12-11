@@ -40,13 +40,17 @@ pins = [
 
 
 [circuit]
+sheet = { omit = ["J1"], place = [
+  "R1.1@127,50.8", "D1.2@127,63.5/90", "D2.2@127,78.74/90", "Q1.3@127,93.98",
+  "R2.1@99.06,99.06/90", "R3.1@114.3,104.14",
+] }
 parts = [
-  { ref = "D1", part = "940 nm IR LED, 5 mm", what = "transmitter" },
-  { ref = "D2", part = "940 nm IR LED, 5 mm", what = "transmitter" },
-  { ref = "Q1", part = "2N7002", what = "low-side switch" },
-  { ref = "R1", value = "22", what = "LED current, about 100 mA in a burst" },
-  { ref = "R2", value = "100", what = "gate series" },
-  { ref = "R3", value = "10k", what = "gate pull-down: LEDs off while the controller starts" },
+  { ref = "D1", part = "940 nm IR LED, 5 mm", what = "transmitter", symbol = "Device:LED", footprint = "LED_THT:LED_D5.0mm" },
+  { ref = "D2", part = "940 nm IR LED, 5 mm", what = "transmitter", symbol = "Device:LED", footprint = "LED_THT:LED_D5.0mm" },
+  { ref = "Q1", part = "2N7002", what = "low-side switch", symbol = "Transistor_FET:2N7002" },
+  { ref = "R1", value = "22", what = "LED current, about 100 mA in a burst", symbol = "Device:R", footprint = "Resistor_SMD:R_0805_2012Metric" },
+  { ref = "R2", value = "100", what = "gate series", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R3", value = "10k", what = "gate pull-down: LEDs off while the controller starts", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
   { ref = "J1", part = "1x3 2.54 mm header: 5V GND SIG" },
 ]
 nets = [

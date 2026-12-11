@@ -42,10 +42,13 @@ pins = [
 
 
 [circuit]
+sheet = { ports = ["VS_IN", "OUT"], place = [
+  "U1.3@120.65,93.98", "R1.2@127,88.9", "C1.1@137.16,96.52",
+] }
 parts = [
-  { ref = "U1", part = "TSOP38238", what = "IR receiver, active-low output" },
-  { ref = "R1", value = "100", what = "in series with VS (optional)" },
-  { ref = "C1", value = "4.7uF", what = "VS to GND at the pins (optional)" },
+  { ref = "U1", part = "TSOP38238", what = "IR receiver, active-low output", symbol = "Interface_Optical:TSOP382xx" },
+  { ref = "R1", value = "100", what = "in series with VS (optional)", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "C1", value = "4.7uF", what = "VS to GND at the pins (optional)", symbol = "Device:C", footprint = "Capacitor_SMD:C_0805_2012Metric" },
 ]
 nets = [
   { net = "VS_IN", pins = ["R1.1"] },

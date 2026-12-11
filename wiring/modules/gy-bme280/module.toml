@@ -44,20 +44,25 @@ part3d = [                       # all est
 
 # The usual circuit of these boards. Values are estimates: no maker publishes one. Read yours before copying it.
 [circuit]
+sheet = { style = "labels", omit = ["J1"], mirror = ["U1"], place = [
+  "U2.3@60.96,60.96", "C1.1@45.72,63.5", "C2.1@83.82,63.5",
+  "Q1.1@60.96,99.06", "Q2.1@91.44,99.06", "R1.2@53.34,86.36", "R2.2@83.82,86.36", "R3.1@111.76,111.76", "R4.1@121.92,111.76",
+  "U1.4@149.86,96.52", "R5.2@137.16,111.76/90", "JP1.2@137.16,81.28", "C3.1@180.34,76.2",
+] }
 parts = [
-  { ref = "U1", part = "BME280", what = "sensor" },
-  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (marked 662K; some lots use others)" },
-  { ref = "Q1", part = "BSS138", what = "level shifter, SCL (est part)" },
-  { ref = "Q2", part = "BSS138", what = "level shifter, SDA (est part)" },
-  { ref = "R1", value = "10k", what = "SCL pull-up, host side" },
-  { ref = "R2", value = "10k", what = "SDA pull-up, host side" },
-  { ref = "R3", value = "10k", what = "SCL pull-up, sensor side" },
-  { ref = "R4", value = "10k", what = "SDA pull-up, sensor side" },
-  { ref = "R5", value = "10k", what = "CSB pull-up: I2C mode" },
-  { ref = "C1", value = "1uF", what = "regulator in" },
-  { ref = "C2", value = "1uF", what = "regulator out" },
-  { ref = "C3", value = "100nF", what = "sensor decoupling" },
-  { ref = "JP1", what = "SDO to GND by a trace: 0x76; cut and bridge to 3V3: 0x77" },
+  { ref = "U1", part = "BME280", what = "sensor", symbol = "Sensor:BME280", pins = { GND = "1", GNDIO = "7" } },
+  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (marked 662K; some lots use others)", symbol = "Regulator_Linear:XC6206PxxxMR", pins = { VIN = "3", VOUT = "2", GND = "1" } },
+  { ref = "Q1", part = "BSS138", what = "level shifter, SCL (est part)", symbol = "Transistor_FET:BSS138" },
+  { ref = "Q2", part = "BSS138", what = "level shifter, SDA (est part)", symbol = "Transistor_FET:BSS138" },
+  { ref = "R1", value = "10k", what = "SCL pull-up, host side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R2", value = "10k", what = "SDA pull-up, host side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R3", value = "10k", what = "SCL pull-up, sensor side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R4", value = "10k", what = "SDA pull-up, sensor side", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R5", value = "10k", what = "CSB pull-up: I2C mode", symbol = "Device:R", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "C1", value = "1uF", what = "regulator in", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C2", value = "1uF", what = "regulator out", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C3", value = "100nF", what = "sensor decoupling", symbol = "Device:C", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "JP1", what = "SDO to GND by a trace: 0x76; cut and bridge to 3V3: 0x77", symbol = "Jumper:SolderJumper_3_Bridged12", footprint = "Jumper:SolderJumper-3_P1.3mm_Bridged12_RoundedPad1.0x1.5mm", pins = { GND = "1", C = "2", "3V3" = "3" } },
 ]
 nets = [
   { net = "VIN", pins = ["J1.1", "U2.VIN", "C1.1", "R1.1", "R2.1"] },

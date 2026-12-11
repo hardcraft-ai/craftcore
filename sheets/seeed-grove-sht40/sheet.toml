@@ -1,0 +1,46 @@
+# A sheet of the Hardcraft sheet archive, drawn by sheets/sheets.py from the module named below.
+id = "seeed-grove-sht40"
+name = "Grove SHT40"
+what = "temperature, humidity"
+version = "0.1.0"
+module = "seeed-grove-sht40"
+status = "drawn"           # drawn: not yet built on a board of ours; built; tested
+supply = [3.3, 5.0]
+missing = []
+ports = [
+  { name = "VIN", shape = "passive", kind = "" },
+  { name = "SCL_HOST", shape = "passive", kind = "" },
+  { name = "SDA_HOST", shape = "passive", kind = "" },
+]
+parts = [
+  { ref = "U1", symbol = "Sensor_Humidity:SHT4x", part = "SHT40-AD1B" },
+  { ref = "U2", symbol = "Regulator_Linear:XC6206PxxxMR", part = "XC6206P332MR" },
+  { ref = "Q1", symbol = "Transistor_FET:Q_Dual_NMOS_S1G1D2S2G2D1", part = "BSS138 x2", footprint = "Package_TO_SOT_SMD:SOT-363_SC-70-6" },
+  { ref = "R1", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R2", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R3", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "R4", symbol = "Device:R", value = "10k", footprint = "Resistor_SMD:R_0603_1608Metric" },
+  { ref = "C1", symbol = "Device:C", value = "100nF", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C2", symbol = "Device:C", value = "1uF", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+  { ref = "C3", symbol = "Device:C", value = "1uF", footprint = "Capacitor_SMD:C_0603_1608Metric" },
+]
+notes = ["SHT40-AD1B: address 0x44 (-BD1B 0x45, -CD1B 0x46); I2C up to 1 MHz.", "About 32 uA on average, 1.2 uA idle."]
+# pcbcraft schematic check, when drawn:
+#   erc        2 error(s), 0 warning(s)
+#     error    Input Power pin not driven by any Output Power pins: Symbol U2 Pin 3 [VI, Power input, Line] at (101.6, 60.96) (sheet /seeed-grove-sht40/)
+#     error    Input Power pin not driven by any Output Power pins: Symbol #PWR01 Pin 1 [Power input, Line] at (109.22, 71.12) (sheet /seeed-grove-sht40/)
+#   same       no board named: pcbcraft schematic check FILE BOARD compares the circuit with the board's
+#   grid       everything that joins stands on the 1.27 mm grid
+#   crossings  no wires across each other
+#   through    1 wire(s) through a part or over a label, or part(s) on each other
+#     through  seeed-grove-sht40: a wire goes over the supply symbol GND (#PWR03) at (124.46, 76.35)
+#   texts      every text and label clear of the others, the parts and the wires
+#   dots       a dot at every join of three or more lines
+#   moved off  no pin stands loose beside the free end of a wire
+#   bends      4 wire(s) that turn more than once on the way (not counted as wrong: a part moved in line makes each straight)
+#     bend     seeed-grove-sht40: the wire from the name VIN to U2.3 turns 3 times: with one of them in line with the other it has one corner or none, first at (76.2, 58.42)
+#     bend     seeed-grove-sht40: the wire from the name VIN to R1.1 turns 4 times: with one of them in line with the other it has one corner or none, first at (76.2, 78.74)
+#     bend     seeed-grove-sht40: the wire from the name SCL_HOST to Q1.6 turns 2 times: with one of them in line with the other it has one corner or none, first at (76.2, 91.44)
+#     bend     seeed-grove-sht40: the wire from R2.2 to the name SDA_HOST turns 4 times: with one of them in line with the other it has one corner or none, first at (124.46, 88.9)
+#   branches   every part leaves a line by a short wire from a dot
+#   check      3 thing(s) found on the 2 sheets
