@@ -14,11 +14,35 @@ supply = [1.8, 5.5]             # VSYS
 io = 3.3
 verified = "maker"
 
+part3d = [
+  { ref = "J1", what = "micro USB", x = 1.9, y = 10.5, w = 5.6, h = 7.8, z = 2.8, colour = "#c9cdd2" },
+  { ref = "U1", what = "RP2040", x = 22.0, y = 10.5, w = 7.0, h = 7.0, z = 0.9, colour = "#26282b" },        # est
+  { ref = "U2", what = "flash", x = 14.6, y = 10.5, w = 3.0, h = 2.0, z = 0.6, colour = "#2b2d30" },         # est
+  { ref = "SW1", what = "BOOTSEL", x = 11.0, y = 15.2, w = 3.5, h = 4.2, z = 1.6, colour = "#f2f2ee" },      # est
+  { ref = "U3", what = "regulator", x = 7.6, y = 5.4, w = 3.0, h = 3.0, z = 1.0, colour = "#2b2d30" },      # est
+  { ref = "L1", what = "inductor", x = 7.6, y = 9.4, w = 2.5, h = 2.5, z = 1.2, colour = "#6f7378" },       # est
+  { ref = "Y1", what = "12 MHz", x = 28.0, y = 15.6, w = 3.2, h = 2.5, z = 0.8, colour = "#c9cdd2" },       # est
+  { ref = "U4", what = "CYW43439", x = 37.5, y = 10.5, w = 9.6, h = 9.6, z = 1.4, colour = "#c9cdd2" },    # est: the radio under its shield
+  { ref = "ANT", what = "antenna", x = 47.6, y = 10.5, w = 3.6, h = 12.0, z = 0.05, colour = "#c8a24a" },  # est: keep wires away
+]
+
+# The board as it is drawn in 3D (wiring.scene.json). Outline, pin rows and holes from the maker's mechanical
+# drawing; the parts on it placed by eye (# est), enough to recognise the board.
+[board]
+size = [51, 21]
+thickness = 1.0
+colour = "#1d6b45"
+holes = [ { x = 2.0, y = 4.8, d = 2.1 }, { x = 2.0, y = 16.2, d = 2.1 }, { x = 49.0, y = 4.8, d = 2.1 }, { x = 49.0, y = 16.2, d = 2.1 } ]
+
+
 # Seen from the top, USB to the left: pins 40 to 21 along the upper edge, 1 to 20 along the lower one.
 [[connector]]
 name = "upper"
 type = "header"
 edge = "top"
+pos = [1.37, 19.39]                # pin 40
+dir = "x"
+pitch = 2.54
 pins = [
   { n = 40, name = "VBUS", kind = "supply-out", volts = 5.0 },
   { n = 39, name = "VSYS", kind = "supply-out", volts = 5.0 },
@@ -46,6 +70,9 @@ pins = [
 name = "lower"
 type = "header"
 edge = "bottom"
+pos = [1.37, 1.61]                 # pin 1
+dir = "x"
+pitch = 2.54
 pins = [
   { n = 1, name = "GP0", kind = "io", fn = ["uart0.tx", "i2c0.sda", "spi0.rx", "pwm0.a", "pio", "gpio"] },
   { n = 2, name = "GP1", kind = "io", fn = ["uart0.rx", "i2c0.scl", "spi0.cs", "pwm0.b", "pio", "gpio"] },

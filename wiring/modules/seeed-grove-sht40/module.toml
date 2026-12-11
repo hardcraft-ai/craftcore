@@ -1,0 +1,80 @@
+# Seeed Grove SHT40: temperature and humidity on a Grove 20 x 40 mm board, 3.3 or 5 V. Grove's own cable and colours.
+# The SHT40 itself takes at most 3.6 V, so the board must carry a regulator and level shifting; Seeed publishes no
+# schematic for it, so the circuit below is the usual one, not read from this board.
+id = "seeed-grove-sht40"
+name = "Grove SHT40"
+what = "temperature, humidity"
+maker = "Seeed Studio"
+part = "101021032"
+size = [20, 40]
+colour = "#1f5fa8"
+supply = [3.3, 5.0]
+io = "supply"
+i2c = ["0x44"]
+verified = "module"
+verified_note = "Grove pin order checked on a module wired to a board, 17 Nov 2026"
+
+part3d = [
+  { ref = "U1", what = "SHT40", x = 10.0, y = 30.0, w = 1.5, h = 1.5, z = 0.5, colour = "#3a3a3a" },   # est position
+  { ref = "U2", what = "", x = 6.0, y = 14.0, w = 2.9, h = 2.8, z = 1.1, colour = "#1a1a1a" },          # est
+  { ref = "Q1", what = "", x = 14.0, y = 14.0, w = 2.1, h = 2.0, z = 1.0, colour = "#1a1a1a" },         # est
+]
+
+[board]
+size = [20.0, 40.0]             # maker: 20 x 40 mm; connector end at the bottom
+thickness = 1.6
+colour = "#1f5fa8"              # est
+holes = [ { x = 0.0, y = 10.0, d = 2.2 }, { x = 20.0, y = 10.0, d = 2.2 }, { x = 10.0, y = 40.0, d = 2.2 } ]   # Grove 20x40 template: half holes on the edges
+
+[[connector]]
+name = "J1"
+type = "grove"
+cable = true
+pos = [7.0, 3.0]                # est: pin 1 pad; Grove 20x40 horizontal template
+dir = "x"                       # est
+pitch = 2.0
+faces = "-y"                    # the plug goes in from the bottom edge (est)
+pins = [
+  { n = 1, name = "SCL", kind = "clock", wire = "yellow" },
+  { n = 2, name = "SDA", kind = "data", wire = "white" },
+  { n = 3, name = "VCC", kind = "supply", wire = "red" },
+  { n = 4, name = "GND", kind = "ground", wire = "black" },
+]
+
+
+[circuit]                       # est: the usual Grove regulator and shifter; only U1's pins are from its datasheet
+parts = [
+  { ref = "U1", part = "SHT40-AD1B", what = "sensor: 1 SDA, 2 SCL, 3 VDD, 4 VSS" },
+  { ref = "U2", part = "XC6206P332MR", what = "3.3 V regulator (est part)" },
+  { ref = "Q1", part = "BSS138 x2", what = "I2C level shifter (est)" },
+  { ref = "R1", value = "10k", what = "SCL pull-up, host side (est)" },
+  { ref = "R2", value = "10k", what = "SDA pull-up, host side (est)" },
+  { ref = "R3", value = "10k", what = "SCL pull-up, sensor side (est)" },
+  { ref = "R4", value = "10k", what = "SDA pull-up, sensor side (est)" },
+  { ref = "C1", value = "100nF", what = "sensor decoupling" },
+  { ref = "C2", value = "1uF", what = "regulator in (est)" },
+  { ref = "C3", value = "1uF", what = "regulator out (est)" },
+  { ref = "J1", part = "Grove 4-pin" },
+]
+nets = [
+  { net = "VCC", pins = ["J1.3", "U2.VIN", "C2.1", "R1.1", "R2.1"] },
+  { net = "3V3", pins = ["U2.VOUT", "C3.1", "U1.3", "C1.1", "R3.1", "R4.1", "Q1.G1", "Q1.G2"] },
+  { net = "GND", pins = ["J1.4", "U2.GND", "C2.2", "C3.2", "C1.2", "U1.4"] },
+  { net = "SCL_HOST", pins = ["J1.1", "R1.2", "Q1.D1"] },
+  { net = "SDA_HOST", pins = ["J1.2", "R2.2", "Q1.D2"] },
+  { net = "SCL", pins = ["Q1.S1", "R3.2", "U1.2"] },
+  { net = "SDA", pins = ["Q1.S2", "R4.2", "U1.1"] },
+]
+notes = [
+  "SHT40-AD1B: address 0x44 (-BD1B 0x45, -CD1B 0x46); I2C up to 1 MHz.",
+  "About 32 uA on average, 1.2 uA idle.",
+]
+
+[sources]
+urls = [
+  "https://wiki.seeedstudio.com/Grove-SHT4x/",
+  "https://www.seeedstudio.com/Grove-Temp-Humi-Sensor-SHT40-p-5384.html",
+  "https://wiki.seeedstudio.com/Grove_System/",
+  "https://files.seeedstudio.com/wiki/SHT4x/SHT4x_Datasheet.pdf",
+]
+confidence = { dimensions = "maker's outline and the Grove 20x40 template; parts est", circuit = "estimate" }

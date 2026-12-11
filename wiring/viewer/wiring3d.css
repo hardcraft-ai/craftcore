@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.w3d { position: relative; overflow: hidden; background: #efe9dc; border-radius: 14px; min-height: 420px;
+       font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #22262b; touch-action: none; }
+.w3d canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.w3d:fullscreen { border-radius: 0; }
+.w3d-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #6d6c66; font-family: ui-monospace, Menlo, monospace; }
+.w3d-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
+.w3d-tools button { font: 12px/1 ui-monospace, Menlo, monospace; padding: 7px 10px; border-radius: 8px; cursor: pointer;
+                    border: 1px solid rgba(0,0,0,.12); background: rgba(255,255,255,.88); color: #22262b; }
+.w3d-tools button:hover { background: #fff; }
+.w3d-tools button[aria-pressed="false"] { opacity: .55; }
+.w3d-legend { position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: calc(100% - 20px);
+              background: rgba(255,255,255,.82); border-radius: 10px; padding: 7px 10px; font-size: 11.5px; pointer-events: none; }
+.w3d-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.w3d-legend i, .w3d-tip i { display: inline-block; width: 16px; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.w3d-legend em { color: #6d6c66; font-style: normal; }
+.w3d-tip { position: absolute; pointer-events: none; background: #22262b; color: #f4f1ea; border-radius: 8px; padding: 7px 10px;
+           font: 12px/1.5 ui-monospace, Menlo, monospace; max-width: 320px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.w3d-tip i { margin: 0 5px 0 8px; }
+.w3d-info { position: absolute; top: 52px; right: 10px; width: min(300px, calc(100% - 20px)); background: rgba(255,255,255,.95);
+            border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.w3d-info h3 { margin: 0 0 6px; font-size: 15px; }
+.w3d-info table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.w3d-info th { text-align: left; color: #6d6c66; font-weight: 500; padding: 3px 10px 3px 0; vertical-align: top; white-space: nowrap; }
+.w3d-info td { padding: 3px 0; }
+.w3d-x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 18px; cursor: pointer; color: #6d6c66; }
+@media (max-width: 40rem) { .w3d-legend { display: none; } }

@@ -44,7 +44,10 @@ A wiring drawing is read at the bench, with a wire in one hand. So:
 
 ## Files
 
-`modules/<id>.toml` describes a module once, for every build that uses it:
+`modules/<id>/module.toml` describes a module once, for every build that uses it. The folder is the module's entry
+in the registry: beside the file go our own photos of it (`photo-*.jpg`, never the maker's) and, when it is drawn, its
+circuit as a KiCad sheet (`sheet.kicad_sch`) to drop into a board of our own. (A plain `modules/<id>.toml` still
+works.)
 
 ```toml
 id = "seeed-grove-sht40"
@@ -72,6 +75,42 @@ pins = [
 ]
 ```
 
+The rest of the file is what the 3D view and the registry need. Numbers are millimetres, seen from the component
+side, origin at the lower left corner; a number that is an estimate carries `# est`, and `[sources]` says where the
+others came from:
+
+```toml
+part3d = [                      # what stands on the board, enough to recognise it
+  { ref = "U1", what = "SHT40", x = 10.0, y = 30.0, w = 1.5, h = 1.5, z = 0.5, colour = "#3a3a3a" },
+]                               # (before the first [table]: TOML puts a key after a table header into that table)
+
+[board]
+size = [20.0, 40.0]
+thickness = 1.6
+colour = "#1f5fa8"
+holes = [ { x = 0.0, y = 10.0, d = 2.2 } ]
+
+[[connector]]                   # as above, and where it is:
+pos = [7.0, 3.0]                # centre of pin 1
+dir = "x"                       # from pin 1 to pin 2: x, -x, y, -y
+pitch = 2.0
+faces = "-y"                    # cable connectors: the side the plug goes in
+
+[[other_connector]]             # drawn, never wired (a second Qwiic socket, an unfitted header)
+
+[circuit]                       # the module's circuit as facts: parts, values, which pins meet
+parts = [ { ref = "U1", part = "SHT40-AD1B", what = "sensor" }, { ref = "C1", value = "100nF" } ]
+nets = [ { net = "3V3", pins = ["U2.VOUT", "C1.1", "U1.3"] } ]
+notes = ["..."]
+
+[sources]
+urls = ["https://..."]
+confidence = { dimensions = "maker's board file", circuit = "maker's schematic" }
+```
+
+Facts only, in our own words and numbers: never a maker's photo, drawing or text. A circuit's topology and values are
+facts; a module whose maker publishes no schematic gets the usual circuit marked as an estimate.
+
 Pin kinds: `supply`, `supply-out` (a module that gives power, like the controller's regulator), `ground`, `clock`,
 `data`, `tx`, `rx`, `out` (driven by the module), `in` (driven into the module), `select`, `nc`.
 
@@ -98,6 +137,22 @@ pins = ["pico.GP26", "climate.SDA", "pressure.SDA"]
 A pin is `part.NAME` or `part.NUMBER`. The net's colour comes from its name (`GND`, `3V3`, `5V`, `VBUS`, `*SCL*`,
 `*SDA*`, `*_TX`, `*_RX` ...) or from `kind = "..."`. Modules may sit `above` (the default) or `below` the controller;
 a net stays on one side of it.
+
+## In 3D
+
+`wiring.py` also writes `wiring.scene.json`: the boards on a table, each module above or below the controller over the
+pins it is wired to, and every wire with its two ends. [viewer/](viewer) draws it with three.js: header pins and
+jumper housings, wires arcing from pin to pin in their colours, cable plugs in their sockets. Drag to turn, scroll or
+pinch to zoom, point at a wire for its net, click a board for the module.
+
+```sh
+sh viewer/vendor.sh                     # three.js into viewer/vendor/, checked by SHA-256 (not kept in this repository)
+python3 -m http.server -d viewer        # with the scene beside it: http://localhost:8000/?scene=wiring.scene.json
+```
+
+In a page: `import { mount } from "wiring3d.js"; mount(element, "wiring.scene.json", { labels, legend })`, with an import
+map for `three` (see [viewer/index.html](viewer/index.html)). `wiring3d.module_scene(module)` gives one module alone,
+for a registry page.
 
 ## Licence
 

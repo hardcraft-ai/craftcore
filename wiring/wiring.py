@@ -4,11 +4,13 @@
 
     python3 wiring.py BUILD/wiring.toml [--modules DIR ...] [--schematic] [--date YYYY-MM-DD]
 
-Writes wiring.svg (the wiring map) and wiring.md (the connection table and the checks) beside wiring.toml, and with
+Writes wiring.svg (the wiring map), wiring.md (the connection table and the checks) and wiring.scene.json (the same
+build in 3D, for viewer/) beside wiring.toml, and with
 --schematic a KiCad schematic in schematic/ made with pcbcraft. Exit code 1 if a check found an error.
 """
 import argparse
 import datetime
+import json
 import os
 import re
 import subprocess
@@ -46,7 +48,9 @@ class Fail(Exception):
 # ---------------------------------------------------------------------------------------------------- the data
 def load_module(mid, dirs):
     for d in dirs:
-        f = os.path.join(d, mid + ".toml")
+        f = os.path.join(d, mid, "module.toml")
+        if not os.path.exists(f):
+            f = os.path.join(d, mid + ".toml")
         if os.path.exists(f):
             with open(f, "rb") as fh:
                 m = tomllib.load(fh)
@@ -266,8 +270,12 @@ def fit(s, px, size):
 
 
 def card_pins(m, below):
-    """Pins left to right as drawn: a card below the controller is turned round, so its order reverses."""
-    return list(reversed(m["_pins"])) if below else list(m["_pins"])
+    """Pins left to right as drawn, seen from the top: a connector whose pin 1 is at the right (dir = "-x") runs
+    backwards, and a card below the controller is turned round, so its order reverses again."""
+    pins = list(m["_pins"])
+    if any(c.get("dir") == "-x" for c in m.get("connector", [])):
+        pins.reverse()
+    return list(reversed(pins)) if below else pins
 
 
 def pin_dx(m, i):
@@ -703,6 +711,12 @@ def main():
             f.write(draw(build, parts, ctrl, nets, checks, rel))
         with open(os.path.join(bdir, "wiring.md"), "w") as f:
             f.write(table(build, parts, ctrl, nets, checks, src))
+        import wiring3d
+        with open(os.path.join(bdir, "wiring.scene.json"), "w") as f:
+            sc = wiring3d.scene(build, parts, ctrl, nets, lambda c: WIRE[c])
+            sc["legend"] = [{"colour": KIND_WIRE[k], "hex": WIRE[KIND_WIRE[k]], "means": KIND_TEXT[k]} for k in KIND_WIRE]
+            json.dump(sc, f, indent=1)
+            f.write("\n")
         if build.get("pins_header"):
             hp = os.path.join(bdir, build["pins_header"])
             os.makedirs(os.path.dirname(hp), exist_ok=True)
@@ -718,7 +732,7 @@ def main():
     for e in errors: print("error:", e)
     for w in warnings: print("check:", w)
     for s in infos: print("note:", s)
-    print(f"wiring.svg, wiring.md: {len(nets)} nets, {len(parts) - 1} modules, {len(errors)} errors, {len(warnings)} to check")
+    print(f"wiring.svg, wiring.md, wiring.scene.json: {len(nets)} nets, {len(parts) - 1} modules, {len(errors)} errors, {len(warnings)} to check")
     return 1 if errors else 0
 
 

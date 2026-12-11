@@ -1,0 +1,114 @@
+# Adafruit BH1750 light sensor with two STEMMA QT / Qwiic connectors and a 6-pin header. 3-5 V: a 3.3 V regulator and
+# BSS138 level shifting on the board. This build uses one Qwiic connector with a cable to loose female ends.
+id = "adafruit-bh1750"
+name = "BH1750 STEMMA QT"
+what = "light"
+maker = "Adafruit"
+part = "4681"
+size = [25.4, 17.78]
+colour = "#1a1a1a"
+supply = [3.0, 5.0]
+io = 3.3
+i2c = ["0x23", "0x5C"]
+verified = "maker"
+
+part3d = [
+  { ref = "IC1", what = "BH1750", x = 12.7, y = 8.89, w = 3.0, h = 1.6, z = 0.7, colour = "#d9d6b8" },
+  { ref = "U2", what = "", x = 8.128, y = 8.763, w = 2.9, h = 2.8, z = 1.1, colour = "#1a1a1a" },
+  { ref = "Q2", what = "", x = 16.891, y = 7.493, w = 2.1, h = 2.0, z = 1.0, colour = "#1a1a1a" },
+  { ref = "R3", what = "", x = 17.145, y = 11.43, w = 3.2, h = 1.6, z = 0.45, colour = "#111111" },
+  { ref = "C2", what = "", x = 7.874, y = 5.715, w = 2.0, h = 1.25, z = 1.25, colour = "#c8a878" },
+  { ref = "C3", what = "", x = 8.128, y = 12.192, w = 2.0, h = 1.25, z = 1.25, colour = "#c8a878" },
+  { ref = "C1", what = "", x = 11.049, y = 11.684, w = 0.8, h = 1.6, z = 0.8, colour = "#c8a878" },
+  { ref = "C4", what = "", x = 14.097, y = 11.684, w = 0.8, h = 1.6, z = 0.8, colour = "#c8a878" },
+  { ref = "R1", what = "", x = 5.588, y = 12.446, w = 0.8, h = 1.6, z = 0.45, colour = "#111111" },
+  { ref = "R2", what = "", x = 11.811, y = 5.588, w = 1.6, h = 0.8, z = 0.45, colour = "#111111" },
+  { ref = "R4", what = "", x = 12.573, y = 11.684, w = 0.8, h = 1.6, z = 0.45, colour = "#111111" },
+  { ref = "D1", what = "", x = 3.556, y = 12.573, w = 1.6, h = 0.8, z = 0.6, colour = "#7fd67f" },
+]
+
+[board]
+size = [25.4, 17.78]            # maker's board file
+thickness = 1.6
+colour = "#1a1a1a"
+holes = [ { x = 2.54, y = 2.54, d = 2.5 }, { x = 22.86, y = 2.54, d = 2.5 }, { x = 2.54, y = 15.24, d = 2.5 }, { x = 22.86, y = 15.24, d = 2.5 } ]
+
+# The Qwiic connector on the right edge: the one this build wires.
+[[connector]]
+name = "J1"
+type = "qwiic"
+cable = true
+pos = [20.35, 7.39]             # pin 1 pad
+dir = "y"
+pitch = 1.0
+faces = "x"                     # opening towards the right edge
+pins = [
+  { n = 1, name = "GND", kind = "ground", wire = "black" },
+  { n = 2, name = "V+", kind = "supply", wire = "red" },
+  { n = 3, name = "SDA", kind = "data", wire = "blue" },
+  { n = 4, name = "SCL", kind = "clock", wire = "yellow" },
+]
+
+# Drawn, not wired by this build.
+[[other_connector]]
+name = "JP1"
+type = "header"
+pos = [6.35, 2.54]
+dir = "x"
+pitch = 2.54
+pins = ["VIN", "3Vo", "GND", "SCL", "SDA", "ADDR"]
+[[other_connector]]
+name = "J2"
+type = "qwiic"
+pos = [5.05, 10.39]
+dir = "-y"
+pitch = 1.0
+faces = "-x"
+pins = ["GND", "V+", "SDA", "SCL"]
+
+
+# From the maker's published schematic, in our own drawing.
+[circuit]
+parts = [
+  { ref = "IC1", part = "BH1750FVI", what = "sensor: 1 VCC, 2 ADDR, 3 GND, 4 SDA, 5 DVI, 6 SCL" },
+  { ref = "U2", part = "AP2112K-3.3", what = "3.3 V regulator: 1 VIN, 2 GND, 3 EN, 5 VOUT" },
+  { ref = "Q2", part = "BSS138BKS", what = "dual FET, I2C level shifter" },
+  { ref = "R3", value = "4x10k", what = "pull-ups: two on the host side, two on the sensor side" },
+  { ref = "C2", value = "10uF", what = "regulator in" },
+  { ref = "C3", value = "10uF", what = "regulator out" },
+  { ref = "C1", value = "100nF", what = "sensor decoupling" },
+  { ref = "R4", value = "1k", what = "DVI reset, series" },
+  { ref = "C4", value = "1uF", what = "DVI reset, to GND" },
+  { ref = "R2", value = "10k", what = "ADDR pull-down" },
+  { ref = "SJ1", what = "jumper ADDR to 3V3 (back)" },
+  { ref = "R1", value = "10k", what = "LED series" },
+  { ref = "D1", value = "green", what = "power LED" },
+  { ref = "JP1", part = "1x6 2.54 mm header" },
+  { ref = "J1", part = "JST SH 4-pin" },
+  { ref = "J2", part = "JST SH 4-pin" },
+]
+nets = [
+  { net = "VCC", pins = ["J1.2", "J2.2", "JP1.1", "U2.1", "U2.3", "C2.1", "R3.1", "R3.3"] },
+  { net = "3V3", pins = ["U2.5", "C3.1", "C1.1", "IC1.1", "JP1.2", "Q2.2", "Q2.5", "R3.2", "R3.4", "R1.1", "R4.1", "SJ1.1"] },
+  { net = "GND", pins = ["J1.1", "J2.1", "JP1.3", "U2.2", "C2.2", "C3.2", "C1.2", "C4.2", "IC1.3", "R2.2", "D1.K"] },
+  { net = "SCL_HOST", pins = ["J1.4", "J2.4", "JP1.4", "Q2.6", "R3.8"] },
+  { net = "SDA_HOST", pins = ["J1.3", "J2.3", "JP1.5", "Q2.3", "R3.6"] },
+  { net = "SCL", pins = ["Q2.1", "R3.7", "IC1.6"] },
+  { net = "SDA", pins = ["Q2.4", "R3.5", "IC1.4"] },
+  { net = "ADDR", pins = ["IC1.2", "R2.1", "SJ1.2", "JP1.6"] },
+  { net = "DVI", pins = ["IC1.5", "R4.2", "C4.1"] },
+  { net = "LED", pins = ["R1.2", "D1.A"] },
+]
+notes = [
+  "Address 0x23 with ADDR low (default); 0x5C with SJ1 bridged or ADDR high.",
+  "DVI is held low at power-up by 1k and 1uF, as the sensor's datasheet asks.",
+  "VIN at the host's logic level; 3Vo gives about 100 mA.",
+]
+
+[sources]
+urls = [
+  "https://www.adafruit.com/product/4681",
+  "https://learn.adafruit.com/adafruit-bh1750-ambient-light-sensor/pinouts",
+  "https://github.com/adafruit/Adafruit-BH1750-PCB",
+]
+confidence = { dimensions = "maker's board file", circuit = "maker's schematic" }

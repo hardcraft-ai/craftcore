@@ -1,0 +1,60 @@
+# Infrared transmitter on a scrap of prototyping board, header 5V GND SIG: SIG -> 100 ohm -> gate of a 2N7002 (10 kohm gate to ground);
+# 5V -> 22 ohm -> two 940 nm IR LEDs in series -> drain; source to ground. About 100 mA in a burst.
+id = "hardcraft-ir-tx"
+name = "IR transmitter"
+what = "two 940 nm LEDs, MOSFET driver"
+maker = "own"
+size = [20, 12]
+colour = "#7a5a2e"
+supply = [4.5, 5.5]
+io = 3.3
+supply_ma = 100
+verified = "module"
+verified_note = "own design: the order is what you solder"
+
+part3d = [
+  { ref = "D1", what = "", x = 5.08, y = 9.0, w = 5.0, h = 5.0, z = 8.6, colour = "#5b5f86", shape = "led" },
+  { ref = "D2", what = "", x = 15.24, y = 9.0, w = 5.0, h = 5.0, z = 8.6, colour = "#5b5f86", shape = "led" },
+  { ref = "Q1", what = "", x = 10.16, y = 6.35, w = 2.9, h = 1.6, z = 1.1, colour = "#1a1a1a" },
+  { ref = "R1", what = "", x = 10.16, y = 9.6, w = 3.4, h = 1.6, z = 1.6, colour = "#c8b38a", shape = "resistor" },
+]
+
+# Own design on a scrap of 2.54 mm prototyping board, 8 x 5 holes; header along the bottom edge.
+[board]
+size = [20.32, 12.7]
+thickness = 1.6
+colour = "#b9894a"              # bare prototyping board
+holes = []
+
+[[connector]]
+name = "J1"
+type = "header"
+pos = [7.62, 1.27]
+dir = "x"
+pitch = 2.54
+pins = [
+  { n = 1, name = "5V", kind = "supply" },
+  { n = 2, name = "GND", kind = "ground" },
+  { n = 3, name = "SIG", kind = "in" },
+]
+
+
+[circuit]
+parts = [
+  { ref = "D1", part = "940 nm IR LED, 5 mm", what = "transmitter" },
+  { ref = "D2", part = "940 nm IR LED, 5 mm", what = "transmitter" },
+  { ref = "Q1", part = "2N7002", what = "low-side switch" },
+  { ref = "R1", value = "22", what = "LED current, about 100 mA in a burst" },
+  { ref = "R2", value = "100", what = "gate series" },
+  { ref = "R3", value = "10k", what = "gate pull-down: LEDs off while the controller starts" },
+  { ref = "J1", part = "1x3 2.54 mm header: 5V GND SIG" },
+]
+nets = [
+  { net = "5V", pins = ["J1.1", "R1.1"] },
+  { net = "LED_A", pins = ["R1.2", "D1.A"] },
+  { net = "LED_MID", pins = ["D1.K", "D2.A"] },
+  { net = "LED_K", pins = ["D2.K", "Q1.D"] },
+  { net = "GND", pins = ["J1.2", "Q1.S", "R3.2"] },
+  { net = "SIG", pins = ["J1.3", "R2.1"] },
+  { net = "GATE", pins = ["R2.2", "Q1.G", "R3.1"] },
+]

@@ -1,0 +1,72 @@
+# HLK-LD2410C: 24 GHz presence radar, 5-pin 2.54 mm header. Supply 5 V (the pin table allows 5-12 V, the electrical
+# table only 5 V: use 5 V), its serial port and OUT at 3.3 V. Serial 256000 baud 8N1. Average 79 mA; the supply must
+# give more than 200 mA. Ships without pins: sellers often fit a straight header on the back (not the antenna side).
+id = "hilink-ld2410c"
+name = "LD2410C"
+what = "presence radar 24 GHz"
+maker = "Hi-Link"
+part = "HLK-LD2410C"
+size = [22, 16]
+colour = "#1c3d8c"
+supply = [5.0, 12.0]
+io = 3.3
+supply_ma = 79
+verified = "maker"
+verified_note = "pin table and silkscreen in the maker's manual (2026-12-11); check the print on yours once"
+
+# Antenna side. Positions measured from the manual's figures (est).
+part3d = [
+  { ref = "RF1", what = "RF area", x = 10.9, y = 7.6, w = 17.3, h = 7.5, z = 0.02, colour = "#efe3b0" },
+  { ref = "ANT1", what = "patch antenna", x = 17.2, y = 6.0, w = 4.4, h = 3.2, z = 0.05, colour = "#d9b44a" },
+  { ref = "ANT2", what = "patch antenna", x = 4.8, y = 6.0, w = 4.4, h = 3.2, z = 0.05, colour = "#d9b44a" },
+  { ref = "U1", what = "radar SoC", x = 11.1, y = 11.0, w = 4.0, h = 4.0, z = 0.85, colour = "#111111" },
+  { ref = "D1", what = "", x = 19.2, y = 13.8, w = 2.0, h = 1.3, z = 0.9, colour = "#c0161c" },
+  { ref = "PAS1", what = "", x = 1.25, y = 10.9, w = 1.9, h = 4.4, z = 0.5, colour = "#3a3a3a" },
+  { ref = "PAS2", what = "", x = 7.85, y = 14.5, w = 5.7, h = 1.2, z = 0.5, colour = "#3a3a3a" },
+]
+
+# Seen from the antenna side, header edge at the bottom: pin 1 (TX) is at the right.
+[board]
+size = [22.0, 16.0]
+thickness = 1.0                 # est
+colour = "#1c3d8c"
+holes = []                      # none; header holes 0.9 mm
+
+[[connector]]
+name = "J1"
+type = "header"
+pos = [16.15, 1.27]             # est from the manual's figure: row centred on the long edge
+dir = "-x"
+pitch = 2.54
+pins = [
+  { n = 1, name = "TX", kind = "out" },
+  { n = 2, name = "RX", kind = "in" },
+  { n = 3, name = "OUT", kind = "out" },
+  { n = 4, name = "GND", kind = "ground" },
+  { n = 5, name = "VCC", kind = "supply" },
+]
+
+
+# The module as a part of a circuit: its interface only (what is inside is the maker's).
+[circuit]
+parts = [
+  { ref = "J1", what = "interface: TX, RX, OUT, GND, VCC" },
+]
+nets = [
+  { net = "VCC", pins = ["J1.5"], note = "5 V in, regulated on the module" },
+  { net = "GND", pins = ["J1.4"] },
+  { net = "TX", pins = ["J1.1"], note = "module's serial out, 3.3 V, to the host's RX" },
+  { net = "RX", pins = ["J1.2"], note = "module's serial in, 3.3 V, from the host's TX; 5 V tolerance not stated" },
+  { net = "OUT", pins = ["J1.3"], note = "presence, 3.3 V: high = someone there" },
+]
+notes = [
+  "Range 0.75-6 m in 0.75 m gates, +-60 degrees; no metal over the antennas.",
+  "Test pads VIN, DM, DP, GND on the back edge are for the factory, not the interface.",
+]
+
+[sources]
+urls = [
+  "https://www.hlktech.net",
+  "https://www.sudo.is/docs/esphome/components/ld2410/HLK-LD2410C_manual_v1.00.pdf",
+]
+confidence = { dimensions = "outline and pitch from the manual; parts est from its figures", pinout = "maker's manual" }

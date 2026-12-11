@@ -1,0 +1,79 @@
+# Adafruit ICS-43434 I2S MEMS microphone breakout. 3.3 V only: no regulator, no level shifting, not 5 V tolerant.
+# The microphone's port is on its bottom: sound comes in through a hole in the board.
+id = "adafruit-ics43434"
+name = "ICS-43434 I2S mic"
+what = "sound level"
+maker = "Adafruit"
+part = "6049"
+size = [16.51, 12.7]
+colour = "#1a1a1a"
+supply = [1.62, 3.6]
+io = "supply"
+supply_ma = 0.5
+verified = "maker"
+verified_note = "pad order 1-6 from the maker's board file (2026-12-11): VDD GND BCLK DATA WS SELECT, printed 3V GND BCLK DOUT LRCL SEL"
+
+part3d = [
+  { ref = "IC1", what = "ICS-43434", x = 8.255, y = 7.112, w = 2.65, h = 3.5, z = 0.98, colour = "#b8b8b8" },
+  { ref = "C4", what = "", x = 1.905, y = 5.588, w = 0.8, h = 1.6, z = 0.8, colour = "#c8a878" },
+  { ref = "C2", what = "", x = 3.683, y = 5.588, w = 0.8, h = 1.6, z = 0.8, colour = "#c8a878" },
+  { ref = "R3", what = "", x = 6.604, y = 4.572, w = 1.6, h = 0.8, z = 0.45, colour = "#202020" },
+  { ref = "R1", what = "", x = 9.779, y = 4.572, w = 1.6, h = 0.8, z = 0.45, colour = "#202020" },
+  { ref = "R2", what = "", x = 14.605, y = 4.572, w = 1.6, h = 0.8, z = 0.45, colour = "#202020" },
+]
+
+[board]
+size = [16.51, 12.70]           # corners rounded r 2.54
+thickness = 1.6
+colour = "#1a1a1a"              # est
+holes = [ { x = 2.54, y = 10.16, d = 2.5 }, { x = 13.97, y = 10.16, d = 2.5 } ]
+
+[[connector]]
+name = "J1"
+type = "header"
+pos = [1.905, 2.54]
+dir = "x"
+pitch = 2.54
+pins = [
+  { n = 1, name = "3V", kind = "supply" },
+  { n = 2, name = "GND", kind = "ground" },
+  { n = 3, name = "BCLK", kind = "clock" },
+  { n = 4, name = "DOUT", kind = "out" },
+  { n = 5, name = "LRCL", kind = "select" },
+  { n = 6, name = "SEL", kind = "in" },
+]
+
+
+# The circuit, as facts read from the maker's published schematic, in our own drawing.
+[circuit]
+parts = [
+  { ref = "IC1", part = "ICS-43434", what = "I2S MEMS microphone, bottom port" },
+  { ref = "C2", value = "100nF", what = "decoupling" },
+  { ref = "C4", value = "1uF", what = "bulk" },
+  { ref = "R1", value = "68", what = "series in the data line" },
+  { ref = "R3", value = "47k", what = "pull-down on the data line (holds it low while the mic is silent)" },
+  { ref = "R2", value = "47k", what = "pull-down on SELECT: left channel by default" },
+  { ref = "J1", part = "1x6 2.54 mm header" },
+]
+nets = [
+  { net = "VDD", pins = ["J1.1", "IC1.5", "C2.1", "C4.1"] },
+  { net = "GND", pins = ["J1.2", "IC1.3", "C2.2", "C4.2", "R2.1", "R3.1"] },
+  { net = "BCLK", pins = ["J1.3", "IC1.4"] },
+  { net = "DATA", pins = ["J1.4", "R1.2"] },
+  { net = "SD_MIC", pins = ["IC1.6", "R1.1", "R3.2"] },
+  { net = "WS", pins = ["J1.5", "IC1.1"] },
+  { net = "SELECT", pins = ["J1.6", "IC1.2", "R2.2"] },
+]
+notes = [
+  "IC1 pins: 1 WS, 2 L/R, 3 GND, 4 SCK, 5 VDD, 6 SD.",
+  "SEL low or open: left channel (data while WS is low); SEL high: right. Two mics share BCLK, WS and DOUT for stereo.",
+  "The maker lists the microphone as discontinued and names its SPH0645 board as the drop-in.",
+]
+
+[sources]
+urls = [
+  "https://www.adafruit.com/product/6049",
+  "https://learn.adafruit.com/adafruit-i2s-mems-microphone-breakout",
+  "https://github.com/adafruit/Adafruit-I2S-MEMS-Microphone-Breakout-PCB",
+]
+confidence = { dimensions = "maker's board file", circuit = "maker's schematic" }
