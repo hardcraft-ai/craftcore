@@ -10,6 +10,9 @@ dependencies, nothing to install. Served from main at **https://hardcraft-ai.git
 - **Firmware:** a Pico restarts into its drive (BOOTSEL) from a button, by `++bootsel` or by the Pico SDK's 1200 baud
   signal; a Hardcraft device on an RP2040 takes a `.fw` file over USB through its update bootloader (the steps of
   `fw-pico/tools/update.py`).
+- **Install** writes a `.uf2` onto a Pico in BOOTSEL through its boot ROM's own USB interface (PICOBOOT, over
+  WebUSB): erased, written and read back sector by sector, then the Pico restarts. Nothing to drag. Windows needs a
+  driver for that interface on an RP2040; there the drive is the way.
 - The first steps with a new Pico, and the [hello](../examples/hello) firmware for each board, are on the page.
 
 Chrome and Edge on a computer have both interfaces; Chrome on Android has Web Bluetooth. Firefox and Safari have

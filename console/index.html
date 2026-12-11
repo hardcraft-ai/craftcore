@@ -81,14 +81,17 @@
     <h2>Try it with a Raspberry Pi Pico</h2>
     <ol>
       <li>Hold the <b>BOOTSEL</b> button on the Pico and plug it into this computer. A drive called <code>RPI-RP2</code> (Pico 2: <code>RP2350</code>) appears.</li>
-      <li>Download the file for your board and drag it onto that drive:
+      <li>Press <b>Install</b> and choose the Pico (<i>RP2 Boot</i>), then your board:
+        <div class="row"><button class="primary" id="install" title="Writes hello onto a Pico in BOOTSEL, through its boot ROM (WebUSB)">Install</button>
+          <span id="pick" class="row" hidden></span></div>
+        <span class="muted">Or download the file for your board and drag it onto that drive:</span>
         <div class="boards">
           <a href="fw/hello-pico.uf2" download>Pico</a>
           <a href="fw/hello-pico_w.uf2" download>Pico W</a>
           <a href="fw/hello-pico2.uf2" download>Pico 2</a>
           <a href="fw/hello-pico2_w.uf2" download>Pico 2 W</a>
         </div>
-        <span class="muted">The drive goes away by itself: the Pico now runs <i>hello</i>.</span></li>
+        <span class="muted">The Pico restarts by itself and runs <i>hello</i>.</span></li>
       <li>Press <b>Connect USB</b> above and choose the Pico (<i>Hardcraft hello</i>, or a port named usbmodem / ttyACM / COM).</li>
       <li>Try <code>++temp</code>, <code>++blink 200</code>, <code>++watch 1000</code>, <code>++pin 15 up</code> and <code>++pin 15</code>, or just type <code>hi</code>.</li>
     </ol>
@@ -103,9 +106,13 @@
       <button id="update" disabled title="A .fw file of a Hardcraft device, sent over USB through its update bootloader">Update from a .fw file…</button>
       <input type="file" id="fwfile" accept=".fw" hidden>
     </div>
+    <div class="row">
+      <button id="installfile" title="Any .uf2 for a Pico, written onto a Pico in BOOTSEL (WebUSB)">Install a .uf2 file…</button>
+      <input type="file" id="uf2file" accept=".uf2" hidden>
+    </div>
     <progress id="progress" max="1" value="0"></progress>
     <p class="muted">A Hardcraft device on an RP2040 (Pico, Pico W) takes a <code>.fw</code> file here: the new program is checked before it runs,
-      and the old one comes back if the new one does not answer. On a Pico 2, use the drive.</p>
+      and the old one comes back if the new one does not answer. Any Pico in BOOTSEL takes a <code>.uf2</code> with <b>Install</b>.</p>
 
     <h2>Any serial device</h2>
     <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
@@ -205,6 +212,7 @@ async function openBle(device) {
 
 // ---------------------------------------------------------------- connecting
 let craft = false;   // a Hardcraft device: answers ++id
+let busy = false;    // an update or an installation is under way
 function state(text) {
   $('status').innerHTML = text;
   const on = !!link;
@@ -218,12 +226,12 @@ function state(text) {
   if (!on) $('quick').replaceChildren();
 }
 
-async function hello() {
+async function hello(quiet = false) {
   // Is it a Hardcraft device? Then name it and make a button for each of its commands.
   const id = await ask('++id', { wait: 1200 });
   craft = !!id && !id.startsWith('error') && /fw-/.test(id);
   if (!craft) { state(`<b>${link.kind === 'usb' ? 'serial port' : 'Bluetooth'}</b> open`); log('connected; it did not answer ++id, so this is a plain terminal', 'i'); return; }
-  log(id);
+  if (!quiet) log(id);
   state(`<b>${id.split(',')[0]}</b> · ${link.kind === 'usb' ? 'USB' : 'Bluetooth'}`);
   // ++help answers with a line from craftcore and one from the device: take what comes in half a second
   const help = await gather('++help', 600);
@@ -293,7 +301,7 @@ $('bootsel').onclick = async () => {
 $('update').onclick = () => $('fwfile').click();
 $('fwfile').onchange = async () => {
   const file = $('fwfile').files[0]; $('fwfile').value = '';
-  if (file) try { await update(new Uint8Array(await file.arrayBuffer())); } catch (e) { log('update: ' + e.message, 'e'); } finally { $('progress').style.display = 'none'; }
+  if (file) try { busy = true; await update(new Uint8Array(await file.arrayBuffer())); } catch (e) { log('update: ' + e.message, 'e'); } finally { busy = false; $('progress').style.display = 'none'; }
 };
 
 function crc32(b) {
@@ -308,6 +316,7 @@ const b64 = (b) => btoa(String.fromCharCode(...b));
 // The steps of craftcore's tools/update.py: begin, data, end, install, wait for the restart, confirm.
 async function update(fw) {
   const dv = new DataView(fw.buffer);
+  if (fw.length >= 512 && dv.getUint32(0, true) === 0x0A324655) throw new Error('that is a .uf2 file: it goes onto a Pico in BOOTSEL (Install a .uf2 file, or drop it on the drive)');
   if (cstr(fw.slice(0, 4)) !== 'BCFW' || crc32(fw.slice(0, 84)) !== dv.getUint32(84, true)) throw new Error('not a Hardcraft .fw file');
   const header = dv.getUint32(4, true), size = dv.getUint32(8, true);
   const sha = hex(fw.slice(12, 44)), version = cstr(fw.slice(44, 68)), target = cstr(fw.slice(68, 84));
@@ -348,17 +357,143 @@ async function update(fw) {
   log(id);
   r = await reply('++fw confirm');
   log('confirmed: ' + (r || ''), 'i');
-  await hello();
+  await hello(true);
 }
+
+// ---------------------------------------------------------------- installing on a Pico in BOOTSEL
+// picoboot start: a Pico in BOOTSEL has, beside its drive, a USB interface of its boot ROM (PICOBOOT) that writes
+// flash. A .uf2 file's blocks are gathered into 4 kB sectors; each is erased, written and read back.
+const PICO_VID = 0x2e8a, BOOT_PID = { 0x0003: 'rp2040', 0x000f: 'rp2350' };
+const FAMILY = { rp2040: [0xe48bff56], rp2350: [0xe48bff59, 0xe48bff5a, 0xe48bff5b] };   // RP2350: ARM secure, ARM non-secure, RISC-V
+
+function uf2Sectors(buf, chip) {
+  const sectors = new Map();
+  let other = 0;
+  for (let o = 0; o + 512 <= buf.length; o += 512) {
+    const v = new DataView(buf.buffer, buf.byteOffset + o, 512);
+    if (v.getUint32(0, true) !== 0x0A324655 || v.getUint32(4, true) !== 0x9E5D5157 || v.getUint32(508, true) !== 0x0AB16F30) continue;
+    const flags = v.getUint32(8, true), addr = v.getUint32(12, true), size = v.getUint32(16, true);
+    if (flags & 1) continue;                                          // not for the main flash
+    if ((flags & 0x2000) && !FAMILY[chip].includes(v.getUint32(28, true))) { other++; continue; }
+    if (addr < 0x10000000 || addr + size > 0x11000000) throw new Error(`a block at 0x${addr.toString(16)} is not in flash`);
+    const at = addr & ~0xfff;
+    if (!sectors.has(at)) sectors.set(at, new Uint8Array(4096).fill(0xff));
+    sectors.get(at).set(buf.subarray(o + 32, o + 32 + size), addr - at);
+  }
+  if (!sectors.size) throw new Error(other ? `this .uf2 is for another chip than this Pico's ${chip.toUpperCase()}` : 'not a .uf2 file');
+  return [...sectors].sort((a, b) => a[0] - b[0]);
+}
+
+async function picoboot(device) {
+  await device.open();
+  if (!device.configuration) await device.selectConfiguration(1);
+  const iface = device.configuration.interfaces.find((i) => i.alternates[0].interfaceClass === 0xff);
+  if (!iface) throw new Error('this Pico shows no PICOBOOT interface');
+  await device.claimInterface(iface.interfaceNumber);
+  const eps = iface.alternates[0].endpoints;
+  const epOut = eps.find((e) => e.direction === 'out').endpointNumber, epIn = eps.find((e) => e.direction === 'in').endpointNumber;
+  await device.controlTransferOut({ requestType: 'vendor', recipient: 'interface', request: 0x41, value: 0, index: iface.interfaceNumber });
+  let token = 1;
+  const u32 = (...xs) => { const b = new Uint8Array(4 * xs.length); const v = new DataView(b.buffer); xs.forEach((x, i) => v.setUint32(4 * i, x >>> 0, true)); return b; };
+  async function cmd(id, args, { out = null, inLen = 0 } = {}) {
+    const c = new Uint8Array(32), v = new DataView(c.buffer);
+    v.setUint32(0, 0x431fd10b, true); v.setUint32(4, token++, true);
+    v.setUint8(8, id); v.setUint8(9, args.length); v.setUint32(12, out ? out.length : inLen, true);
+    c.set(args, 16);
+    const ok = (r) => { if (r.status !== 'ok') throw new Error(`PICOBOOT command 0x${id.toString(16)}: ${r.status}`); return r; };
+    ok(await device.transferOut(epOut, c));
+    let data = null;
+    if (out) ok(await device.transferOut(epOut, out));
+    if (inLen) data = new Uint8Array(ok(await device.transferIn(epIn, inLen)).data.buffer);
+    if (inLen) ok(await device.transferOut(epOut, new Uint8Array(0))); else ok(await device.transferIn(epIn, 64));
+    return data;
+  }
+  return {
+    exclusive: () => cmd(0x01, new Uint8Array([1])),
+    exitXip: () => cmd(0x06, new Uint8Array(0)),
+    erase: (addr, n) => cmd(0x03, u32(addr, n)),
+    write: (addr, data) => cmd(0x05, u32(addr, data.length), { out: data }),
+    read: (addr, n) => cmd(0x84, u32(addr, n), { inLen: n }),
+    // RP2040: REBOOT (pc 0 = from flash, stack, delay); RP2350: REBOOT2 (flags 0 = normal, delay)
+    reboot: (chip) => (chip === 'rp2040' ? cmd(0x02, u32(0, 0x20042000, 300)) : cmd(0x0a, u32(0, 300, 0, 0))).catch(() => {}),
+    close: () => device.close().catch(() => {}),
+  };
+}
+
+async function writeUf2(device, chip, uf2, progress = () => {}) {
+  const sectors = uf2Sectors(uf2, chip);
+  const pb = await picoboot(device);
+  try {
+    await pb.exclusive();
+    await pb.exitXip();
+    let n = 0;
+    for (const [at, data] of sectors) {
+      await pb.erase(at, 4096);
+      for (let i = 0; i < 4096; i += 256) await pb.write(at + i, data.subarray(i, i + 256));
+      const back = await pb.read(at, 4096);
+      if (back.some((x, i) => x !== data[i])) throw new Error(`flash at 0x${at.toString(16)} reads back otherwise than written`);
+      progress(++n / sectors.length);
+    }
+    await pb.reboot(chip);
+    return sectors.length * 4;
+  } finally { await pb.close(); }
+}
+// picoboot end
+
+async function bootselDevice() {
+  if (!navigator.usb) throw new Error('This browser has no WebUSB: use Chrome or Edge on a computer, or drop the file on the drive.');
+  const device = await navigator.usb.requestDevice({ filters: Object.keys(BOOT_PID).map((p) => ({ vendorId: PICO_VID, productId: +p })) });
+  return { device, chip: BOOT_PID[device.productId] };
+}
+
+async function install(device, chip, uf2, what) {
+  busy = true;
+  const bar = $('progress'); bar.style.display = 'block'; bar.value = 0;
+  try {
+    log(`installing ${what} on the ${chip.toUpperCase()}…`, 'i');
+    const t0 = performance.now();
+    const kb = await writeUf2(device, chip, uf2, (f) => (bar.value = f));
+    log(`written and checked: ${kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The Pico restarts with it; press Connect USB.`, 'i');
+  } catch (e) {
+    log('install: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows this needs a driver for the Pico\'s boot interface: drop the file on the drive instead)' : ''), 'e');
+  } finally { busy = false; bar.style.display = 'none'; }
+}
+
+$('install').onclick = async () => {
+  try {
+    const { device, chip } = await bootselDevice();
+    const boards = chip === 'rp2040' ? [['pico', 'Pico'], ['pico_w', 'Pico W']] : [['pico2', 'Pico 2'], ['pico2_w', 'Pico 2 W']];
+    log(`a ${chip === 'rp2040' ? 'Pico or Pico W' : 'Pico 2 or Pico 2 W'} in BOOTSEL: which is it? (a W has a metal can by the antenna)`, 'i');
+    $('pick').replaceChildren(...boards.map(([b, name]) => {
+      const el = document.createElement('button'); el.textContent = name;
+      el.onclick = async () => {
+        $('pick').hidden = true;
+        const r = await fetch(`fw/hello-${b}.uf2`);
+        if (!r.ok) return log(`fw/hello-${b}.uf2: ${r.status}`, 'e');
+        await install(device, chip, new Uint8Array(await r.arrayBuffer()), `hello for the ${name}`);
+      };
+      return el;
+    }));
+    $('pick').hidden = false;
+  } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
+};
+$('installfile').onclick = () => $('uf2file').click();
+$('uf2file').onchange = async () => {
+  const file = $('uf2file').files[0]; $('uf2file').value = '';
+  if (!file) return;
+  try { const { device, chip } = await bootselDevice(); await install(device, chip, new Uint8Array(await file.arrayBuffer()), file.name); }
+  catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
+};
 
 // ---------------------------------------------------------------- what this browser can do
 const can = [('serial' in navigator) && 'USB', navigator.bluetooth && 'Bluetooth'].filter(Boolean);
 if (!can.length) $('support').innerHTML = '<span class="warn">This browser cannot reach a serial port or Bluetooth.</span> Open this page in Chrome or Edge on a computer.';
 if (!('serial' in navigator)) { $('usb').disabled = true; $('baud').disabled = true; }
 if (!navigator.bluetooth) $('ble').disabled = true;
+if (!navigator.usb) $('install').disabled = $('installfile').disabled = true;
 state('not connected');
 // Ports allowed before come back when they are plugged in again
-if ('serial' in navigator) navigator.serial.addEventListener('connect', () => { if (!link) log('a device you allowed before is plugged in: Connect USB', 'i'); });
+if ('serial' in navigator) navigator.serial.addEventListener('connect', () => { if (!link && !busy) log('a device you allowed before is plugged in: Connect USB', 'i'); });
 </script>
 </body>
 </html>
