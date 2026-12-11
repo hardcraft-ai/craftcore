@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-.w3d { position: relative; overflow: hidden; background: #efe9dc; border-radius: 14px; min-height: 420px;
+.w3d { position: relative; overflow: hidden; background: #15100c; border-radius: 14px; min-height: 420px;
        font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #22262b; touch-action: none; }
 .w3d canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
 .w3d:fullscreen { border-radius: 0; }

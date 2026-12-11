@@ -11,7 +11,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const PX = 14;                         // texture pixels per millimetre on board tops
-const PAPER = "#f7f3ea", HOLE = "#ddd5c4";
 
 // table (x, y, z up) to three.js (x, y up, z towards the viewer)
 const V = (p) => new THREE.Vector3(p[0], p[2], -p[1]);
@@ -26,15 +25,84 @@ function canvasTexture(w, h, draw) {
   return t;
 }
 
-function tableTexture() {
-  const t = canvasTexture(254, 254, (g, w, h) => {
-    g.fillStyle = PAPER; g.fillRect(0, 0, w, h);
-    g.fillStyle = HOLE;
-    for (const x of [0, 127]) for (const y of [0, 127]) { g.beginPath(); g.arc(x + 63, y + 63, 7, 0, 7); g.fill(); }
-  });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(60, 60);                // one tile = 2 dots of 0.1 inch... a 5.08 mm grid over 300 mm
-  return t;
+// The table: billiard cloth stretched tight, in a mahogany frame with its cushions and diamond sights.
+const CLOTH = "#0c5c3c", WOOD = "#5b2614";
+
+function noiseCanvas(n, base, amp, streak) {
+  const c = document.createElement("canvas"); c.width = c.height = n;
+  const g = c.getContext("2d"), img = g.createImageData(n, n);
+  const [r0, g0, b0] = [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16));
+  const rows = Array.from({ length: n }, () => (Math.random() - 0.5) * streak);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const k = (Math.random() - 0.5) * amp + rows[y], i = (y * n + x) * 4;
+    img.data[i] = r0 + k; img.data[i + 1] = g0 + k; img.data[i + 2] = b0 + k; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+function clothMaterial(w, h) {
+  const map = new THREE.CanvasTexture(noiseCanvas(256, CLOTH, 10, 3));
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bump = new THREE.CanvasTexture(noiseCanvas(256, "#808080", 60, 8));
+  for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(w / 18, h / 18); t.anisotropy = 8; }
+  return new THREE.MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: 0.25, roughness: 0.92,
+                                          sheen: 1, sheenColor: new THREE.Color("#3f9e72"), sheenRoughness: 0.55 });
+}
+
+function woodMaterial() {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 64;
+  const g = c.getContext("2d");
+  g.fillStyle = WOOD; g.fillRect(0, 0, 512, 64);
+  for (let i = 0; i < 90; i++) {                     // the grain, running along the rail
+    const y = Math.random() * 64, a = 0.04 + Math.random() * 0.1;
+    g.strokeStyle = Math.random() < 0.5 ? `rgba(20,6,2,${a})` : `rgba(140,70,40,${a})`;
+    g.lineWidth = 0.5 + Math.random() * 2;
+    g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= 512; x += 32) g.lineTo(x, y + Math.sin(x / 60 + i) * 2.5);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshPhysicalMaterial({ map: t, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.18 });
+}
+
+function buildTable(box) {
+  const g = new THREE.Group();
+  const m = 55, rail = 42, cush = 9;
+  const x0 = box.min.x - m, x1 = box.max.x + m, z0 = box.min.z - m, z1 = box.max.z + m;
+  const W = x1 - x0, D = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(W + 2 * cush, D + 2 * cush), clothMaterial(W, D));
+  cloth.rotation.x = -Math.PI / 2;
+  cloth.position.set(cx, 0, cz);
+  cloth.receiveShadow = true;
+  g.add(cloth);
+  const wood = woodMaterial(), cushion = clothMaterial(40, 4);
+  const pearl = new THREE.MeshPhysicalMaterial({ color: "#f3ead6", roughness: 0.25, clearcoat: 1, iridescence: 0.4 });
+  for (const [len, along, at, rot] of [[W + 2 * rail + 2 * cush, "x", z0 - cush - rail / 2, 0], [W + 2 * rail + 2 * cush, "x", z1 + cush + rail / 2, 0],
+                                        [D + 2 * cush, "z", x0 - cush - rail / 2, 1], [D + 2 * cush, "z", x1 + cush + rail / 2, 1]]) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(along === "x" ? len : rail, 16, along === "x" ? rail : len), wood);
+    if (along === "z") r.material = wood.clone(), r.material.map = wood.map.clone(), r.material.map.rotation = Math.PI / 2;
+    r.position.set(along === "x" ? cx : at, 8, along === "x" ? at : cz);
+    r.castShadow = r.receiveShadow = true;
+    g.add(r);
+    // the cushion: cloth over rubber, a little lower than the rail, on its inner side
+    const inner = along === "x" ? (at < cz ? at + rail / 2 + cush / 2 : at - rail / 2 - cush / 2) : (at < cx ? at + rail / 2 + cush / 2 : at - rail / 2 - cush / 2);
+    const c = new THREE.Mesh(new THREE.BoxGeometry(along === "x" ? W + 2 * cush : cush, 11, along === "x" ? cush : D), cushion);
+    c.position.set(along === "x" ? cx : inner, 5.5, along === "x" ? inner : cz);
+    c.receiveShadow = true;
+    g.add(c);
+    // diamond sights, evenly along the rail
+    const n = Math.max(2, Math.round(len / 90));
+    for (let i = 1; i < n; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 8), pearl);
+      d.scale.set(1, 0.25, 1.7);
+      const t = -len / 2 + (len * i) / n;
+      d.position.set(along === "x" ? cx + t : at, 16.1, along === "x" ? at : cz + t);
+      if (along === "z") d.rotation.y = Math.PI / 2;
+      g.add(d);
+    }
+  }
+  return g;
 }
 
 // the board's top: mask colour, holes, silkscreen pin names and the module's name
@@ -286,8 +354,8 @@ export function mount(el, sceneUrl, opts = {}) {
   controls.maxDistance = 900;
   controls.screenSpacePanning = true;
 
-  scene.add(new THREE.HemisphereLight("#fffaf0", "#b9b2a0", 1.4));
-  const sun = new THREE.DirectionalLight("#ffffff", 2.2);
+  scene.add(new THREE.HemisphereLight("#fff6e6", "#3a2a1c", 1.25));
+  const sun = new THREE.DirectionalLight("#fff4e0", 2.4);       // the lamp over the table
   sun.position.set(-120, 260, 160);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -299,11 +367,7 @@ export function mount(el, sceneUrl, opts = {}) {
   fill.position.set(150, 120, -120);
   scene.add(fill);
 
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ map: tableTexture(), roughness: 0.95 }));
-  table.material.map.repeat.set(240, 240);
-  table.rotation.x = -Math.PI / 2;
-  table.receiveShadow = true;
-  scene.add(table);
+  renderer.setClearColor("#15100c", 1);
 
   const labels = new THREE.Group();
   const wires = new THREE.Group();
@@ -334,6 +398,7 @@ export function mount(el, sceneUrl, opts = {}) {
     // fit the views to what is on the table
     const box = new THREE.Box3().setFromObject(boards).union(new THREE.Box3().setFromObject(wires));
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    scene.add(buildTable(box));
     const r = Math.max(size.x, size.z) * 0.5;
     const d = r / Math.tan((camera.fov * Math.PI) / 360) * (s.wires.length ? 0.86 : 1.35);
     views = {
