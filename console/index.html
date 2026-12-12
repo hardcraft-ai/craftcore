@@ -152,12 +152,14 @@
       <input type="file" id="fwfile" accept=".fw" hidden>
     </div>
     <div class="row">
-      <button id="installfile" title="Any .uf2 for a Pico, written onto a Pico in BOOTSEL (WebUSB)">Install a .uf2 file…</button>
-      <input type="file" id="uf2file" accept=".uf2" hidden>
+      <button id="installfile" title="A .uf2 onto a Pico in BOOTSEL, or a .bin, .hex or .dfu onto an STM32 in its DFU mode (WebUSB)">Install a file…</button>
+      <input type="file" id="uf2file" accept=".uf2,.bin,.hex,.dfu" hidden>
     </div>
     <progress id="progress" max="1" value="0"></progress>
     <p class="muted">A Hardcraft device on an RP2040 (Pico, Pico W) takes a <code>.fw</code> file here: the new program is checked before it runs,
-      and the old one comes back if the new one does not answer. Any Pico in BOOTSEL takes a <code>.uf2</code> with <b>Install</b>.</p>
+      and the old one comes back if the new one does not answer. Any Pico in BOOTSEL takes a <code>.uf2</code> with <b>Install a file</b>;
+      an STM32 in its boot ROM's DFU mode (<i>STM32 BOOTLOADER</i>) a <code>.bin</code> (written at the start of flash),
+      <code>.hex</code> or <code>.dfu</code>, after which it starts the program.</p>
 
     <h2>Any serial device</h2>
     <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
@@ -418,7 +420,7 @@ const b64 = (b) => btoa(String.fromCharCode(...b));
 // The steps of craftcore's tools/update.py: begin, data, end, install, wait for the restart, confirm.
 async function update(fw) {
   const dv = new DataView(fw.buffer);
-  if (fw.length >= 512 && dv.getUint32(0, true) === 0x0A324655) throw new Error('that is a .uf2 file: it goes onto a Pico in BOOTSEL (Install a .uf2 file, or drop it on the drive)');
+  if (fw.length >= 512 && dv.getUint32(0, true) === 0x0A324655) throw new Error('that is a .uf2 file: it goes onto a Pico in BOOTSEL (Install a file, or drop it on the drive)');
   if (cstr(fw.slice(0, 4)) !== 'BCFW' || crc32(fw.slice(0, 84)) !== dv.getUint32(84, true)) throw new Error('not a Hardcraft .fw file');
   const header = dv.getUint32(4, true), size = dv.getUint32(8, true);
   const sha = hex(fw.slice(12, 44)), version = cstr(fw.slice(44, 68)), target = cstr(fw.slice(68, 84));
@@ -595,9 +597,32 @@ $('installfile').onclick = () => $('uf2file').click();
 $('uf2file').onchange = async () => {
   const file = $('uf2file').files[0]; $('uf2file').value = '';
   if (!file) return;
+  if (!/\.uf2$/i.test(file.name)) return installDfu(file);
   try { const { device, chip } = await bootselDevice(); await install(device, chip, new Uint8Array(await file.arrayBuffer()), file.name); }
   catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
+
+// ---------------------------------------------------------------- an STM32 in its boot ROM's DFU mode (dfu.js)
+async function installDfu(file) {
+  if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
+  const bar = $('progress');
+  try {
+    const dfu = await import('./dfu.js');
+    const allowed = (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId));
+    const device = allowed || await navigator.usb.requestDevice({ filters: dfu.FILTERS });
+    busy = true;
+    const d = await dfu.open(device);
+    const pieces = dfu.pieces(file.name, new Uint8Array(await file.arrayBuffer()), d.map.segments[0].start);
+    log(`DFU: ${d.product.trim() || 'STM32'}${d.serial ? ' ' + d.serial : ''}, ${d.describe()}; ${file.name}: ${pieces.reduce((t, [, b]) => t + b.length, 0)} bytes`, 'i');
+    bar.style.display = 'block'; bar.value = 0;
+    const t0 = performance.now();
+    const r = await d.install(pieces, { progress: (f) => (bar.value = f) });
+    log(`written and checked: ${r.written} of ${r.pages} pages changed (${r.kb} kB) in ${((performance.now() - t0) / 1000).toFixed(1)} s; the board starts the program`, 'i');
+    await d.leave();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') log('DFU: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows the DFU interface needs the WinUSB driver)' : ''), 'e');
+  } finally { busy = false; bar.style.display = 'none'; }
+}
 
 // ---------------------------------------------------------------- code: build in this browser, install over USB
 // webcc.js runs clang and lld (WebAssembly) in a worker on the board's bundle; the result is packed as a .fw and a

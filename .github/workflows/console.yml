@@ -88,7 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/fw site/cc
-          cp console/index.html console/webcc.js console/chat.js site/
+          cp console/index.html console/webcc.js console/chat.js console/dfu.js site/
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
