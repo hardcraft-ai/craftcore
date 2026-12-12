@@ -2,7 +2,8 @@ name: console
 
 # The console (console/index.html) and the hello firmware it offers for a first try (examples/hello), built for
 # every Pico, with what the console's compiler needs to build hello's main.c in the browser (an RP2040's bundle, by
-# tools/webcc/bundle.py, and the compiler of the webcc workflow's release). Pull requests and branches build the
+# tools/webcc/bundle.py, and the compiler of the webcc workflow's release), and what its chat with Claude needs (chat.js and
+# the Anthropic SDK as one module, tools/chat/build.sh). Pull requests and branches build the
 # firmware; main also publishes the page with the files on GitHub Pages, so that https://hardcraft-ai.github.io/craftcore/
 # always serves the console of main.
 on:
@@ -88,7 +89,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/fw site/cc
-          cp console/index.html console/webcc.js site/
+          cp console/index.html console/webcc.js console/chat.js site/
+          sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
           tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)

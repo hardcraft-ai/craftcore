@@ -1,0 +1,8 @@
+{
+  "name": "craftcore-chat-sdk",
+  "private": true,
+  "description": "The Anthropic SDK bundled for the console's chat (build.sh)",
+  "license": "Apache-2.0",
+  "dependencies": { "@anthropic-ai/sdk": "1.20.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

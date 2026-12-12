@@ -62,6 +62,9 @@
          color: var(--fg); font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; white-space: pre; }
   #log { min-height: 120px; }
   .warn { color: var(--err); }
+  main.ai { grid-template-columns: minmax(0, 1fr) 420px; }
+  #chat { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+  aside:has(#chat:not([hidden])) { display: flex; flex-direction: column; overflow: hidden; }
 </style>
 </head>
 <body>
@@ -75,6 +78,7 @@
   <button class="primary" id="usb">Connect USB</button>
   <button id="ble">Bluetooth</button>
   <button class="primary" id="net" hidden>Connect</button>
+  <button id="aibtn" hidden title="Claude writes, builds and installs the program with you, on your own Anthropic API key">AI</button>
   <button id="codebtn" title="Write the Pico's program here: compiled in this browser and installed over USB">Code</button>
 </header>
 <main>
@@ -100,6 +104,8 @@
     </form>
   </section>
   <aside>
+    <div id="chat" hidden></div>
+    <div id="help">
     <div id="netinfo" hidden>
       <h2>Over Wi-Fi</h2>
       <p class="muted">This page comes from the device itself and talks to it over the network. Reading and commands work;
@@ -162,6 +168,7 @@
     <p class="muted" id="support">Chrome or Edge on a computer. Firefox and Safari do not let a page use a serial port or Bluetooth.</p>
     <p class="muted"><a href="https://github.com/hardcraft-ai/craftcore/tree/main/console">This page</a> is one file in
       <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>, the common part of Hardcraft devices.</p>
+    </div>
   </aside>
 </main>
 <script>
@@ -172,7 +179,10 @@ const BLE = { service: 'b72b0001-ce61-48a9-8a39-81a476335192', command: 'b72b000
               response: 'b72b0003-ce61-48a9-8a39-81a476335192' };
 
 // ---------------------------------------------------------------- the log
+// Lines shown in the log also go to each array in logTaps (the chat's tools read what an action showed)
+const logTaps = new Set();
 function log(s, cls) {
+  for (const t of logTaps) t.push(s.replace(/\n$/, ''));
   const el = $('log'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const span = document.createElement('span');
   if (cls) span.className = cls;
@@ -185,12 +195,14 @@ function log(s, cls) {
 // ---------------------------------------------------------------- links: one interface, two kinds
 // link.write(text), link.close(); incoming text goes to received(). Lines are split here.
 let link = null, partial = '', waiters = [], gathering = null;
+const lineTaps = new Set();   // every line from the device also goes to each array here
 function received(text) {
   partial += text;
   let at;
   while ((at = partial.search(/\r?\n/)) >= 0) {
     const line = partial.slice(0, at);
     partial = partial.slice(partial[at] === '\r' ? at + 2 : at + 1);
+    for (const t of lineTaps) t.push(line);
     const w = waiters.find((w) => w.match(line));
     if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); if (!w.show) continue; }
     if (gathering) { gathering.push(line); continue; }
@@ -590,7 +602,7 @@ $('uf2file').onchange = async () => {
 // ---------------------------------------------------------------- code: build in this browser, install over USB
 // webcc.js runs clang and lld (WebAssembly) in a worker on the board's bundle; the result is packed as a .fw and a
 // .uf2, and the .uf2 goes onto the Pico through its boot ROM, sector by sector, only those that changed.
-let cc = null, built = null, ccWaiting = null;
+let cc = null, built = null, ccWaiting = null, ccQueue = Promise.resolve();
 function compiler() {
   if (!cc) {
     cc = new Worker('webcc.js');
@@ -600,7 +612,12 @@ function compiler() {
     };
     cc.onerror = (e) => { log('compiler: ' + (e.message || 'failed to start'), 'e'); if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w({ result: { ok: false, log: '' } }); } };
   }
-  return (msg) => new Promise((ok) => { ccWaiting = ok; cc.postMessage(msg); });
+  // One request at a time: the page and the chat may both ask
+  return (msg) => {
+    const p = ccQueue.then(() => new Promise((ok) => { ccWaiting = ok; cc.postMessage(msg); }));
+    ccQueue = p.catch(() => {});
+    return p;
+  };
 }
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
@@ -642,7 +659,7 @@ async function buildNow() {
     const { result: r } = await compiler()({ build: { board: board(), source: $('src').value } });
     const t = r.times || {}, ms = (x) => `${Math.round(x || 0)} ms`;
     if (r.log && r.log.trim()) log(r.log.trim(), r.ok ? 'i' : 'e');
-    if (!r.ok) { $('buildinfo').textContent = 'did not build'; $('dl').hidden = true; built = null; return null; }
+    if (!r.ok) { $('buildinfo').textContent = 'did not build'; $('dl').hidden = true; built = null; return r; }
     $('buildinfo').textContent = `built: ${Math.round(r.size / 1024)} kB, compile ${ms(t.compile)}, link ${ms(t.link)}`;
     log(`built for the ${$('board').selectedOptions[0].text} in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.size} bytes (compile ${ms(t.compile)}, link ${ms(t.link)})`, 'i');
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
@@ -682,7 +699,7 @@ $('buildinstall').onclick = async () => {
     }
   }
   const r = built && built.board === board() ? built : await buildNow();
-  if (!r) return;
+  if (!r.ok) return;
   busy = true;
   const bar = $('progress');
   try {
@@ -715,6 +732,126 @@ $('buildinstall').onclick = async () => {
   finally { busy = false; bar.style.display = 'none'; }
 };
 
+// ---------------------------------------------------------------- AI: Claude writes, builds and installs it with you
+// chat.js talks to Claude on the visitor's own Anthropic key; the tools below are the page's own buttons and the
+// device's lines, so Claude does what the user would: edit main.c, build, install, send a line and read the answer.
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function taking(taps, fn) { const got = []; taps.add(got); try { await fn(); } finally { taps.delete(got); } return got; }
+async function openCode() { if ($('code').hidden) await $('codebtn').onclick(); }
+function setCode(text) { $('src').value = text; localStorage.setItem('craft-code', text); built = null; $('dl').hidden = true; }
+const none = { type: 'object', properties: {}, additionalProperties: false };
+const aiTools = [
+  { name: 'read_code', description: 'Read main.c as it is in the editor now (the user may have changed it), and the board it is built for.',
+    input_schema: none,
+    run: async () => { await openCode(); return `board: ${board()} (${$('board').selectedOptions[0].text})\n--- main.c ---\n${$('src').value}`; } },
+  { name: 'edit_code', description: 'Change main.c in the editor: old_text, which must occur exactly once in it, becomes new_text. For small changes.',
+    input_schema: { type: 'object', properties: { old_text: { type: 'string', description: 'text as it is in main.c now, with enough lines around it to be unique' },
+      new_text: { type: 'string', description: 'what it becomes' } }, required: ['old_text', 'new_text'], additionalProperties: false },
+    run: async ({ old_text, new_text }) => {
+      await openCode();
+      const s = $('src').value, n = s.split(old_text).length - 1;
+      if (n !== 1) throw new Error(n ? `old_text occurs ${n} times: include more of the lines around it` : 'old_text is not in main.c: read_code to see it as it is now');
+      setCode(s.replace(old_text, () => new_text));
+      return 'changed';
+    } },
+  { name: 'write_code', description: 'Replace all of main.c in the editor with this source. For a new program or a large change; otherwise edit_code.',
+    input_schema: { type: 'object', properties: { source: { type: 'string', description: 'the whole of main.c' } }, required: ['source'], additionalProperties: false },
+    run: async ({ source }) => { await openCode(); setCode(source); return `main.c written: ${source.split('\n').length} lines`; } },
+  { name: 'build', description: 'Compile and link main.c here in the page (under a second). Returns the errors and warnings, or the size.',
+    input_schema: none,
+    run: async () => {
+      await openCode();
+      const r = await buildNow(), out = (r.log || '').trim();
+      if (!r.ok) return `did not build: ${(out.match(/^.*error:.*$/m) || [''])[0]}\n${out}`;
+      return `built for ${board()}: ${r.size} bytes` + (out ? `\nwarnings:\n${out}` : '');
+    } },
+  { name: 'build_and_install', description: 'Build main.c and install it on the Pico on USB: only the changed flash sectors are written, the Pico restarts with it and the page connects to it again. Returns what the page showed. The first time the user may have to pick the Pico in a browser dialog.',
+    input_schema: none,
+    run: async () => {
+      await openCode();
+      if (busy) throw new Error('the page is busy with another install or update: try again in a moment');
+      const shown = await taking(logTaps, () => $('buildinstall').onclick());
+      return shown.join('\n') || 'nothing happened';
+    } },
+  { name: 'send_line', description: 'Send a line to the device, as if the user typed it in the console, and return the lines it sends in the next wait_ms milliseconds. Lines starting with ++ are commands (++help lists them).',
+    input_schema: { type: 'object', properties: { line: { type: 'string' }, wait_ms: { type: 'integer', description: 'how long to collect the answer: 100 to 15000 ms, 1500 if left out' } },
+      required: ['line'], additionalProperties: false },
+    run: async ({ line, wait_ms = 1500 }) => {
+      if (!link) throw new Error('no device is connected: ask the user to press Connect USB');
+      const ms = Math.min(15000, Math.max(100, wait_ms));
+      const got = await taking(lineTaps, async () => { await send(line); await wait(ms); });
+      return got.join('\n') || `(no answer in ${ms} ms)`;
+    } },
+  { name: 'read_lines', description: 'Collect the lines the device sends by itself in the next wait_ms milliseconds, sending nothing.',
+    input_schema: { type: 'object', properties: { wait_ms: { type: 'integer', description: '100 to 15000 ms' } }, required: ['wait_ms'], additionalProperties: false },
+    run: async ({ wait_ms }) => {
+      if (!link) throw new Error('no device is connected: ask the user to press Connect USB');
+      const ms = Math.min(15000, Math.max(100, wait_ms));
+      const got = await taking(lineTaps, () => wait(ms));
+      return got.join('\n') || `(nothing in ${ms} ms)`;
+    } },
+  { name: 'list_files', description: 'List a folder of what main.c is built with: /craftcore (craftcore, craft.h in /craftcore/fw-pico/include), /sdk (the Pico SDK and its headers), /libc/include, /build (generated headers). Folders end in /.',
+    input_schema: { type: 'object', properties: { dir: { type: 'string' } }, required: ['dir'], additionalProperties: false },
+    run: async ({ dir }) => {
+      const r = await compiler()({ ls: { board: board(), dir } });
+      if (!r.ls) throw new Error(r.result ? r.result.log : `${dir} is not a folder`);
+      return r.ls.join('\n') || '(empty)';
+    } },
+  { name: 'read_file', description: 'Read a header or other text file of what main.c is built with, by its path from list_files.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    run: async ({ path }) => {
+      const r = await compiler()({ cat: { board: board(), path } });
+      if (r.cat == null) throw new Error(r.result ? r.result.log : `no file ${path}`);
+      return r.cat.length > 60000 ? r.cat.slice(0, 60000) + '\n… (cut at 60000 characters)' : r.cat;
+    } },
+];
+async function aiSystem() {
+  const cat = async (path) => (await compiler()({ cat: { board: board(), path } })).cat || '';
+  const [header, hello] = [await cat('/craftcore/fw-pico/include/craft.h'), await cat('/app/main.c')];
+  return `You are the programming assistant in the Hardcraft console, a web page where the user writes the C program of a Raspberry Pi Pico (an RP2040: the Pico, or the Pico W with Wi-Fi and Bluetooth) and installs it straight from the browser.
+
+The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, Bluetooth LE and TCP, the device's name on the network, Wi-Fi settings, firmware update) and the Pico SDK. The compiler, clang, runs in this page: a build takes under a second. Installing writes only the flash sectors that changed, over USB, and restarts the Pico, which then talks on USB serial again.
+
+How to work:
+- Read the code before changing it (the user edits it too). Make small changes with edit_code; write_code for a new program.
+- Build after each change and fix every error and warning before going on.
+- When the change is meant for the board, use build_and_install, then try it on the device with send_line (and read_lines for what it sends by itself) and say what you saw.
+- C only, one file. Include what you use. For a function you are not sure of, read the header with list_files and read_file rather than guessing.
+- Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often. Without craft_poll the Pico stops answering on USB and the page cannot install over it any more (the user would have to hold BOOTSEL while plugging it in). Never block the loop for long: time things as the example's blink does, not with long sleep_ms.
+- On a Pico, GP23, GP24, GP25 and GP29 belong to the board (power supply, USB sense, LED, VSYS): leave them alone; use craft_led() for the LED, which works on both boards.
+- The device's own commands go in its command handler, and its ++help text lists them.
+- Answer in the language the user writes in. Be brief: what you changed, and what the device answered.
+
+craft.h:
+\`\`\`c
+${header}\`\`\`
+
+The example the boards start from (hello's main.c):
+\`\`\`c
+${hello}\`\`\`
+`;
+}
+let aiChat = null;
+$('aibtn').onclick = async () => {
+  const on = $('chat').hidden;
+  $('chat').hidden = !on; $('help').hidden = on;
+  $('aibtn').classList.toggle('primary', on);
+  document.querySelector('main').classList.toggle('ai', on);
+  if (!on) return;
+  if ($('code').hidden) await $('codebtn').onclick();
+  if (!aiChat) {
+    try {
+      const { chat } = await import('./chat.js');
+      aiChat = chat($('chat'), {
+        system: aiSystem, tools: aiTools, effort: 'medium',
+        intro: 'Tell me what the Pico should do: I write main.c, build it, install it on the Pico on USB and try it. For example: “blink the LED twice a second and add a ++hello command that answers with the uptime”.',
+        placeholder: 'What should the Pico do?',
+      });
+    } catch (e) { $('chat').textContent = 'The chat did not load: ' + e.message; return; }
+  }
+  aiChat.focus();
+};
+
 // ---------------------------------------------------------------- what this browser can do
 const can = [('serial' in navigator) && 'USB', navigator.bluetooth && 'Bluetooth'].filter(Boolean);
 if (!can.length) $('support').innerHTML = '<span class="warn">This browser cannot reach a serial port or Bluetooth.</span> Open this page in Chrome or Edge on a computer.';
@@ -742,6 +879,7 @@ if (!$('codebtn').hidden && !serving) {
     if (!ok) return ($('codebtn').hidden = true);
     for (const o of [...$('board').options]) if (!(await have(`cc/${o.value}.pack.gz`))) o.remove();
     if (!$('board').options.length) $('codebtn').hidden = true;
+    if (!$('codebtn').hidden && (await have('anthropic.js'))) $('aibtn').hidden = false;
   });
 }
 showMine();

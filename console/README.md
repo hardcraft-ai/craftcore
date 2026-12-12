@@ -1,7 +1,7 @@
 # console
 
-A serial console in the browser for Hardcraft devices, and for any other serial device: one HTML file and the
-compiler's worker, no dependencies, nothing to install. Served from main at **https://hardcraft-ai.github.io/craftcore/**.
+A serial console in the browser for Hardcraft devices, and for any other serial device: one HTML file, the
+compiler's worker and the chat's module, nothing to install. Served from main at **https://hardcraft-ai.github.io/craftcore/**.
 
 - **USB** through Web Serial: a Pico's own USB port, or a USB serial adapter on a board's UART (speed from the list).
 - **Bluetooth LE** through Web Bluetooth: a Pico W or Pico 2 W running craftcore (its line service).
@@ -25,6 +25,13 @@ compiler's worker, no dependencies, nothing to install. Served from main at **ht
   only the flash sectors that changed are written (the user's object is linked last, so that a change moves little),
   and the console connects again. Errors come from clang, with its line and column. The compiler (about 20 MB) and
   the bundle (2 to 4 MB) are loaded once. How both are made: [tools/webcc](../tools/webcc). Pico and Pico W so far.
+- **AI:** a chat with Claude beside the editor ([chat.js](chat.js)) that does what the user would: reads and edits
+  `main.c`, builds it, installs it on the Pico, sends lines to the device and reads what it answers, and reads the
+  headers of the bundle (craftcore, the Pico SDK) rather than guessing an API. It runs on the visitor's own Anthropic
+  API key, kept in the browser and sent only to api.anthropic.com, straight from the page: no server of ours, and
+  the cost is on the visitor's account. The Anthropic SDK is made into one module for the browser by
+  [tools/chat/build.sh](../tools/chat/build.sh) when the page is published; `chat.js` works on any page that gives
+  it a system prompt and its own tools.
 - The first steps with a new Pico, and the [hello](../examples/hello) firmware for each board, are on the page.
 
 Chrome and Edge on a computer have both interfaces; Chrome on Android has Web Bluetooth. Firefox and Safari have

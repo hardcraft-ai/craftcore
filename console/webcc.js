@@ -7,6 +7,8 @@
 // To the page: postMessage({ build: { board, source } }) -> { progress: text } ..., then
 //   { result: { ok, log, times, size, fw, uf2, chip } }  (fw and uf2 are Uint8Arrays, missing when it failed)
 //   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
+//   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
+//   postMessage({ cat: { board, path } }) -> { cat: text or null }
 'use strict';
 
 // ---------------------------------------------------------------- a WASI (preview 1) of files in memory
@@ -356,6 +358,12 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       if (data.example) {
         const { meta, fs } = await ready(data.example);
         postMessage({ example: new TextDecoder().decode(fs.get(meta.source)) });
+      } else if (data.ls) {
+        const { fs } = await ready(data.ls.board), dir = normal(data.ls.dir || '/');
+        postMessage({ ls: fs.dirs.has(dir) ? fs.children(dir).map(([n, t]) => (t === 3 ? n + '/' : n)).sort() : null });
+      } else if (data.cat) {
+        const { fs } = await ready(data.cat.board), b = fs.get(normal(data.cat.path));
+        postMessage({ cat: b ? new TextDecoder().decode(b) : null });
       } else if (data.build) {
         const bundle = await ready(data.build.board);
         const r = await build(module, bundle, data.build.source, (text) => postMessage({ progress: text }));
