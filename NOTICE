@@ -9,6 +9,9 @@ craftcore contains parts of them:
 - Arm CMSIS 6 core headers (Apache-2.0): fw-stm32, fw-nrf52.
 - STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32.
 - Nordic Semiconductor's nrfx, with its device headers and start-up code for the nRF52 (BSD-3-Clause): fw-nrf52.
+- Nordic Semiconductor's SoftDevice S140 7.3.0 headers (Nordic 5-Clause licence: for use with Nordic chips), from the
+  sources of the Adafruit nRF52 bootloader (MIT): fw-nrf52 with Bluetooth. The SoftDevice itself is not part of the
+  firmware; it is in the board's flash with its bootloader.
 - TinyUSB (MIT): fw-stm32, fw-nrf52.
 - LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.
 - The Anthropic TypeScript SDK (MIT): the console's chat module, built by tools/chat.

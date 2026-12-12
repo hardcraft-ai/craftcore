@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Start of an nRF52840 program behind the Adafruit UF2 bootloader: the vector table, and what comes before main().
 // The bootloader starts the program at its vector table after the SoftDevice; the table is made the one the core
-// uses (VTOR), as the SoftDevice is not enabled to pass interrupts on. Nordic's SystemInit() then applies the
-// chip's errata fixes and turns the FPU on.
+// uses (VTOR), so that the program runs the same with the SoftDevice or without; with Bluetooth, ble.c hands
+// interrupts back to the MBR. Nordic's SystemInit() then applies the chip's errata fixes and turns the FPU on.
 #include <stdint.h>
 
 #include "nrf52.h"

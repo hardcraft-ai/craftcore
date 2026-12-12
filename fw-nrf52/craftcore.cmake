@@ -20,6 +20,7 @@ set(CRAFTCORE_NRF52 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840 or nrf52840")
 set(CRAFT_LED "" CACHE STRING "LED pin (P0.26, or P0.26- when it lights low); empty: the board's")
+option(CRAFT_BLE "Bluetooth LE through the SoftDevice" ON)
 
 # The flash after the SoftDevice up to the room kept for data; RAM above what the SoftDevice will want
 set(CHIP_APP 0x27000)
@@ -47,7 +48,12 @@ FetchContent_Declare(nrfx
 FetchContent_Declare(tinyusb
     URL https://github.com/hathach/tinyusb/archive/refs/tags/0.18.0.tar.gz
     URL_HASH SHA256=e7fa1bd723213749a0362c79eaccc99e84c8adea8f0a63588c4e4812608b7aa9 SOURCE_SUBDIR none)
-FetchContent_MakeAvailable(cmsis_core nrfx tinyusb)
+# The SoftDevice's programming interface (its headers; the SoftDevice itself is in the board's flash already), from
+# the Adafruit nRF52 bootloader's sources, which carry the version this bootloader keeps (S140 7.3.0)
+FetchContent_Declare(nrf52_bootloader
+    URL https://github.com/adafruit/Adafruit_nRF52_Bootloader/archive/refs/tags/0.11.0.tar.gz
+    URL_HASH SHA256=87e2276023f1c4aeedb99495afafe0c58e409b660c6ce1421ac20613199f89d7 SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(cmsis_core nrfx tinyusb nrf52_bootloader)
 
 function(craft_firmware TARGET)
     cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
@@ -76,12 +82,21 @@ function(craft_firmware TARGET)
         ${NRFX}/mdk/system_nrf52840.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
+    set(BLE_SRC "")
+    set(BLE_DEFS CRAFT_BLE=0)
+    if(CRAFT_BLE)
+        set(SD_API ${nrf52_bootloader_SOURCE_DIR}/lib/softdevice/s140_nrf52_7.3.0/s140_nrf52_7.3.0_API/include)
+        target_include_directories(${TARGET} PRIVATE ${SD_API} ${SD_API}/nrf52)
+        set(BLE_SRC ${CRAFTCORE_NRF52}/src/ble.c)
+        set(BLE_DEFS CRAFT_BLE=1 SOFTDEVICE_PRESENT S140 NRF_SD_BLE_API_VERSION=7)
+    endif()
+    target_sources(${TARGET} PRIVATE ${BLE_SRC})
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_NRF52}/src ${TUSB}
         ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include ${NRFX} ${NRFX}/mdk ${NRFX}/hal ${NRFX}/templates
         ${NRFX}/drivers/include ${NRFX}/drivers/src)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
-        NRF52840_XXAA CRAFT_APP=${CHIP_APP} CFG_TUSB_MCU=OPT_MCU_NRF5X ${LED_DEFS})
+        NRF52840_XXAA CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CFG_TUSB_MCU=OPT_MCU_NRF5X ${LED_DEFS} ${BLE_DEFS})
     set(CPU -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
