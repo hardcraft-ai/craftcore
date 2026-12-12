@@ -186,6 +186,8 @@ export async function open(device) {
     ...(/^Hardcraft/.test(device.productName ?? '') && {
       async swap(on) { await cmd([0x80, on ? 1 : 0]); probe.swapped = on; },
       async bootsel() { await send([0x81]); },
+      // The target's supply, measured through a divider on GP26
+      async state() { const r = await cmd([0x82]); return { vtref: (r[1] | (r[2] << 8)) / 1000 }; },
     }),
     async close() {
       try { await cmd([CMD.HOST_STATUS, 0, 0]); await cmd([CMD.DISCONNECT]); } catch { /* gone already */ }

@@ -3,6 +3,8 @@
 //
 // The pins are those of Raspberry Pi's own probe wiring, so a Pico wired for that works as it is:
 //   GP2 SWCLK, GP3 SWDIO, GP1 nRESET (open drain), and ground. The LED shows a connected debugger.
+// The target's supply: GP26 (ADC0) through a divider of 20 kΩ to the target's supply and 10 kΩ to ground, so a
+// wrong wire up to about 10 V does no harm. Without the divider the reading means nothing.
 // SWCLK and SWDIO can be swapped with a vendor command (0x80): the host tries both when nothing answers.
 //
 // SWD, as the target sees it: the host changes SWDIO while SWCLK is low and the target samples it on the rising
@@ -15,6 +17,7 @@
 #include "hardware/clocks.h"
 #include "hardware/structs/sio.h"
 #include "pico/bootrom.h"
+#include "hardware/adc.h"
 #include "dap.h"
 
 // SWCLK and SWDIO may be swapped by a vendor command, for wires put on either way round
@@ -33,6 +36,7 @@ enum {
     // Vendor commands of this probe
     ID_VENDOR_PINS = 0x80,      // [0x80, swap]: 0 SWCLK on GP2 and SWDIO on GP3, 1 the other way round
     ID_VENDOR_BOOTSEL = 0x81,   // restart into the chip's USB bootloader, for a new firmware
+    ID_VENDOR_VREF = 0x82,      // the target's supply in millivolts (u16), from GP26 through a 3:1 divider
 };
 // Transfer request bits and acknowledges
 #define REQ_APnDP     0x01
@@ -107,7 +111,19 @@ static void led(bool on) {
 #endif
 }
 
+#define PIN_VREF   26
+#define VREF_DIV   3
+
+static uint32_t vref_mv(void) {
+    adc_select_input(PIN_VREF - 26);
+    uint32_t sum = 0;
+    for (int i = 0; i < 16; i++) sum += adc_read();
+    return sum * 3300 * VREF_DIV / (16 * 4095);
+}
+
 void dap_init(void) {
+    adc_init();
+    adc_gpio_init(PIN_VREF);
     gpio_init(PIN_RESET); gpio_pull_up(PIN_RESET); reset_line(true);
 #ifdef PIN_LED
     gpio_init(PIN_LED); gpio_set_dir(PIN_LED, GPIO_OUT);
@@ -391,6 +407,11 @@ uint32_t dap_command(const uint8_t *req, uint8_t *res) {
         gpio_disable_pulls(2); gpio_disable_pulls(3);
         if (on) pins_connect();
         res[1] = 0; return 2;
+    }
+    case ID_VENDOR_VREF: {
+        uint32_t mv = vref_mv();
+        res[1] = mv; res[2] = mv >> 8;
+        return 3;
     }
     case ID_VENDOR_BOOTSEL: rom_reset_usb_boot(0, 0); return 0;
     default: res[0] = ID_INVALID; return 1;
