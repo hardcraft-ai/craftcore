@@ -159,6 +159,7 @@ export async function open(device) {
     async install(pieces, { progress = () => {}, skipSame = true } = {}) {
       const pages = plan(pieces);
       let written = 0, n = 0;
+      const changed = [];
       for (const [page, { size, set }] of pages) {
         const whole = set.length === 1 && set[0][0] === 0 && set[0][1].length === size;
         const now = whole && !skipSame ? null : await read(page, size);
@@ -170,10 +171,11 @@ export async function open(device) {
           const back = await read(page, size);
           if (back.some((x, i) => x !== want[i])) throw new Error(`flash at ${hex(page)} reads back otherwise than written`);
           written++;
+          changed.push(page);
         }
         progress(++n / pages.length);
       }
-      return { written, pages: pages.length, kb: pages.reduce((t, [, p]) => t + p.size, 0) / 1024 };
+      return { written, changed, pages: pages.length, kb: pages.reduce((t, [, p]) => t + p.size, 0) / 1024 };
     },
     // Starts the program in flash: the address of its vector table, then an empty download. The device leaves USB.
     async leave(addr = map.segments[0].start) {

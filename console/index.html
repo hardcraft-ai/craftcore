@@ -628,7 +628,8 @@ async function installDfu(file) {
     bar.style.display = 'block'; bar.value = 0;
     const t0 = performance.now();
     const r = await d.install(pieces, { progress: (f) => (bar.value = f) });
-    log(`written and checked: ${r.written} of ${r.pages} pages changed (${r.kb} kB) in ${((performance.now() - t0) / 1000).toFixed(1)} s; the board starts the program`, 'i');
+    const at = r.changed.length && r.changed.length <= 8 ? ` (at ${r.changed.map((x) => '0x' + x.toString(16)).join(', ')})` : '';
+    log(`written and checked: ${r.written} of ${r.pages} pages changed${at}, ${r.kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s; the board starts the program`, 'i');
     await d.leave();
   } catch (e) {
     if (e.name !== 'NotFoundError') log('DFU: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows the DFU interface needs the WinUSB driver)' : ''), 'e');
