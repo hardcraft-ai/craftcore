@@ -203,6 +203,12 @@ async function identify(t) {
     const id = await safe(reg);                                // STM32: DBGMCU IDCODE, the flash size in kB
     const dev = id & 0xfff;
     const f0 = { 0x440: 'STM32F05x/F030x8', 0x444: 'STM32F03x', 0x445: 'STM32F04x', 0x448: 'STM32F07x', 0x442: 'STM32F09x' };
+    const f1 = { 0x412: ['STM32F10x low-density', 1024], 0x410: ['STM32F10x medium-density', 1024],
+      0x414: ['STM32F10x high-density', 2048], 0x418: ['STM32F105/F107', 2048], 0x420: ['STM32F100 value line', 1024] };
+    if (reg === 0xe0042000 && sizeAt === 0x1fff7a22 && f1[dev]) {    // STM32F1: the flash size is at 0x1FFFF7E0
+      const kb = ((await safe(0x1ffff7e0)) ?? 0) & 0xffff;
+      return { family: 'stm32f0', name: f1[dev][0], flash: 0x08000000, flashSize: kb * 1024, page: f1[dev][1] };
+    }
     if (reg === 0x40015800 && f0[dev]) {
       const kb = ((await safe(sizeAt)) ?? 0) & 0xffff;
       return { family: 'stm32f0', name: f0[dev], flash: 0x08000000, flashSize: kb * 1024, page: dev === 0x448 || dev === 0x442 ? 2048 : 1024 };
