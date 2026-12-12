@@ -226,9 +226,10 @@ async function identify(t) {
   const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
   if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
     const num = efr & 0xffff, msize = await safe(0x0fe0800c);
-    const kind = ['FG', 'MG', 'BG'][(efr >>> 24) & 0x3f] ?? 'xG';
-    return { family: 'efr32s2', name: `EFR32${kind}${(efr >>> 16) & 0x3f}${String.fromCharCode(65 + Math.floor(num / 1000))}${num % 1000}`,
-      flash: 0, flashSize: (msize & 0xffff) * 1024, page: 8192 };
+    const kind = ['FG', 'MG', 'BG'][(efr >>> 24) & 0x3f] ?? 'xG', series = (efr >>> 16) & 0x3f;
+    // xG21 and xG22 keep their flash at 0; the later ones (xG23, xG24 …) at 0x08000000
+    return { family: 'efr32s2', name: `EFR32${kind}${series}${String.fromCharCode(65 + Math.floor(num / 1000))}${num % 1000}`,
+      flash: series <= 22 ? 0 : 0x08000000, flashSize: (msize & 0xffff) * 1024, page: 8192 };
   }
   return { family: null, name: 'unknown chip' };
 }

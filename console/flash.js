@@ -130,21 +130,29 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
   }
   await t.halt();
   const t0 = Date.now(), order = [...pages.keys()].sort((a, b) => a - b);
-  let written = 0, done = 0;
-  for (const p0 of order) {
-    const want = words(pages.get(p0)), have = await t.read(p0, page / 4);
-    if (!want.every((w, i) => w === have[i])) {
-      await d.erase(t, p0);
-      // Only up to the last byte that is not 0xFF: an erased flash holds 0xFF already
-      let end = want.length;
-      while (end > 0 && want[end - 1] === 0xffffffff) end--;
-      for (let c = 0; c < end * 4; c += 1024) await d.write(t, p0 + c, pages.get(p0).subarray(c, Math.min(c + 1024, end * 4)));
-      const back = await t.read(p0, page / 4);
-      const bad = want.findIndex((w, i) => w !== back[i]);
-      if (bad >= 0) throw new Error(`not what was written at 0x${(p0 + bad * 4).toString(16)}`);
-      written++;
+  let written = 0, done = 0, erased = false;
+  try {
+    for (const p0 of order) {
+      const want = words(pages.get(p0)), have = await t.read(p0, page / 4);
+      if (!want.every((w, i) => w === have[i])) {
+        erased = true;
+        await d.erase(t, p0);
+        // Only up to the last byte that is not 0xFF: an erased flash holds 0xFF already
+        let end = want.length;
+        while (end > 0 && want[end - 1] === 0xffffffff) end--;
+        for (let c = 0; c < end * 4; c += 1024) await d.write(t, p0 + c, pages.get(p0).subarray(c, Math.min(c + 1024, end * 4)));
+        const back = await t.read(p0, page / 4);
+        const bad = want.findIndex((w, i) => w !== back[i]);
+        if (bad >= 0) throw new Error(`not what was written at 0x${(p0 + bad * 4).toString(16)}`);
+        written++;
+      }
+      progress(++done / order.length);
     }
-    progress(++done / order.length);
+  } catch (e) {
+    // Nothing erased yet: the program in the chip is whole, so it runs on. Otherwise the core stays stopped.
+    if (!erased) { await t.run().catch(() => {}); e.message += ' (nothing was changed, the program runs on)'; }
+    else e.message += ' (the flash is part written: the core is left stopped)';
+    throw e;
   }
   return { pages: order.length, written, kb: Math.round(order.length * page / 1024), seconds: (Date.now() - t0) / 1000 };
 }
