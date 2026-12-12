@@ -67,14 +67,16 @@ jobs:
             fw
             cc
 
-  # The same for STM32 boards (examples/hello-stm32): a .bin to install over DFU, and the browser's bundle
+  # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU) and nRF52840 boards
+  # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader), and the browser's bundles
   hello-stm32:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { chip: stm32f042x6, board: stm32f042 }
-          - { chip: stm32f072xb, board: stm32f072 }
+          - { example: hello-stm32, fw: fw-stm32, set: CRAFT_CHIP=stm32f042x6, board: stm32f042, files: bin hex }
+          - { example: hello-stm32, fw: fw-stm32, set: CRAFT_CHIP=stm32f072xb, board: stm32f072, files: bin hex }
+          - { example: hello-nrf52, fw: fw-nrf52, set: CRAFT_BOARD=xiao_nrf52840, board: xiao_nrf52840, files: uf2 hex }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -83,12 +85,12 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: deps
-          key: stm32-deps-${{ hashFiles('fw-stm32/craftcore.cmake') }}
+          key: ${{ matrix.fw }}-deps-${{ hashFiles(format('{0}/craftcore.cmake', matrix.fw)) }}
       - name: build
         run: |
-          cmake -S examples/hello-stm32 -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-stm32/toolchain.cmake -DCRAFT_CHIP=${{ matrix.chip }} -DFETCHCONTENT_BASE_DIR=$PWD/deps
+          cmake -S examples/${{ matrix.example }} -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -D${{ matrix.set }} -DFETCHCONTENT_BASE_DIR=$PWD/deps
           ninja -C build
-          mkdir -p fw && cp build/hello.bin fw/hello-${{ matrix.board }}.bin && cp build/hello.hex fw/hello-${{ matrix.board }}.hex
+          mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
       - name: browser bundle
         env:
@@ -128,7 +130,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/fw site/cc
-          cp console/index.html console/webcc.js console/chat.js console/dfu.js site/
+          cp console/index.html console/webcc.js console/chat.js console/dfu.js console/nrfdfu.js site/
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true

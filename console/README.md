@@ -32,7 +32,9 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   the bundle (2 to 4 MB) are loaded once. How both are made: [tools/webcc](../tools/webcc). Pico, Pico W, Pico 2 and
   Pico 2 W; the downloadable `.uf2` of an RP2350 carries the block its erratum E10 asks for. STM32F042 and STM32F072
   boards too, with [hello-stm32](../examples/hello-stm32): *Build and install* sends `++dfu` and writes the program
-  through the chip's DFU bootloader (the first time, start the board in DFU with BOOT0).
+  through the chip's DFU bootloader (the first time, start the board in DFU with BOOT0). And the Seeed XIAO nRF52840, with
+  [hello-nrf52](../examples/hello-nrf52): a 1200 baud touch takes it into its Adafruit bootloader, and
+  [nrfdfu.js](nrfdfu.js) sends the program over the bootloader's serial port.
 - **AI:** a chat with Claude beside the editor ([chat.js](chat.js)) that does what the user would: reads and edits
   `main.c`, builds it, installs it on the Pico, sends lines to the device and reads what it answers, and reads the
   headers of the bundle (craftcore, the Pico SDK) rather than guessing an API. It runs on the visitor's own Anthropic
