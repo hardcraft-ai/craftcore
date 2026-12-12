@@ -3,15 +3,18 @@ name: webcc
 # The console's compiler: clang, lld and objcopy for Arm as one WebAssembly program (tools/webcc/build.sh, LLVM with
 # the patches in tools/webcc/patches). Built only when that recipe changes, and published as a pre-release named by
 # the recipe's hash (webcc-0123456789ab): the console workflow takes the compiler from there, so the page and the
-# bundles always go with the compiler of the recipe they were made with. A build takes a few hours.
+# bundles always go with the compiler of the recipe they were made with. Then the console workflow runs again, to
+# publish the page with it. A build takes an hour or two. From main only: the workflow's token may not tag a commit
+# whose workflow files main does not have yet.
 on:
   push:
-    branches: [main, "wip/**"]
+    branches: [main]
     paths: ["tools/webcc/build.sh", "tools/webcc/patches/**", ".github/workflows/webcc.yml"]
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: webcc
@@ -47,3 +50,4 @@ jobs:
           gh release create "${{ steps.key.outputs.tag }}" llvm.wasm.gz clang-include.tar.gz --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --title "Browser compiler ${{ steps.key.outputs.tag }}" \
             --notes "clang, ld.lld and llvm-objcopy for Arm Cortex-M as one WebAssembly (WASI) program, built by tools/webcc/build.sh at $GITHUB_SHA. llvm.wasm.gz is the program; clang-include.tar.gz holds clang's own headers. LLVM is under the Apache License 2.0 with LLVM Exceptions."
+          gh workflow run console.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
