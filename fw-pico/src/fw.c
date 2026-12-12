@@ -290,7 +290,7 @@ void fw_poll(void) {
     }
 }
 
-#else   // boards without the update bootloader (RP2350: the ROM's A/B partitions will be used instead)
+#else   // boards without the update bootloader (an RP2350 on its RISC-V cores)
 
 void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
     reply("fw-pico " CRAFT_VERSION " (" CRAFT_TARGET "), no update path on this board yet: install the image over USB (BOOTSEL)\n");

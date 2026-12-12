@@ -30,8 +30,8 @@ cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPI
 ninja -C build
 ```
 
-On an RP2040 (Pico, Pico W) `hello-full.uf2` is the first installation: the update bootloader and the program. After
-that the console updates it over USB from `hello.fw`. On an RP2350 (Pico 2) `hello.uf2` goes on the drive each time.
+`hello-full.uf2` is the first installation: the update bootloader and the program. After that the console updates it
+over USB or Bluetooth from `hello.fw`.
 
 To make it your own device, copy `main.c` and `CMakeLists.txt`, give the device its name, and fetch craftcore as its
 [README](../../README.md#using-it) shows.

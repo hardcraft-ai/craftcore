@@ -17,7 +17,7 @@ For a Raspberry Pi Pico (`fw-pico/`):
   the end of the Bluetooth name, and `++id` prints it. A UDP datagram `++id` to port 5025, usually broadcast, is
   answered by every adapter on the network.
 - **Wi-Fi settings** that can only be changed over USB or Bluetooth, stored encrypted.
-- **Firmware update** over the same protocol (`++fw`), on the RP2040 through a bootloader with a staging slot: a new
+- **Firmware update** over the same protocol (`++fw`), on the RP2040 and the RP2350 through a bootloader with a staging slot: a new
   image starts on trial and the previous one comes back by itself if it is not confirmed.
 - A watchdog, and the tools to pack, send and test images.
 
