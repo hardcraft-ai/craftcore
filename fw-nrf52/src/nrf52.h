@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the nRF52 part of craftcore shares between its files
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "nrf.h"
+
+// GPREGRET values the Adafruit nRF52 bootloader reads at its start
+#define BOOT_UF2  0x57                  // stay in the bootloader, with its drive and serial port
+#define BOOT_SKIP 0x6d                  // straight to the program
+
+// The USB serial port (usb.c)
+void usb_init(void);
+void usb_poll(void);
+void usb_write(const void *data, uint32_t n);
+int usb_read(uint8_t *buf, uint32_t max);
+void usb_disconnect(void);
+// Set when the host opened the port at 1200 baud and closed it: the touch that asks for the bootloader
+extern volatile bool usb_touch_1200;
