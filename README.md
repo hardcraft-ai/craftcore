@@ -71,7 +71,7 @@ int main(void) {
 | Update bootloader (RP2040) | In BusCraft on a Pico W: updates over USB and Bluetooth, return of an unconfirmed image, 42 restarts injected into the exchange |
 | After the move into this repository | See the commit log: each claim above is repeated there as it is repeated on hardware |
 | Boards without a radio | Builds; not run |
-| RP2350 update through the ROM's partitions | Not written |
+| Update bootloader (RP2350, Arm) | The same bootloader in hello on a Pico 2 W: an update over USB (545 kB in 6.8 s, back on trial in 2.5 s), 36 restarts injected into the exchange and into the way back |
 
 ## Licences
 
