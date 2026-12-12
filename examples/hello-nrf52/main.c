@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+// hello: an nRF52840 board to try craftcore with. Everything craftcore gives (++id, ++ver, ++led, ++uf2), and a
+// few commands of its own that need nothing wired to the board:
+//
+//   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
+//   ++temp              the chip's own temperature, in degrees Celsius
+//   ++vdd               the supply voltage, measured against the chip's own reference
+//   ++pin P0.13 [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
+//   ++watch [ms]        a line with the temperature every ms milliseconds, until ++watch 0
+//
+// Any other line is answered with "hello, " and the line.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "craft.h"
+#include "nrf.h"
+
+static uint32_t blink_ms, watch_ms, blink_at, watch_at;
+static craft_link_t watch_link;
+
+// Temperature in tenths of a degree: the TEMP peripheral measures in quarters
+static int temp_tenths(void) {
+    NRF_TEMP->EVENTS_DATARDY = 0;
+    NRF_TEMP->TASKS_START = 1;
+    while (!NRF_TEMP->EVENTS_DATARDY) {}
+    NRF_TEMP->EVENTS_DATARDY = 0;
+    int32_t q = (int32_t)NRF_TEMP->TEMP;
+    NRF_TEMP->TASKS_STOP = 1;
+    return q * 10 / 4;
+}
+
+// Supply in millivolts: the ADC reads VDD at a gain of 1/6 against its 0.6 V reference, so 3.6 V is full scale
+static int vdd_mv(void) {
+    static volatile int16_t result;
+    NRF_SAADC->RESOLUTION = SAADC_RESOLUTION_VAL_12bit;
+    NRF_SAADC->CH[0].PSELP = SAADC_CH_PSELP_PSELP_VDD;
+    NRF_SAADC->CH[0].CONFIG = SAADC_CH_CONFIG_GAIN_Gain1_6 << SAADC_CH_CONFIG_GAIN_Pos |
+                              SAADC_CH_CONFIG_REFSEL_Internal << SAADC_CH_CONFIG_REFSEL_Pos |
+                              SAADC_CH_CONFIG_TACQ_10us << SAADC_CH_CONFIG_TACQ_Pos;
+    NRF_SAADC->RESULT.PTR = (uint32_t)&result;
+    NRF_SAADC->RESULT.MAXCNT = 1;
+    NRF_SAADC->ENABLE = 1;
+    NRF_SAADC->EVENTS_CALIBRATEDONE = 0;
+    NRF_SAADC->TASKS_CALIBRATEOFFSET = 1;
+    while (!NRF_SAADC->EVENTS_CALIBRATEDONE) {}
+    NRF_SAADC->EVENTS_STARTED = NRF_SAADC->EVENTS_END = 0;
+    NRF_SAADC->TASKS_START = 1;
+    while (!NRF_SAADC->EVENTS_STARTED) {}
+    NRF_SAADC->TASKS_SAMPLE = 1;
+    while (!NRF_SAADC->EVENTS_END) {}
+    NRF_SAADC->ENABLE = 0;
+    int raw = result < 0 ? 0 : result;
+    return raw * 3600 / 4096;
+}
+
+static void reply_tenths(const char *prefix, int v, const char *unit, craft_link_t to) {
+    char b[48];
+    snprintf(b, sizeof b, "%s%s%d.%d%s\n", prefix, v < 0 ? "-" : "", abs(v) / 10, abs(v) % 10, unit);
+    if (to) craft_send(to, b); else craft_reply(b);
+}
+
+// ---- pins by name: P0.0..P0.31, P1.0..P1.15
+
+static bool pin(const char *a) {
+    const char *usage = "error: ++pin P0.13 [0|1|in|up|down]\n";
+    if (!a || a[0] != 'P' || (a[1] != '0' && a[1] != '1') || a[2] != '.') { craft_reply(usage); return true; }
+    int port = a[1] - '0';
+    char *end;
+    long n = strtol(a + 3, &end, 10);
+    if (end == a + 3 || n < 0 || n > (port ? 15 : 31)) { craft_reply(usage); return true; }
+    while (*end == ' ') end++;
+    if (port == 0 && n == 18 && *end) { craft_reply("error: P0.18 is the reset pin; read it only\n"); return true; }
+    NRF_GPIO_Type *g = port ? NRF_P1 : NRF_P0;
+    const uint32_t in = GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos | GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos;
+    if (!strcmp(end, "1") || !strcmp(end, "0")) {
+        if (end[0] == '1') g->OUTSET = 1u << n; else g->OUTCLR = 1u << n;
+        g->PIN_CNF[n] = GPIO_PIN_CNF_DIR_Output << GPIO_PIN_CNF_DIR_Pos | GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos;
+    } else if (!strcmp(end, "in") || !strcmp(end, "up") || !strcmp(end, "down")) {
+        uint32_t pull = end[0] == 'u' ? GPIO_PIN_CNF_PULL_Pullup : end[0] == 'd' ? GPIO_PIN_CNF_PULL_Pulldown : GPIO_PIN_CNF_PULL_Disabled;
+        g->PIN_CNF[n] = in | pull << GPIO_PIN_CNF_PULL_Pos;
+    } else if (*end) {
+        craft_reply(usage);
+        return true;
+    } else if (!(g->PIN_CNF[n] & GPIO_PIN_CNF_DIR_Msk)) {
+        g->PIN_CNF[n] = (g->PIN_CNF[n] & GPIO_PIN_CNF_PULL_Msk) | in;   // an input reads only once connected
+    }
+    char b[24];
+    snprintf(b, sizeof b, "P%d.%ld %d\n", port, n, (int)((g->IN >> n) & 1));
+    craft_reply(b);
+    return true;
+}
+
+static bool command(const char *line) {
+    const char *a;
+    if (craft_is_cmd(line, "blink", &a)) {
+        blink_ms = a ? (uint32_t)atoi(a) : 250;
+        blink_at = craft_ms();
+        if (!blink_ms) craft_led(false);
+        craft_reply_int((int)blink_ms);
+    } else if (craft_is_cmd(line, "temp", &a)) {
+        reply_tenths("", temp_tenths(), "", 0);
+    } else if (craft_is_cmd(line, "vdd", &a)) {
+        int mv = vdd_mv();
+        char b[24];
+        snprintf(b, sizeof b, "%d.%03d\n", mv / 1000, mv % 1000);
+        craft_reply(b);
+    } else if (craft_is_cmd(line, "pin", &a)) {
+        return pin(a);
+    } else if (craft_is_cmd(line, "watch", &a)) {
+        watch_ms = a ? (uint32_t)atoi(a) : 1000;
+        if (watch_ms && watch_ms < 50) watch_ms = 50;
+        watch_link = craft_link();
+        watch_at = craft_ms();
+        craft_reply_int((int)watch_ms);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static void line(const char *data, size_t len) {
+    craft_reply("hello, ");
+    craft_out(data, len);
+    craft_reply("\n");
+}
+
+int main(void) {
+    static const craft_device_t device = {
+        .name = "hello", .title = "Hello", .what = "Hardcraft hello, an nRF52840 to try",
+        .command = command, .line = line,
+        .help = "++blink [ms]  ++temp  ++vdd  ++pin P0.13 [0|1|in|up|down]  ++watch [ms]\n",
+    };
+    craft_init(&device);
+    for (;;) {
+        craft_poll();
+        uint32_t now = craft_ms();
+        if (blink_ms && now - blink_at >= blink_ms) {
+            craft_led(!craft_led_state());
+            blink_at = now;
+        }
+        if (watch_ms && now - watch_at >= watch_ms) {
+            reply_tenths("temp ", temp_tenths(), "", watch_link);
+            watch_at = now;
+        }
+    }
+}

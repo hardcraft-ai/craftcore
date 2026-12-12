@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -153,7 +153,7 @@
       <input type="file" id="fwfile" accept=".fw" hidden>
     </div>
     <div class="row">
-      <button id="installfile" title="A .uf2 onto a Pico in BOOTSEL, or a .bin, .hex or .dfu onto an STM32 in its DFU mode (WebUSB)">Install a file…</button>
+      <button id="installfile" title="A .uf2 onto a Pico in BOOTSEL or an nRF52840 board in its bootloader, or a .bin, .hex or .dfu onto an STM32 in its DFU mode">Install a file…</button>
       <input type="file" id="uf2file" accept=".uf2,.bin,.hex,.dfu" hidden>
       <span id="dfupick" hidden></span>
     </div>
@@ -161,7 +161,9 @@
     <p class="muted">A Hardcraft device on an RP2040 (Pico, Pico W) takes a <code>.fw</code> file here: the new program is checked before it runs,
       and the old one comes back if the new one does not answer. Any Pico in BOOTSEL takes a <code>.uf2</code> with <b>Install a file</b>;
       an STM32 in its boot ROM's DFU mode (<i>STM32 BOOTLOADER</i>) a <code>.bin</code> (written at the start of flash),
-      <code>.hex</code> or <code>.dfu</code>, after which it starts the program.</p>
+      <code>.hex</code> or <code>.dfu</code>, after which it starts the program. An nRF52840 board with the Adafruit bootloader
+      (a Seeed XIAO nRF52840, for one) takes an nRF52840 <code>.uf2</code> through its bootloader's serial port: connect it first
+      and it restarts into the bootloader by itself, or press its reset button twice.</p>
 
     <h2>Any serial device</h2>
     <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
@@ -475,7 +477,7 @@ async function reconnect(port, ms) {
 // ---------------------------------------------------------------- installing on a Pico in BOOTSEL
 // picoboot start: a Pico in BOOTSEL has, beside its drive, a USB interface of its boot ROM (PICOBOOT) that writes
 // flash. A .uf2 file's blocks are gathered into 4 kB sectors; each is erased, written and read back.
-const PICO_VID = 0x2e8a, BOOT_PID = { 0x0003: 'rp2040', 0x000f: 'rp2350' }, STM_VID = 0x0483;
+const PICO_VID = 0x2e8a, BOOT_PID = { 0x0003: 'rp2040', 0x000f: 'rp2350' }, STM_VID = 0x0483, NRF_VID = 0x1915;
 const FAMILY = { rp2040: [0xe48bff56], rp2350: [0xe48bff59, 0xe48bff5a, 0xe48bff5b] };   // RP2350: ARM secure, ARM non-secure, RISC-V
 
 function uf2Sectors(buf, chip) {
@@ -600,7 +602,13 @@ $('uf2file').onchange = async () => {
   const file = $('uf2file').files[0]; $('uf2file').value = '';
   if (!file) return;
   if (!/\.uf2$/i.test(file.name)) return installDfu(file);
-  try { const { device, chip } = await bootselDevice(); await install(device, chip, new Uint8Array(await file.arrayBuffer()), file.name); }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const nrf = (await import('./nrfdfu.js')).fromUf2(bytes);
+  if (nrf) {
+    if (nrf.base !== 0x27000) return log(`${file.name}: an nRF52840 program for 0x${nrf.base.toString(16)}; this bootloader takes programs from 0x27000`, 'e');
+    return installNrf52({ bin: nrf.program });
+  }
+  try { const { device, chip } = await bootselDevice(); await install(device, chip, bytes, file.name); }
   catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
 
@@ -659,7 +667,7 @@ function compiler() {
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
 // Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
-const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : 'pico');
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : 'pico');
 const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
 let shownBoard = board();
 $('board').onchange = async () => {
@@ -710,7 +718,7 @@ async function buildNow() {
     $('buildinfo').textContent = `built: ${Math.round(r.size / 1024)} kB, compile ${ms(t.compile)}, link ${ms(t.link)}`;
     log(`built for the ${$('board').selectedOptions[0].text} in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.size} bytes (compile ${ms(t.compile)}, link ${ms(t.link)})`, 'i');
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
-    const file = r.bin ? ['bin', r.bin] : ['uf2', r.uf2];
+    const file = r.uf2 ? ['uf2', r.uf2] : ['bin', r.bin];
     $('dl').href = URL.createObjectURL(new Blob([file[1]])); $('dl').download = `main-${board()}.${file[0]}`; $('dl').textContent = '.' + file[0]; $('dl').hidden = false;
     built = { ...r, board: board() };
     return built;
@@ -729,7 +737,7 @@ $('buildinstall').onclick = async () => {
   if (!navigator.usb) return log(`This browser has no WebUSB: use Chrome or Edge on a computer${family() === 'pico' ? ', or download the .uf2 and drop it on the drive' : ''}.`, 'e');
   // Not connected, but a Pico's port was allowed before and is plugged in: connect to it, to restart it into BOOTSEL
   if (!link && 'serial' in navigator && !(await allowedBootsel())) {
-    const pico = (await navigator.serial.getPorts()).filter((p) => [PICO_VID, STM_VID].includes(p.getInfo().usbVendorId));
+    const pico = (await navigator.serial.getPorts()).filter((p) => [PICO_VID, STM_VID, NRF_VID].includes(p.getInfo().usbVendorId));
     if (pico.length === 1) {
       try {
         link = await openUsb(pico[0], +$('baud').value); state('connected');
@@ -749,6 +757,7 @@ $('buildinstall').onclick = async () => {
   const r = built && built.board === board() ? built : await buildNow();
   if (!r.ok) return;
   if (r.chip === 'stm32') return installStm32(r);
+  if (r.chip === 'nrf52') return installNrf52(r);
   busy = true;
   const bar = $('progress');
   try {
@@ -783,6 +792,52 @@ $('buildinstall').onclick = async () => {
   } catch (e) { log('install: ' + e.message, 'e'); }
   finally { busy = false; bar.style.display = 'none'; }
 };
+
+// An nRF52840 board with the Adafruit bootloader (a Seeed XIAO nRF52840, for one): a 1200 baud touch restarts it into
+// its bootloader, nrfdfu.js sends the program over the bootloader's serial port, the bootloader checks and starts it,
+// and the console connects to its serial port again. r.bin is the program from 0x27000.
+async function installNrf52(r) {
+  const nrf = await import('./nrfdfu.js');
+  const findBoot = async () => (await navigator.serial.getPorts()).find((p) => nrf.FILTERS.some((f) => p.getInfo().usbVendorId === f.usbVendorId));
+  const bar = $('progress');
+  busy = true;
+  try {
+    const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
+    let boot = await findBoot(), sent = false;
+    if (!boot && port) {
+      // The touch: the port opened at 1200 baud and closed. craftcore's programs and the Arduino ones both take it.
+      $('buildinfo').textContent = 'restarting the board into its bootloader…'; sent = true;
+      await disconnect();
+      try { await port.open({ baudRate: 1200 }); await port.close(); } catch {}
+      for (let i = 0; i < 40 && !boot; i++) { await new Promise((ok) => setTimeout(ok, 250)); boot = await findBoot(); }
+    }
+    if (!boot) {
+      // The page could not reach the bootloader by itself: say why, and what to do, step by step
+      const byHand = 'press the board\'s reset button twice, quickly: its LED pulses and a drive (XIAO-SENSE, for one) appears';
+      const choose = 'click "Choose the bootloader" below and pick the board in the list (on a XIAO: "XIAO nRF52840")';
+      if (sent) log(`The board is in its bootloader now. The browser asks once which port this page may use for it: ${choose}. From then on Build and install goes by itself.`, 'i');
+      else log(`The board is not connected. If it runs a craftcore or Arduino program: click Connect USB, choose it, and Build and install again: it restarts into its bootloader by itself.\nOtherwise ${byHand}. Then ${choose}.`, 'i');
+      boot = await new Promise((ok) => {
+        const b = document.createElement('button'); b.textContent = 'Choose the bootloader'; b.className = 'primary';
+        b.onclick = () => { b.remove(); navigator.serial.requestPort({ filters: nrf.FILTERS }).then(ok, () => ok(null)); };
+        $('buildinfo').replaceChildren(b);
+      });
+      if (!boot) { $('buildinfo').textContent = 'not installed'; return log('Nothing chosen, nothing written. If the board was not in the list, it is not in its bootloader: see above.', 'i'); }
+    }
+    $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
+    await boot.open({ baudRate: 115200 });
+    let w;
+    try { w = await nrf.install(boot, r.bin, { progress: (f) => (bar.value = f) }); }
+    finally { try { await boot.close(); } catch {} }
+    const t1 = performance.now();
+    log(`installed: ${w.kb} kB written and checked by the bootloader, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
+    $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
+    if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
+    else log('the board starts with it. Connect USB to talk to it; from then on Build and install restarts it into its bootloader by itself', 'i');
+  } catch (e) {
+    log('install: ' + e.message, 'e');
+  } finally { busy = false; bar.style.display = 'none'; }
+}
 
 // An STM32: ++dfu restarts it into its ROM's DFU bootloader, dfu.js writes the flash pages that changed and starts the
 // program, and the console connects to its serial port again
@@ -909,14 +964,20 @@ const aiTools = [
 async function aiSystem() {
   const cat = async (path) => (await compiler()({ cat: { board: board(), path } })).cat || '';
   const [header, hello] = [await cat('/craftcore/common/craft.h'), await cat('/app/main.c')];
-  const stm = board().startsWith('stm32');
-  const what = stm
+  const stm = board().startsWith('stm32'), nrf = family() === 'nrf52';
+  const what = nrf
+    ? 'the C program of an nRF52840 board with USB (a Seeed XIAO nRF52840: a Cortex-M4F at 64 MHz with a floating-point unit, 1 MB of flash and 256 kB of RAM; the program has about 790 kB and 230 kB of them)'
+    : stm
     ? `the C program of an STM32 board with USB (an ${$('board').selectedOptions[0].text}: a Cortex-M0 at 48 MHz${board() === 'stm32f042' ? ', 32 kB of flash and 6 kB of RAM' : ', 128 kB of flash and 16 kB of RAM'})`
     : 'the C program of a Raspberry Pi Pico (an RP2040 or RP2350: the Pico or Pico 2, or the W with Wi-Fi and Bluetooth)';
-  const base = stm
+  const base = nrf
+    ? `The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, the device's name, ++uf2) and Nordic's nrfx headers (nrf.h: the registers as NRF_GPIO, NRF_SAADC, NRF_TEMP …; write to them as the product specification says). Bluetooth is not used yet (the SoftDevice in flash is not started). The compiler, clang, runs in this page: a build takes under a second. Installing restarts the board into its bootloader (a 1200 baud touch), sends the program over the bootloader's serial port, and the board starts it and talks on USB serial again.`
+    : stm
     ? `The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, the device's name, ++dfu) and ST's CMSIS headers for the STM32F0 (stm32f0xx.h: the registers, no HAL; write to them as the reference manual says). The compiler, clang, runs in this page: a build takes under a second. Installing restarts the board into its ROM's DFU bootloader (++dfu), writes only the flash pages that changed, over USB, and starts it again; it then talks on USB serial again.`
     : `The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, Bluetooth LE and TCP, the device's name on the network, Wi-Fi settings, firmware update) and the Pico SDK. The compiler, clang, runs in this page: a build takes under a second. Installing writes only the flash sectors that changed, over USB, and restarts the Pico, which then talks on USB serial again.`;
-  const pins = stm
+  const pins = nrf
+    ? `- Pins are P0.0–P0.31 and P1.0–P1.15 (NRF_P0, NRF_P1: PIN_CNF, OUTSET, OUTCLR, IN). P0.18 is reset. On a XIAO the RGB LED is P0.26 red, P0.30 green, P0.06 blue, lit when low; craft_led() is the red one. The watchdog runs: craft_poll() at least every 5 s, or the chip restarts. printf has no floating point here (the small C library): print whole numbers, tenths as two integers. Time with craft_ms().`
+    : stm
     ? `- PA11 and PA12 are USB, PA13 and PA14 the debug port: leave them alone. The LED is craft_led() (a board without one ignores it). The watchdog runs: craft_poll() at least every 5 s, or the chip restarts. printf has no floating point here (the small C library): print whole numbers, tenths as two integers. Time with craft_ms().`
     : `- On a Pico, GP23, GP24, GP25 and GP29 belong to the board (power supply, USB sense, LED, VSYS): leave them alone; use craft_led() for the LED, which works on both boards.`;
   return `You are the programming assistant in the Hardcraft console, a web page where the user writes ${what} and installs it straight from the browser.
@@ -928,7 +989,7 @@ How to work:
 - Build after each change and fix every error and warning before going on.
 - When the change is meant for the board, use build_and_install, then try it on the device with send_line (and read_lines for what it sends by itself) and say what you saw.
 - C only, one file. Include what you use. For a function you are not sure of, read the header with list_files and read_file rather than guessing.
-- Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often. Without craft_poll the board stops answering on USB and the page cannot install over it any more (the user would have to start its boot ROM by hand: BOOTSEL on a Pico, BOOT0 on an STM32). Never block the loop for long: time things as the example's blink does, not with long waits.
+- Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often. Without craft_poll the board stops answering on USB and the page cannot install over it any more (the user would have to start its boot ROM by hand: BOOTSEL on a Pico, BOOT0 on an STM32, reset twice on an nRF52840 board). Never block the loop for long: time things as the example's blink does, not with long waits.
 ${pins}
 - The device's own commands go in its command handler, and its ++help text lists them.
 - Answer in the language the user writes in. Be brief: what you changed, and what the device answered.

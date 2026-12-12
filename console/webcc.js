@@ -6,7 +6,7 @@
 //
 // To the page: postMessage({ build: { board, source } }) -> { progress: text } ..., then
 //   { result: { ok, log, times, size, fw, uf2, bin, base, chip } }  (fw, uf2 and bin are Uint8Arrays, missing when it
-//   failed; an STM32's is bin, for DFU at base)
+//   failed; an STM32's is bin, for DFU at base; an nRF52's bin at base and its uf2)
 //   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
 //   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
 //   postMessage({ cat: { board, path } }) -> { cat: text or null }
@@ -257,7 +257,7 @@ function elfToBin(elf) {
 // ---------------------------------------------------------------- packing, as tools/fwimage.py does
 const XIP = 0x10000000, BOOT_SIZE = 0x8000, SLOT_SIZE = 0xEF000, SLOT_A = BOOT_SIZE, MANIFEST_OFFSET = SLOT_SIZE - 0x1000;
 const JOURNAL = SLOT_A + 2 * SLOT_SIZE, BOOT_VERSION_AT = BOOT_SIZE - 16, MANIFEST_MAGIC = 0x464D4342;
-const FAMILY = { rp2040: 0xe48bff56, rp2350: 0xe48bff59 };
+const FAMILY = { rp2040: 0xe48bff56, rp2350: 0xe48bff59, nrf52: 0xada52840 };
 function crc32(b) {
   let c, crc = 0xffffffff;
   for (let i = 0; i < b.length; i++) { c = (crc ^ b[i]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
@@ -274,11 +274,11 @@ async function described(app, version, target, magic) {
   const out = new Uint8Array(b.length + 4); out.set(b); new DataView(out.buffer).setUint32(b.length, crc32(b), true);
   return out;
 }
-function uf2(pieces, family) {
+function uf2(pieces, family, origin = XIP) {
   const blocks = [];
   for (let [offset, data] of pieces) {
     const padded = new Uint8Array(Math.ceil(data.length / 4096) * 4096).fill(0xff); padded.set(data);
-    for (let i = 0; i < padded.length; i += 256) blocks.push([XIP + offset + i, padded.subarray(i, i + 256)]);
+    for (let i = 0; i < padded.length; i += 256) blocks.push([origin + offset + i, padded.subarray(i, i + 256)]);
   }
   const out = new Uint8Array(blocks.length * 512), v = new DataView(out.buffer);
   blocks.forEach(([addr, data], n) => {
@@ -301,6 +301,7 @@ function absolute() {
 function withAbsolute(u) { const out = new Uint8Array(512 + u.length); out.set(absolute()); out.set(u, 512); return out; }
 async function pack(meta, fs, app, base) {
   if (meta.chip === 'stm32') return { bin: app, base };                  // for DFU: the program and where it goes
+  if (meta.chip === 'nrf52') return { bin: app, base, uf2: uf2([[base, app]], FAMILY.nrf52, 0) };  // the bootloader's serial DFU, or its drive
   // a board without the update bootloader: the program alone
   if (!meta.boot) { const u = uf2([[0, app]], FAMILY[meta.chip]); return { uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u }; }
   if (app.length > MANIFEST_OFFSET) throw new Error(`the program is ${app.length} bytes, the limit is ${MANIFEST_OFFSET}`);

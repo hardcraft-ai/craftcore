@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: Apache-2.0
+# craftcore for nRF52840 boards with the Adafruit nRF52 UF2 bootloader (Seeed XIAO nRF52840, Adafruit Feather
+# nRF52840, and the like). Configure with this folder's toolchain.cmake, include this file after project() and call
+#
+#     add_executable(mydevice src/main.c ...)
+#     craft_firmware(mydevice VERSION 0.1.0)
+#
+# The target gets the line protocol on USB serial (CDC), identity, the watchdog, and ++uf2: a restart into the
+# board's bootloader, whose drive takes the next program as a .uf2 (the console writes it from the browser). The
+# program sits after the SoftDevice the bootloader keeps (S140 7.x, up to 0x27000) and does not use it yet. The build
+# writes <target>.uf2, <target>.bin (from 0x27000) and <target>.hex.
+#
+#   CRAFT_BOARD   xiao_nrf52840 (the default) or nrf52840 (no LED)
+#   CRAFT_LED     the LED's pin, e.g. P0.26, or P0.26- for one that lights when the pin is low; the board's by default
+#
+# What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, Nordic's nrfx (the
+# device headers and start-up code of the nRF52) and TinyUSB, each at a fixed release, checked against its SHA-256.
+
+set(CRAFTCORE_NRF52 ${CMAKE_CURRENT_LIST_DIR})
+set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
+set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840 or nrf52840")
+set(CRAFT_LED "" CACHE STRING "LED pin (P0.26, or P0.26- when it lights low); empty: the board's")
+
+# The flash after the SoftDevice up to the room kept for data; RAM above what the SoftDevice will want
+set(CHIP_APP 0x27000)
+set(CHIP_APP_END 0xED000)
+set(CHIP_RAM 0x20006000)
+set(CHIP_RAM_END 0x20040000)
+if(CRAFT_BOARD STREQUAL "xiao_nrf52840")
+    set(BOARD_LED "P0.26-")             # the red one of its three
+elseif(CRAFT_BOARD STREQUAL "nrf52840")
+    set(BOARD_LED "")
+else()
+    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: xiao_nrf52840 or nrf52840")
+endif()
+if(NOT CRAFT_LED)
+    set(CRAFT_LED ${BOARD_LED})
+endif()
+
+include(FetchContent)
+FetchContent_Declare(cmsis_core
+    URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
+    URL_HASH SHA256=d8a044e4b50b7112476d6855a12c729ae2b70b3f77a2a038c23890e9a3515973 SOURCE_SUBDIR none)
+FetchContent_Declare(nrfx
+    URL https://github.com/NordicSemiconductor/nrfx/archive/refs/tags/v2.11.0.tar.gz
+    URL_HASH SHA256=2f8132db721d8a6d2560cf285c34c3a7a91f68e36d2df9c8734b83e4a6e3b0a5 SOURCE_SUBDIR none)
+FetchContent_Declare(tinyusb
+    URL https://github.com/hathach/tinyusb/archive/refs/tags/0.18.0.tar.gz
+    URL_HASH SHA256=e7fa1bd723213749a0362c79eaccc99e84c8adea8f0a63588c4e4812608b7aa9 SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(cmsis_core nrfx tinyusb)
+
+function(craft_firmware TARGET)
+    cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
+    if(NOT CF_VERSION)
+        message(FATAL_ERROR "craft_firmware(${TARGET} VERSION x.y.z)")
+    endif()
+
+    # The LED: "P0.26" or "P0.26-" -> port, pin, active level
+    set(LED_DEFS "")
+    if(CRAFT_LED)
+        if(NOT CRAFT_LED MATCHES "^P([01])\\.([0-9]+)(-?)$")
+            message(FATAL_ERROR "CRAFT_LED ${CRAFT_LED}: a pin like P0.26, or P0.26- when it lights low")
+        endif()
+        set(LED_DEFS CRAFT_LED_PORT=NRF_P${CMAKE_MATCH_1} CRAFT_LED_PIN=${CMAKE_MATCH_2})
+        if(CMAKE_MATCH_3)
+            list(APPEND LED_DEFS CRAFT_LED_LOW=1)
+        endif()
+    endif()
+
+    set(TUSB ${tinyusb_SOURCE_DIR}/src)
+    set(NRFX ${nrfx_SOURCE_DIR})
+    configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
+    target_sources(${TARGET} PRIVATE
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
+        ${CRAFTCORE_NRF52}/src/startup.c ${CRAFTCORE_NRF52}/src/nrf52.c ${CRAFTCORE_NRF52}/src/usb.c
+        ${NRFX}/mdk/system_nrf52840.c
+        ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
+        ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
+    target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_NRF52}/src ${TUSB}
+        ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include ${NRFX} ${NRFX}/mdk ${NRFX}/hal ${NRFX}/templates
+        ${NRFX}/drivers/include ${NRFX}/drivers/src)
+    target_compile_definitions(${TARGET} PRIVATE
+        CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
+        NRF52840_XXAA CRAFT_APP=${CHIP_APP} CFG_TUSB_MCU=OPT_MCU_NRF5X ${LED_DEFS})
+    set(CPU -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16)
+    target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
+    target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
+        -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
+        -Wl,-Map=${TARGET}.map)
+    set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_command(TARGET ${TARGET} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O binary ${TARGET}.elf ${TARGET}.bin
+        COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex
+        COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_NRF52}/tools/uf2.py ${TARGET}.bin ${CHIP_APP} ${TARGET}.uf2
+        COMMAND ${CMAKE_SIZE} ${TARGET}.elf
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endfunction()

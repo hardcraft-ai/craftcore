@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* craftcore for an nRF52840 behind the Adafruit UF2 bootloader: the program from the end of the SoftDevice, the
+   vector table first; RAM above what the SoftDevice will want, for data, bss and the stack from its top. Filled in
+   by craftcore.cmake. */
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = @CHIP_APP@, LENGTH = @CHIP_APP_END@ - @CHIP_APP@
+    RAM   (rwx) : ORIGIN = @CHIP_RAM@, LENGTH = @CHIP_RAM_END@ - @CHIP_RAM@
+}
+ENTRY(Reset_Handler)
+_estack = ORIGIN(RAM) + LENGTH(RAM);
+
+SECTIONS
+{
+    .vectors : { KEEP(*(.vectors)) } > FLASH
+    .text : {
+        *(.text .text.*)
+        *(.rodata .rodata.*)
+        . = ALIGN(4);
+    } > FLASH
+    .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > FLASH
+    _sidata = LOADADDR(.data);
+    .data : {
+        _sdata = .;
+        *(.data .data.*)
+        *(.ramfunc .ramfunc.*)
+        . = ALIGN(4);
+        _edata = .;
+    } > RAM AT > FLASH
+    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > RAM
+    .bss (NOLOAD) : {
+        _sbss = .;
+        *(.bss .bss.*)
+        *(COMMON)
+        . = ALIGN(4);
+        _ebss = .;
+    } > RAM
+    end = _ebss;
+    /* the stack takes what is left; at least 4 kB of it */
+    ASSERT(_ebss + 4096 <= _estack, "RAM overflowed: less than 4 kB is left for the stack")
+}

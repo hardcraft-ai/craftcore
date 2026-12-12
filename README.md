@@ -27,6 +27,10 @@ For an STM32F042 or STM32F072 (`fw-stm32/`, [its README](fw-stm32/README.md)): t
 USB, the watchdog, and `++dfu` into the chip's own USB DFU bootloader, through which the console installs the next
 program. No update bootloader of its own yet.
 
+For an nRF52840 board with the Adafruit UF2 bootloader, such as the Seeed XIAO nRF52840 (`fw-nrf52/`,
+[its README](fw-nrf52/README.md)): the same over USB, and `++uf2` or a 1200 baud touch into the board's bootloader,
+through whose serial port the console installs the next program. Bluetooth is to come.
+
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
 try a Pico in a minute.
@@ -76,6 +80,7 @@ int main(void) {
 | After the move into this repository | See the commit log: each claim above is repeated there as it is repeated on hardware |
 | Boards without a radio | Builds; not run |
 | STM32F042 and STM32F072 | hello on an STM32F042 board: the commands, `++dfu` into the ROM (DFU in under a second), the console's DFU code installing a program built by its in-browser compiler (one changed page in 1.6 s), the watchdog restarting a hung program in 5.6 s. The same on an STM32F072 board, where `++dfu` leaves the flash as it is (DFU in 0.1 s) and the watchdog restarts in 5.5 s |
+| nRF52840 | hello on a Seeed XIAO nRF52840 Sense: the commands, `++uf2` and the 1200 baud touch into the bootloader (its drive in about 2 s), the watchdog restarting a hung program in 5.6 s (the bootloader lives with it running), a program from the in-browser compiler installed through the bootloader's serial port (18 kB in 1.3 s) |
 | Update bootloader (RP2350, Arm) | The same bootloader in hello on a Pico 2 W: an update over USB (545 kB in 6.8 s, back on trial in 2.5 s), 36 restarts injected into the exchange and into the way back |
 
 ## Licences

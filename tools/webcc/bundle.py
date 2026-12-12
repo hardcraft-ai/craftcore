@@ -121,9 +121,12 @@ def stripped(path):
 
 # ---- compile: the device's flags, clang's way of saying the rest
 cpu = next(x for x in cc if x.startswith("-mcpu=")).split("=")[1]
-triple = {"cortex-m0": "thumbv6m-none-eabi", "cortex-m0plus": "thumbv6m-none-eabi", "cortex-m33": "thumbv8m.main-none-eabi"}[cpu]
-cflags = [f"--target={triple}", f"-mcpu={cpu}", "-mfloat-abi=softfp" if cpu == "cortex-m33" else "-mfloat-abi=soft",
-          *(["-mfpu=fpv5-sp-d16"] if cpu == "cortex-m33" else []), "-Os", "-ffunction-sections", "-fdata-sections",
+triple = {"cortex-m0": "thumbv6m-none-eabi", "cortex-m0plus": "thumbv6m-none-eabi", "cortex-m4": "thumbv7em-none-eabi",
+          "cortex-m33": "thumbv8m.main-none-eabi"}[cpu]
+# The float ABI and unit as the device's build has them: the RP2350's softfp, the nRF52's hard float
+fabi = next((x for x in cc if x.startswith("-mfloat-abi=")), "-mfloat-abi=softfp" if cpu == "cortex-m33" else "-mfloat-abi=soft")
+fpu = [x for x in cc if x.startswith("-mfpu=")] or (["-mfpu=fpv5-sp-d16"] if cpu == "cortex-m33" else [])
+cflags = [f"--target={triple}", f"-mcpu={cpu}", fabi, *fpu, "-Os", "-ffunction-sections", "-fdata-sections",
           "-std=gnu11", "-resource-dir", "/clang", "-nostdlibinc", "-fno-temp-file"]
 defines = {}
 it = iter(cc[1:])
@@ -234,7 +237,8 @@ ldflags.insert(objects_end, "{main}")
 boot = os.path.join(B, "craft-boot.bin")
 meta = {
     "board": a.board, "target": a.target,
-    "chip": "stm32" if "CRAFT_SYSMEM" in defines else "rp2350" if cpu == "cortex-m33" else "rp2040",
+    "chip": "stm32" if "CRAFT_SYSMEM" in defines else "nrf52" if "CRAFT_APP" in defines
+            else "rp2350" if cpu == "cortex-m33" else "rp2040",
     "version": defines.get("CRAFT_VERSION", '"0.0.0"').strip('"\\'),
     "craftTarget": defines.get("CRAFT_TARGET", '""').strip('"\\') or a.board,
     "bootVersion": re.search(r"^CRAFT_BOOT_VERSION:\w+=(.*)$", cache, re.M).group(1) if "CRAFT_BOOT_VERSION" in cache else None,
