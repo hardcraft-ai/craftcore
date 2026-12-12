@@ -13,7 +13,8 @@ as a pre-release named by the recipe's hash.
 the browser needs to build one of its files again: the headers that file can include, every other object of the
 firmware and the libraries (without debug sections), the linker script, the bootloader, and the compile and link
 commands with paths of the bundle's own. The file the browser builds is linked last of the objects, so that a change
-in it moves as little of the program as possible. About 1.5 MB gzipped for a Pico, 3.5 MB for a Pico W.
+in it moves as little of the program as possible. About 1.5 MB gzipped for a Pico or Pico 2, 3.5 MB for a Pico W or Pico 2 W. Linker scripts that
+`INCLUDE` others (the SDK's RP2350 ones include the flash size the build writes) come along with them.
 
 ```sh
 sh tools/webcc/build.sh ~/webcc                     # once
