@@ -5,7 +5,7 @@ name: console
 # tools/webcc/bundle.py, and the compiler of the webcc workflow's release), and what its chat with Claude needs (chat.js and
 # the Anthropic SDK as one module, tools/chat/build.sh). Pull requests and branches build the
 # firmware; main also publishes the page with the files on GitHub Pages, so that https://hardcraft-ai.github.io/craftcore/
-# always serves the console of main.
+# always serves the console of main (and the EFR32 demo page, console/efr32/, at .../craftcore/efr32/).
 on:
   pull_request:
   push:
@@ -134,6 +134,7 @@ jobs:
         run: |
           mkdir -p site/fw site/cc
           cp console/index.html console/webcc.js console/chat.js console/dfu.js console/nrfdfu.js console/jlink.js console/cmsisdap.js console/swd.js console/flash.js site/
+          cp -r console/efr32 site/efr32
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
