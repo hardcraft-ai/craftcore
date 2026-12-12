@@ -10,6 +10,10 @@
 #include "line.h"
 #include "nrf52.h"
 #include "platform.h"
+#if CRAFT_BLE
+#include "craft_ble.h"
+#include "nrf_sdm.h"
+#endif
 
 static volatile uint32_t ms;
 void SysTick_Handler(void) { ms++; }
@@ -24,6 +28,7 @@ static void clock_init(void) {
     SysTick->LOAD = SystemCoreClock / 1000 - 1;
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
+    NVIC_SetPriority(SysTick_IRQn, 6);  // below the SoftDevice's own priorities
 }
 
 // The watchdog counts on the 32.768 kHz clock, which it starts by itself. It keeps running while the core sleeps and
@@ -49,6 +54,9 @@ size_t craft_platform_uid(uint8_t *out, size_t max) {
 static void __attribute__((noreturn)) restart(uint8_t boot) {
     usb_disconnect();                   // the host sees the port go before the next device comes
     wait_ms(50);
+#if CRAFT_BLE
+    if (ble_enabled()) sd_softdevice_disable();     // POWER is the program's again
+#endif
     NRF_POWER->GPREGRET = boot;
     NVIC_SystemReset();
 }
@@ -88,7 +96,11 @@ static void __attribute__((noreturn)) to_bootloader(void) {
     restart(BOOT_UF2);
 }
 
-const char craft_platform_help[] = "++uf2 (restart into the bootloader: its drive takes a .uf2)  ";
+const char craft_platform_help[] = "++uf2 (restart into the bootloader: its drive takes a .uf2)  "
+#if CRAFT_BLE
+                                   "++ble (Bluetooth's state)  "
+#endif
+                                   "";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -97,6 +109,14 @@ bool craft_platform_command(const char *line, bool trusted) {
         craft_reply("ok, the board's drive comes up in a moment\n");
         to_bootloader();
     }
+#if CRAFT_BLE
+    if (craft_is_cmd(line, "ble", &a)) {
+        char s[96];
+        ble_status(s, sizeof s);
+        craft_reply(s);
+        return true;
+    }
+#endif
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -119,6 +139,9 @@ void craft_init(const craft_device_t *device) {
     craft_set_device(device);
     clock_init();
     watchdog_init();
+#if CRAFT_BLE
+    ble_init();                         // before USB: from here on the SoftDevice owns the clocks and POWER
+#endif
     usb_init();
 }
 
@@ -127,6 +150,11 @@ void craft_poll(void) {
     uint8_t b[64];
     watchdog_feed();
     usb_poll();
+#if CRAFT_BLE
+    ble_poll();
+    static bool started;
+    if (!started && craft_ms() > 3000) { started = true; ble_started(); }
+#endif
     if (usb_touch_1200) to_bootloader();   // a host's 1200 baud touch, as the Arduino tools and the console send it
     for (int n; (n = usb_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&usb_in, b[i]);

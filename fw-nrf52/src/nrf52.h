@@ -18,3 +18,5 @@ int usb_read(uint8_t *buf, uint32_t max);
 void usb_disconnect(void);
 // Set when the host opened the port at 1200 baud and closed it: the touch that asks for the bootloader
 extern volatile bool usb_touch_1200;
+// The USB supply events, as the SoftDevice passes them on once it is enabled (ble.c)
+void usb_soc_event(uint32_t id);

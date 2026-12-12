@@ -4,7 +4,7 @@ A serial console in the browser for Hardcraft devices, and for any other serial 
 compiler's worker and the chat's module, nothing to install. Served from main at **https://hardcraft-ai.github.io/craftcore/**.
 
 - **USB** through Web Serial: a Pico's own USB port, or a USB serial adapter on a board's UART (speed from the list).
-- **Bluetooth LE** through Web Bluetooth: a Pico W or Pico 2 W running craftcore (its line service).
+- **Bluetooth LE** through Web Bluetooth: a Pico W, Pico 2 W or nRF52840 board running craftcore (its line service).
 - A device that answers `++id` is a Hardcraft device: the console names it and makes a button for each of its
   commands from `++help`. Anything else gets a plain line terminal.
 - **Firmware:** a Pico restarts into its drive (BOOTSEL) from a button, by `++bootsel` or by the Pico SDK's 1200 baud

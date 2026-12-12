@@ -74,13 +74,36 @@ void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts) {
     if (!dtr && c.bit_rate == 1200) usb_touch_1200 = true;
 }
 
+#if CRAFT_BLE
+#include "craft_ble.h"
+#include "nrf_soc.h"
+void usb_soc_event(uint32_t id) {
+    if (id == NRF_EVT_POWER_USB_DETECTED) tusb_hal_nrf_power_event(USB_DETECTED);
+    else if (id == NRF_EVT_POWER_USB_REMOVED) tusb_hal_nrf_power_event(USB_REMOVED);
+    else if (id == NRF_EVT_POWER_USB_POWER_READY) tusb_hal_nrf_power_event(USB_READY);
+}
+#endif
+
 void usb_init(void) {
+    NVIC_SetPriority(USBD_IRQn, 2);     // a priority the SoftDevice leaves to programs
     tud_init(0);
-    NRF_POWER->INTENSET = POWER_INTENSET_USBDETECTED_Msk | POWER_INTENSET_USBREMOVED_Msk | POWER_INTENSET_USBPWRRDY_Msk;
-    NVIC_SetPriority(POWER_CLOCK_IRQn, 7);
-    NVIC_EnableIRQ(POWER_CLOCK_IRQn);
+    uint32_t s;
+#if CRAFT_BLE
+    if (ble_enabled()) {
+        // POWER belongs to the SoftDevice now: it reports the supply as SoC events, which ble_poll() hands on
+        sd_power_usbdetected_enable(1);
+        sd_power_usbremoved_enable(1);
+        sd_power_usbpwrrdy_enable(1);
+        sd_power_usbregstatus_get(&s);
+    } else
+#endif
+    {
+        NRF_POWER->INTENSET = POWER_INTENSET_USBDETECTED_Msk | POWER_INTENSET_USBREMOVED_Msk | POWER_INTENSET_USBPWRRDY_Msk;
+        NVIC_SetPriority(POWER_CLOCK_IRQn, 7);
+        NVIC_EnableIRQ(POWER_CLOCK_IRQn);
+        s = NRF_POWER->USBREGSTATUS;
+    }
     // The supply is usually there already, from before the program started: no event comes for it, so tell now
-    uint32_t s = NRF_POWER->USBREGSTATUS;
     if (s & POWER_USBREGSTATUS_VBUSDETECT_Msk) tusb_hal_nrf_power_event(USB_DETECTED);
     if (s & POWER_USBREGSTATUS_OUTPUTRDY_Msk) tusb_hal_nrf_power_event(USB_READY);
 }

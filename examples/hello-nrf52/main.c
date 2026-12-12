@@ -15,12 +15,23 @@
 
 #include "craft.h"
 #include "nrf.h"
+#if CRAFT_BLE
+#include "nrf_sdm.h"
+#include "nrf_soc.h"
+#endif
 
 static uint32_t blink_ms, watch_ms, blink_at, watch_at;
 static craft_link_t watch_link;
 
-// Temperature in tenths of a degree: the TEMP peripheral measures in quarters
+// Temperature in tenths of a degree: the TEMP peripheral measures in quarters. With Bluetooth on, the SoftDevice owns
+// TEMP and reads it for the program.
 static int temp_tenths(void) {
+#if CRAFT_BLE
+    uint8_t on = 0;
+    int32_t sd_q;
+    sd_softdevice_is_enabled(&on);
+    if (on && sd_temp_get(&sd_q) == NRF_SUCCESS) return sd_q * 10 / 4;
+#endif
     NRF_TEMP->EVENTS_DATARDY = 0;
     NRF_TEMP->TASKS_START = 1;
     while (!NRF_TEMP->EVENTS_DATARDY) {}

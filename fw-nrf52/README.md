@@ -7,10 +7,18 @@ like them. A device gets:
 - the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`;
 - `++uf2`, or a 1200 baud touch on its port, to restart into the board's bootloader: its drive takes a `.uf2`, and
   the [console](../console) installs over the bootloader's serial port from the browser;
+- the line protocol on Bluetooth LE too, through the same service as on a Pico W (its name ends in the last digits of
+  the serial number, as `++id` prints it), and `++ble` for its state;
 - the watchdog from the start: a device that stops calling `craft_poll()` restarts within 5 s.
 
-The bootloader keeps Nordic's SoftDevice (S140 7.x) in flash up to 0x27000; the program starts there and does not
-use the SoftDevice yet, so Bluetooth is still to come.
+The bootloader keeps Nordic's SoftDevice (S140 7.3) in flash up to 0x27000, and the program starts there. With
+Bluetooth on (the default) the program enables the SoftDevice: it keeps RAM below 0x20006000, the radio, RTC0,
+TIMER0, the clocks and POWER, and the interrupt priorities 0, 1 and 4; the program's own interrupts take 2, 3, 5, 6 or
+7, and its calls for what the SoftDevice keeps go through it (`sd_temp_get()` in place of TEMP, for instance, as
+[hello-nrf52](../examples/hello-nrf52) does). A start in which the SoftDevice hangs is followed by one without
+Bluetooth, which `++ble` reports; `++rst` tries again.
+
+The Bluetooth link is not encrypted yet: a line that arrives over it cannot ask for `++uf2`, only one over USB can.
 
 ## Building a device
 
@@ -31,6 +39,7 @@ craft_firmware(mydevice VERSION 0.1.0)
 |---|---|
 | `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26) or `nrf52840` (no LED) |
 | `CRAFT_LED` | another LED pin: `P0.26`, or `P0.26-` for one that lights when the pin is low |
+| `CRAFT_BLE` | `ON` (the default) for Bluetooth LE through the SoftDevice, `OFF` for a device without it |
 
 The device writes to the chip's registers through Nordic's headers (`nrf.h`), and times things with `craft_ms()`.
 The C library is newlib's small one: `printf` has no floating point. [examples/hello-nrf52](../examples/hello-nrf52)
@@ -45,9 +54,10 @@ is a whole device.
 ## What the build fetches
 
 Arm's CMSIS core headers, Nordic's nrfx (the nRF52840's register headers, and its start-up code with the chip's
-errata fixes) and TinyUSB, each at a fixed release and checked against its SHA-256; none of them is kept in this
+errata fixes), TinyUSB and, with Bluetooth, the SoftDevice's headers (from the sources of the Adafruit bootloader,
+which carry the S140 7.3.0 the bootloader keeps), each at a fixed release and checked against its SHA-256; none of them is kept in this
 repository ([NOTICE](../NOTICE)).
 
 ## Not yet
 
-Bluetooth (through the SoftDevice), an update bootloader of craftcore's own, other nRF52 chips.
+An encrypted Bluetooth link (LE Secure Connections), an update bootloader of craftcore's own, other nRF52 chips.
