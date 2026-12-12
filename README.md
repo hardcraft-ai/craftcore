@@ -30,7 +30,7 @@ program. No update bootloader of its own yet.
 For an nRF52840 board with the Adafruit UF2 bootloader, such as the Seeed XIAO nRF52840 (`fw-nrf52/`,
 [its README](fw-nrf52/README.md)): the same over USB, and `++uf2` or a 1200 baud touch into the board's bootloader,
 through whose serial port the console installs the next program, and the line protocol on Bluetooth LE through
-Nordic's SoftDevice.
+Nordic's SoftDevice, encrypted and bonded as on a Pico W.
 
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to

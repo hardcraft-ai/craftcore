@@ -98,7 +98,7 @@ static void __attribute__((noreturn)) to_bootloader(void) {
 
 const char craft_platform_help[] = "++uf2 (restart into the bootloader: its drive takes a .uf2)  "
 #if CRAFT_BLE
-                                   "++ble (Bluetooth's state)  "
+                                   "++ble [forget] (Bluetooth's state; forget the paired peers)  "
 #endif
                                    "";
 
@@ -111,7 +111,12 @@ bool craft_platform_command(const char *line, bool trusted) {
     }
 #if CRAFT_BLE
     if (craft_is_cmd(line, "ble", &a)) {
-        char s[96];
+        char s[160];
+        if (a && strcmp(a, "forget") == 0) {
+            if (!trusted) craft_reply("error: only over USB or an encrypted link\n");
+            else { ble_forget(); craft_reply("ok, every paired peer is forgotten: each pairs again\n"); }
+            return true;
+        }
         ble_status(s, sizeof s);
         craft_reply(s);
         return true;

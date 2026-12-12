@@ -12,6 +12,7 @@ craftcore contains parts of them:
 - Nordic Semiconductor's SoftDevice S140 7.3.0 headers (Nordic 5-Clause licence: for use with Nordic chips), from the
   sources of the Adafruit nRF52 bootloader (MIT): fw-nrf52 with Bluetooth. The SoftDevice itself is not part of the
   firmware; it is in the board's flash with its bootloader.
+- micro-ecc (BSD-2-Clause): fw-nrf52 with Bluetooth, for the P-256 of LE Secure Connections pairing.
 - TinyUSB (MIT): fw-stm32, fw-nrf52.
 - LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.
 - The Anthropic TypeScript SDK (MIT): the console's chat module, built by tools/chat.
