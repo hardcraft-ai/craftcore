@@ -5,7 +5,8 @@
 // linked against them as the device's own build does, and the program is packed the way tools/fwimage.py packs it.
 //
 // To the page: postMessage({ build: { board, source } }) -> { progress: text } ..., then
-//   { result: { ok, log, times, size, fw, uf2, chip } }  (fw and uf2 are Uint8Arrays, missing when it failed)
+//   { result: { ok, log, times, size, fw, uf2, bin, base, chip } }  (fw, uf2 and bin are Uint8Arrays, missing when it
+//   failed; an STM32's is bin, for DFU at base)
 //   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
 //   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
 //   postMessage({ cat: { board, path } }) -> { cat: text or null }
@@ -298,7 +299,8 @@ function absolute() {
   return b;
 }
 function withAbsolute(u) { const out = new Uint8Array(512 + u.length); out.set(absolute()); out.set(u, 512); return out; }
-async function pack(meta, fs, app) {
+async function pack(meta, fs, app, base) {
+  if (meta.chip === 'stm32') return { bin: app, base };                  // for DFU: the program and where it goes
   // a board without the update bootloader: the program alone
   if (!meta.boot) { const u = uf2([[0, app]], FAMILY[meta.chip]); return { uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u }; }
   if (app.length > MANIFEST_OFFSET) throw new Error(`the program is ${app.length} bytes, the limit is ${MANIFEST_OFFSET}`);
@@ -329,8 +331,8 @@ async function build(module, bundle, source, progress = () => {}) {
   logs.push(ld.err);
   if (ld.code) return { ok: false, log: logs.join(''), times };
   t = performance.now();
-  const { bin } = elfToBin(fs.get('/work/out.elf'));
-  const packed = await pack(meta, fs, bin);
+  const { base, bin } = elfToBin(fs.get('/work/out.elf'));
+  const packed = await pack(meta, fs, bin, base);
   times.pack = performance.now() - t;
   return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ...packed };
 }
@@ -380,7 +382,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       } else if (data.build) {
         const bundle = await ready(data.build.board);
         const r = await build(module, bundle, data.build.source, (text) => postMessage({ progress: text }));
-        postMessage({ result: r }, [r.fw, r.uf2].filter(Boolean).map((b) => b.buffer));
+        postMessage({ result: r }, [r.fw, r.uf2, r.bin].filter(Boolean).map((b) => b.buffer));
       }
     } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }
   };

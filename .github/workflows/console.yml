@@ -67,9 +67,49 @@ jobs:
             fw
             cc
 
+  # The same for STM32 boards (examples/hello-stm32): a .bin to install over DFU, and the browser's bundle
+  hello-stm32:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: stm32f042x6, board: stm32f042 }
+          - { chip: stm32f072xb, board: stm32f072 }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; sudo apt-get update -q || true; sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: stm32-deps-${{ hashFiles('fw-stm32/craftcore.cmake') }}
+      - name: build
+        run: |
+          cmake -S examples/hello-stm32 -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-stm32/toolchain.cmake -DCRAFT_CHIP=${{ matrix.chip }} -DFETCHCONTENT_BASE_DIR=$PWD/deps
+          ninja -C build
+          mkdir -p fw && cp build/hello.bin fw/hello-${{ matrix.board }}.bin && cp build/hello.hex fw/hello-${{ matrix.board }}.hex
+          ls -l fw
+      - name: browser bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p cc
+          tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
+          if gh release download "$tag" -p clang-include.tar.gz -D "$RUNNER_TEMP/webcc"; then
+            mkdir -p "$RUNNER_TEMP/webcc/wasm/usr" && tar xzf "$RUNNER_TEMP/webcc/clang-include.tar.gz" -C "$RUNNER_TEMP/webcc/wasm/usr"
+            python3 tools/webcc/bundle.py build --target hello --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
+          else echo "no release $tag yet: the page goes without the compiler"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hello-${{ matrix.board }}
+          path: |
+            fw
+            cc
+
   page:
     if: github.ref == 'refs/heads/main'
-    needs: hello
+    needs: [hello, hello-stm32]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

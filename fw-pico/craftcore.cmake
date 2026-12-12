@@ -10,6 +10,7 @@
 # application alone, for updates).
 
 set(CRAFTCORE_FW ${CMAKE_CURRENT_LIST_DIR})
+set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 option(CRAFT_WIFI_POWERSAVE "Wi-Fi power saving (battery builds); off = lowest latency" OFF)
 option(CRAFT_BOOT_TEST "Fault injection in the bootloader and the ++fw commands that drive it (update tests only)" OFF)
 set(CRAFT_BOOT_VERSION "1" CACHE STRING "Bootloader version")
@@ -31,10 +32,12 @@ function(craft_firmware TARGET)
         set(RADIO 0)
     endif()
 
-    target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/src/line.c ${CRAFTCORE_FW}/src/id.c ${CRAFTCORE_FW}/src/fw.c)
-    target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_FW}/include ${CRAFTCORE_FW}/src ${CRAFTCORE_FW}/boot ${CRAFTCORE_FW}/config)
+    # The line protocol, the commands and the identity are common/ (shared with fw-stm32); the rest is the Pico's
+    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
+    target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_FW}/src ${CRAFTCORE_FW}/boot ${CRAFTCORE_FW}/config)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}"
+        CRAFT_FW="fw-pico"
         CRAFT_TARGET="${PICO_BOARD}"
         CRAFT_RADIO=${RADIO}
         CRAFT_BOOTLOADER=${BOOTLOADER}

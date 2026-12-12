@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// craftcore: what every Hardcraft adapter built on a Raspberry Pi Pico has in common. The same line protocol on USB
-// serial, a TCP socket and Bluetooth LE; a name of its own on the network; Wi-Fi settings; firmware update.
-// A device supplies its name and two handlers, calls craft_init() once and craft_poll() from its main loop.
+// craftcore: what every Hardcraft adapter has in common, on a Raspberry Pi Pico (fw-pico) or an STM32 (fw-stm32). The
+// same line protocol on USB serial, and on a board with a radio a TCP socket and Bluetooth LE; a name of its own;
+// Wi-Fi settings; firmware update. A device supplies its name and two handlers, calls craft_init() once and
+// craft_poll() from its main loop.
 //
-// Lines starting with "++" are commands. craftcore answers ++id, ++ver, ++fw, ++wifi, ++led, ++rst and ++help itself
-// and hands every other command, and every line that is not a command, to the device.
+// Lines starting with "++" are commands. craftcore answers ++id, ++ver, ++fw, ++led, ++rst and ++help itself, and the
+// platform's own (++wifi on a Pico, ++dfu on an STM32), and hands every other command, and every line that is not a
+// command, to the device.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct {
     const char *name;       // lower case, for names on the network: "buscraft" gives buscraft-xxxxxx
@@ -37,8 +40,11 @@ bool craft_trusted(void);
 typedef const void *craft_link_t;
 craft_link_t craft_link(void);
 void craft_send(craft_link_t link, const char *text);
-// The board's own LED (++led): on a Pico W through the radio chip, on a Pico at its LED pin; nothing elsewhere.
+// The board's own LED (++led): on a Pico W through the radio chip, on a Pico or an STM32 board at its LED pin;
+// nothing on a board without one.
 void craft_led(bool on);
 bool craft_led_state(void);
+// Milliseconds since the start (wraps after 49 days: compare differences, not times)
+uint32_t craft_ms(void);
 // Does `line` start with the word `name`? *arg is set to what follows it, or NULL.
 bool craft_is_cmd(const char *line, const char *name, const char **arg);

@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "craft.h"
+
 typedef void (*craft_sink_t)(const void *data, size_t n);
 
 typedef struct {
@@ -15,3 +17,5 @@ typedef struct {
 } craft_input_t;
 
 void craft_feed(craft_input_t *in, int c);
+// The device craft_init() was given: the platform's craft_init() hands it on
+void craft_set_device(const craft_device_t *device);

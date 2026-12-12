@@ -42,7 +42,11 @@ B = os.path.realpath(a.build)
 os.makedirs(a.out, exist_ok=True)
 CRAFTCORE = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 cache = open(os.path.join(B, "CMakeCache.txt")).read()
-SDK = os.path.realpath(re.search(r"^PICO_SDK_PATH:\w+=(.*)$", cache, re.M).group(1))
+# The Pico SDK for a Pico; an STM32's headers and TinyUSB are fetched into the build (or FETCHCONTENT_BASE_DIR)
+sdk = re.search(r"^PICO_SDK_PATH:\w+=(.*)$", cache, re.M)
+SDK = os.path.realpath(sdk.group(1)) if sdk else None
+deps = re.search(r"^FETCHCONTENT_BASE_DIR:\w+=(.*)$", cache, re.M)
+DEPS = os.path.realpath(deps.group(1)) if deps else None
 APP = os.path.realpath(re.search(r"^CMAKE_HOME_DIRECTORY:\w+=(.*)$", cache, re.M).group(1))
 RESOURCE = os.path.realpath(os.path.join(a.webcc, "wasm", "usr"))
 
@@ -60,8 +64,8 @@ probe = subprocess.run([cc[0], *[x for x in cc[1:] if x.startswith(("-m", "-f", 
                        capture_output=True, text=True).stderr
 search = probe.split("#include <...> search starts here:")[1].split("End of search list.")[0].split()
 LIBC = next(os.path.realpath(d) for d in search if os.path.exists(os.path.join(d, "stdio.h")))
-ROOTS = sorted([(B, "/build"), (SDK, "/sdk"), (CRAFTCORE, "/craftcore"), (APP, "/app"), (LIBC, "/libc/include"),
-                (RESOURCE, "/clang")], key=lambda r: -len(r[0]))
+ROOTS = sorted([(B, "/build"), (CRAFTCORE, "/craftcore"), (APP, "/app"), (LIBC, "/libc/include"), (RESOURCE, "/clang")]
+               + ([(SDK, "/sdk")] if SDK else []) + ([(DEPS, "/deps")] if DEPS else []), key=lambda r: -len(r[0]))
 
 
 def where(path, lib=False):
@@ -117,8 +121,8 @@ def stripped(path):
 
 # ---- compile: the device's flags, clang's way of saying the rest
 cpu = next(x for x in cc if x.startswith("-mcpu=")).split("=")[1]
-triple = {"cortex-m0plus": "thumbv6m-none-eabi", "cortex-m33": "thumbv8m.main-none-eabi"}[cpu]
-cflags = [f"--target={triple}", f"-mcpu={cpu}", "-mfloat-abi=soft" if cpu == "cortex-m0plus" else "-mfloat-abi=softfp",
+triple = {"cortex-m0": "thumbv6m-none-eabi", "cortex-m0plus": "thumbv6m-none-eabi", "cortex-m33": "thumbv8m.main-none-eabi"}[cpu]
+cflags = [f"--target={triple}", f"-mcpu={cpu}", "-mfloat-abi=softfp" if cpu == "cortex-m33" else "-mfloat-abi=soft",
           *(["-mfpu=fpv5-sp-d16"] if cpu == "cortex-m33" else []), "-Os", "-ffunction-sections", "-fdata-sections",
           "-std=gnu11", "-resource-dir", "/clang", "-nostdlibinc", "-fno-temp-file"]
 defines = {}
@@ -200,8 +204,11 @@ for i, x in enumerate(ca):
         files.setdefault(to, stripped(found))
         ldflags.append(to)
         continue
-    if x.startswith("--script="):
-        ldflags.append("--script=" + linker_script(os.path.join(B, x.split("=", 1)[1]), libdirs))
+    if x.startswith("--script=") or x.startswith("-T"):     # the Pico SDK's way, and -T (craftcore's for STM32)
+        script = x.split("=", 1)[1] if x.startswith("--script=") else x[2:] or ca[i + 1]
+        if x == "-T":
+            skip_next = True
+        ldflags.append("--script=" + linker_script(os.path.join(B, script), libdirs))
         continue
     if x.endswith((".o", ".obj")):
         path = os.path.join(B, x)
@@ -226,7 +233,8 @@ ldflags.insert(objects_end, "{main}")
 
 boot = os.path.join(B, "craft-boot.bin")
 meta = {
-    "board": a.board, "target": a.target, "chip": "rp2350" if cpu == "cortex-m33" else "rp2040",
+    "board": a.board, "target": a.target,
+    "chip": "stm32" if "CRAFT_SYSMEM" in defines else "rp2350" if cpu == "cortex-m33" else "rp2040",
     "version": defines.get("CRAFT_VERSION", '"0.0.0"').strip('"\\'),
     "craftTarget": defines.get("CRAFT_TARGET", '""').strip('"\\') or a.board,
     "bootVersion": re.search(r"^CRAFT_BOOT_VERSION:\w+=(.*)$", cache, re.M).group(1) if "CRAFT_BOOT_VERSION" in cache else None,
