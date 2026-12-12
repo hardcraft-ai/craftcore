@@ -67,8 +67,9 @@ jobs:
             fw
             cc
 
-  # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU) and nRF52840 boards
-  # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader), and the browser's bundles
+  # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU), nRF52840 boards
+  # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader) and EFR32MG22 boards (examples/hello-efr32: a .bin to
+  # install through the debug port), and the browser's bundles
   hello-stm32:
     strategy:
       fail-fast: false
@@ -77,6 +78,7 @@ jobs:
           - { example: hello-stm32, fw: fw-stm32, set: CRAFT_CHIP=stm32f042x6, board: stm32f042, files: bin hex }
           - { example: hello-stm32, fw: fw-stm32, set: CRAFT_CHIP=stm32f072xb, board: stm32f072, files: bin hex }
           - { example: hello-nrf52, fw: fw-nrf52, set: CRAFT_BOARD=xiao_nrf52840, board: xiao_nrf52840, files: uf2 hex }
+          - { example: hello-efr32, fw: fw-efr32, set: CRAFT_CHIP=efr32mg22e224f512im40, board: efr32mg22, files: bin hex }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -93,6 +95,7 @@ jobs:
           mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
       - name: browser bundle
+        if: matrix.fw != 'fw-efr32'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
