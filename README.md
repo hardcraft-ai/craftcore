@@ -23,6 +23,10 @@ For a Raspberry Pi Pico (`fw-pico/`):
 
 Boards without a radio get the same over USB alone.
 
+For an STM32F042 or STM32F072 (`fw-stm32/`, [its README](fw-stm32/README.md)): the same line protocol and name over
+USB, the watchdog, and `++dfu` into the chip's own USB DFU bootloader, through which the console installs the next
+program. No update bootloader of its own yet.
+
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
 try a Pico in a minute.
@@ -71,6 +75,7 @@ int main(void) {
 | Update bootloader (RP2040) | In BusCraft on a Pico W: updates over USB and Bluetooth, return of an unconfirmed image, 42 restarts injected into the exchange |
 | After the move into this repository | See the commit log: each claim above is repeated there as it is repeated on hardware |
 | Boards without a radio | Builds; not run |
+| STM32F042 and STM32F072 | Builds, on the command line and in the browser; not yet run on a board |
 | Update bootloader (RP2350, Arm) | The same bootloader in hello on a Pico 2 W: an update over USB (545 kB in 6.8 s, back on trial in 2.5 s), 36 restarts injected into the exchange and into the way back |
 
 ## Licences

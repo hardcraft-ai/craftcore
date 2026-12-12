@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the Pico on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -475,7 +475,7 @@ async function reconnect(port, ms) {
 // ---------------------------------------------------------------- installing on a Pico in BOOTSEL
 // picoboot start: a Pico in BOOTSEL has, beside its drive, a USB interface of its boot ROM (PICOBOOT) that writes
 // flash. A .uf2 file's blocks are gathered into 4 kB sectors; each is erased, written and read back.
-const PICO_VID = 0x2e8a, BOOT_PID = { 0x0003: 'rp2040', 0x000f: 'rp2350' };
+const PICO_VID = 0x2e8a, BOOT_PID = { 0x0003: 'rp2040', 0x000f: 'rp2350' }, STM_VID = 0x0483;
 const FAMILY = { rp2040: [0xe48bff56], rp2350: [0xe48bff59, 0xe48bff5a, 0xe48bff5b] };   // RP2350: ARM secure, ARM non-secure, RISC-V
 
 function uf2Sectors(buf, chip) {
@@ -700,7 +700,8 @@ async function buildNow() {
     $('buildinfo').textContent = `built: ${Math.round(r.size / 1024)} kB, compile ${ms(t.compile)}, link ${ms(t.link)}`;
     log(`built for the ${$('board').selectedOptions[0].text} in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.size} bytes (compile ${ms(t.compile)}, link ${ms(t.link)})`, 'i');
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
-    $('dl').href = URL.createObjectURL(new Blob([r.uf2])); $('dl').download = `main-${board()}.uf2`; $('dl').hidden = false;
+    const file = r.bin ? ['bin', r.bin] : ['uf2', r.uf2];
+    $('dl').href = URL.createObjectURL(new Blob([file[1]])); $('dl').download = `main-${board()}.${file[0]}`; $('dl').textContent = '.' + file[0]; $('dl').hidden = false;
     built = { ...r, board: board() };
     return built;
   } finally { $('build').disabled = $('buildinstall').disabled = false; }
@@ -718,7 +719,7 @@ $('buildinstall').onclick = async () => {
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer, or download the .uf2 and drop it on the drive.', 'e');
   // Not connected, but a Pico's port was allowed before and is plugged in: connect to it, to restart it into BOOTSEL
   if (!link && 'serial' in navigator && !(await allowedBootsel())) {
-    const pico = (await navigator.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === PICO_VID);
+    const pico = (await navigator.serial.getPorts()).filter((p) => [PICO_VID, STM_VID].includes(p.getInfo().usbVendorId));
     if (pico.length === 1) {
       try {
         link = await openUsb(pico[0], +$('baud').value); state('connected');
@@ -737,6 +738,7 @@ $('buildinstall').onclick = async () => {
   }
   const r = built && built.board === board() ? built : await buildNow();
   if (!r.ok) return;
+  if (r.chip === 'stm32') return installStm32(r);
   busy = true;
   const bar = $('progress');
   try {
@@ -768,6 +770,46 @@ $('buildinstall').onclick = async () => {
   } catch (e) { log('install: ' + e.message, 'e'); }
   finally { busy = false; bar.style.display = 'none'; }
 };
+
+// An STM32: ++dfu restarts it into its ROM's DFU bootloader, dfu.js writes the flash pages that changed and starts the
+// program, and the console connects to its serial port again
+async function installStm32(r) {
+  const dfu = await import('./dfu.js');
+  const findDfu = async () => (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId));
+  const bar = $('progress');
+  busy = true;
+  try {
+    const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
+    let device = await findDfu();
+    if (!device && link && link.kind === 'usb' && craft) {
+      $('buildinfo').textContent = 'restarting the board into DFU…';
+      await ask('++dfu', { wait: 800 });
+      await disconnect();
+      for (let i = 0; i < 40 && !device; i++) { await new Promise((ok) => setTimeout(ok, 200)); device = await findDfu(); }
+    }
+    if (!device) {
+      // The first time, the browser asks which device: that needs a click
+      log('choose the STM32 in DFU mode (STM32 BOOTLOADER) to allow this page to write it; next time it goes by itself', 'i');
+      device = await new Promise((ok) => {
+        const b = document.createElement('button'); b.textContent = 'Choose the STM32'; b.className = 'primary';
+        b.onclick = () => { b.remove(); navigator.usb.requestDevice({ filters: dfu.FILTERS }).then(ok, () => ok(null)); };
+        $('buildinfo').replaceChildren(b);
+      });
+      if (!device) return log('not installed', 'i');
+    }
+    const d = await dfu.open(device);
+    $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
+    const w = await d.install([[r.base, r.bin]], { progress: (f) => (bar.value = f) });
+    await d.leave(r.base);
+    const t1 = performance.now();
+    log(`installed: ${w.written} of ${w.pages} flash pages changed, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
+    $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
+    if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
+    else log('the board starts with it. Connect USB to talk to it; from then on Build and install restarts it into DFU by itself', 'i');
+  } catch (e) {
+    log('install: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows the DFU interface needs the WinUSB driver)' : ''), 'e');
+  } finally { busy = false; bar.style.display = 'none'; }
+}
 
 // ---------------------------------------------------------------- AI: Claude writes, builds and installs it with you
 // chat.js talks to Claude on the visitor's own Anthropic key; the tools below are the page's own buttons and the
@@ -845,17 +887,27 @@ const aiTools = [
 async function aiSystem() {
   const cat = async (path) => (await compiler()({ cat: { board: board(), path } })).cat || '';
   const [header, hello] = [await cat('/craftcore/common/craft.h'), await cat('/app/main.c')];
-  return `You are the programming assistant in the Hardcraft console, a web page where the user writes the C program of a Raspberry Pi Pico (an RP2040: the Pico, or the Pico W with Wi-Fi and Bluetooth) and installs it straight from the browser.
+  const stm = board().startsWith('stm32');
+  const what = stm
+    ? `the C program of an STM32 board with USB (an ${$('board').selectedOptions[0].text}: a Cortex-M0 at 48 MHz${board() === 'stm32f042' ? ', 32 kB of flash and 6 kB of RAM' : ', 128 kB of flash and 16 kB of RAM'})`
+    : 'the C program of a Raspberry Pi Pico (an RP2040 or RP2350: the Pico or Pico 2, or the W with Wi-Fi and Bluetooth)';
+  const base = stm
+    ? `The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, the device's name, ++dfu) and ST's CMSIS headers for the STM32F0 (stm32f0xx.h: the registers, no HAL; write to them as the reference manual says). The compiler, clang, runs in this page: a build takes under a second. Installing restarts the board into its ROM's DFU bootloader (++dfu), writes only the flash pages that changed, over USB, and starts it again; it then talks on USB serial again.`
+    : `The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, Bluetooth LE and TCP, the device's name on the network, Wi-Fi settings, firmware update) and the Pico SDK. The compiler, clang, runs in this page: a build takes under a second. Installing writes only the flash sectors that changed, over USB, and restarts the Pico, which then talks on USB serial again.`;
+  const pins = stm
+    ? `- PA11 and PA12 are USB, PA13 and PA14 the debug port: leave them alone. The LED is craft_led() (a board without one ignores it). The watchdog runs: craft_poll() at least every 5 s, or the chip restarts. printf has no floating point here (the small C library): print whole numbers, tenths as two integers. Time with craft_ms().`
+    : `- On a Pico, GP23, GP24, GP25 and GP29 belong to the board (power supply, USB sense, LED, VSYS): leave them alone; use craft_led() for the LED, which works on both boards.`;
+  return `You are the programming assistant in the Hardcraft console, a web page where the user writes ${what} and installs it straight from the browser.
 
-The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, Bluetooth LE and TCP, the device's name on the network, Wi-Fi settings, firmware update) and the Pico SDK. The compiler, clang, runs in this page: a build takes under a second. Installing writes only the flash sectors that changed, over USB, and restarts the Pico, which then talks on USB serial again.
+${base}
 
 How to work:
 - Read the code before changing it (the user edits it too). Make small changes with edit_code; write_code for a new program.
 - Build after each change and fix every error and warning before going on.
 - When the change is meant for the board, use build_and_install, then try it on the device with send_line (and read_lines for what it sends by itself) and say what you saw.
 - C only, one file. Include what you use. For a function you are not sure of, read the header with list_files and read_file rather than guessing.
-- Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often. Without craft_poll the Pico stops answering on USB and the page cannot install over it any more (the user would have to hold BOOTSEL while plugging it in). Never block the loop for long: time things as the example's blink does, not with long sleep_ms.
-- On a Pico, GP23, GP24, GP25 and GP29 belong to the board (power supply, USB sense, LED, VSYS): leave them alone; use craft_led() for the LED, which works on both boards.
+- Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often. Without craft_poll the board stops answering on USB and the page cannot install over it any more (the user would have to start its boot ROM by hand: BOOTSEL on a Pico, BOOT0 on an STM32). Never block the loop for long: time things as the example's blink does, not with long waits.
+${pins}
 - The device's own commands go in its command handler, and its ++help text lists them.
 - Answer in the language the user writes in. Be brief: what you changed, and what the device answered.
 

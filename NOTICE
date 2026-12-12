@@ -1,0 +1,13 @@
+craftcore
+Copyright the craftcore authors. Licensed under the Apache License 2.0 (LICENSE).
+
+This repository holds only its own work. Builds fetch the following, at fixed releases, and firmware built from
+craftcore contains parts of them:
+
+- Raspberry Pi Pico SDK (BSD-3-Clause), with the libraries it brings (TinyUSB, BTstack, lwIP, Mbed TLS, cyw43-driver,
+  each under its own licence): fw-pico, and the console's browser bundles for the Pico boards.
+- Arm CMSIS 6 core headers (Apache-2.0): fw-stm32.
+- STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32.
+- TinyUSB (MIT): fw-stm32.
+- LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.
+- The Anthropic TypeScript SDK (MIT): the console's chat module, built by tools/chat.
