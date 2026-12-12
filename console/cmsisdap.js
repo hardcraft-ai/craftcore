@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: Apache-2.0
+// A CMSIS-DAP (version 2, bulk endpoints) probe over WebUSB, with the same probe interface as jlink.js:
+//   probe.transfer(list)  list of { ap, read, addr, value?, idle? } → { done, values, ack }
+//   probe.connect(), probe.wake(), probe.targetsel(id), probe.speed(khz), probe.reset(low), probe.close()
+//
+// CMSIS-DAP works on whole transactions: the probe sends them, retries a WAIT itself, and collects the value of
+// each posted AP read for the host. swd.js is written for a probe that hands back what the line carried, where an
+// AP read returns the previous AP read's value and RDBUFF the last one: transfer() gives the values in that form.
+// Commands go out up to the probe's packet count at a time, before their answers are read.
+
+// Probe makers whose CMSIS-DAP probes are common; any device with a CMSIS-DAP interface works once picked
+export const FILTERS = [
+  { vendorId: 0x2e8a },   // Raspberry Pi (a Pico with a CMSIS-DAP firmware)
+  { vendorId: 0x0d28 },   // Arm (DAPLink)
+  { vendorId: 0xc251 },   // Keil
+  { vendorId: 0x1209 },   // pid.codes (open hardware)
+  { vendorId: 0x03eb },   // Microchip
+  { vendorId: 0x1fc9 },   // NXP
+];
+
+const CMD = { INFO: 0x00, HOST_STATUS: 0x01, CONNECT: 0x02, DISCONNECT: 0x03, TRANSFER_CONFIGURE: 0x04, TRANSFER: 0x05,
+  WRITE_ABORT: 0x08, SWJ_PINS: 0x10, SWJ_CLOCK: 0x11, SWJ_SEQUENCE: 0x12, SWD_CONFIGURE: 0x13, SWD_SEQUENCE: 0x1d };
+const INFO = { VENDOR: 0x01, PRODUCT: 0x02, SERIAL: 0x03, PROTOCOL: 0x04, FIRMWARE: 0x09, CAPS: 0xf0, COUNT: 0xfb, SIZE: 0xff };
+
+const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
+const le32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+
+// A bit sequence (LSB first) as bytes: [count, value] pairs, value a number or a BigInt
+function bits(parts) {
+  const out = [];
+  let n = 0;
+  for (const [count, value] of parts) {
+    for (let i = 0; i < count; i++, n++) {
+      if ((n & 7) === 0) out.push(0);
+      const b = typeof value === 'bigint' ? Number((value >> BigInt(i)) & 1n) : (value >>> i) & 1;
+      out[out.length - 1] |= b << (n & 7);
+    }
+  }
+  return { n, bytes: out };
+}
+
+export async function open(device) {
+  await device.open();
+  if (device.configuration === null) await device.selectConfiguration(1);
+  // The CMSIS-DAP v2 interface: named so, vendor class, a bulk endpoint each way
+  let itf, inEp, outEp;
+  for (const i of device.configuration.interfaces) {
+    const a = i.alternates[0];
+    if (a.interfaceClass !== 0xff) continue;
+    if (a.interfaceName && !/CMSIS-DAP/i.test(a.interfaceName)) continue;
+    const ein = a.endpoints.find((e) => e.direction === 'in' && e.type === 'bulk');
+    const eout = a.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk');
+    if (ein && eout) { itf = i.interfaceNumber; inEp = ein; outEp = eout; break; }
+  }
+  if (itf === undefined) throw new Error('no CMSIS-DAP v2 interface on this device (a v1 probe works over HID, which this page does not use)');
+  await device.claimInterface(itf);
+
+  let size = inEp.packetSize, count = 1;
+  const pad = (bytes) => { const b = new Uint8Array(Math.max(bytes.length, 1)); b.set(bytes); return b; };
+  const send = (bytes) => device.transferOut(outEp.endpointNumber, pad(bytes));
+  async function recv() {
+    for (;;) {
+      const r = await device.transferIn(inEp.endpointNumber, size);
+      // A reply that fills whole packets may be followed by an empty one that ends the transfer
+      if (r.data.byteLength) return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+    }
+  }
+  async function cmd(bytes) {
+    await send(bytes);
+    const r = await recv();
+    if (r[0] !== bytes[0]) throw new Error(`CMSIS-DAP: command 0x${bytes[0].toString(16)} answered with 0x${r[0].toString(16)}`);
+    return r;
+  }
+  // Several commands at once: up to `count` in flight
+  async function many(list) {
+    const out = [];
+    let sent = 0;
+    while (out.length < list.length) {
+      while (sent < list.length && sent - out.length < count) await send(list[sent++]);
+      out.push(await recv());
+    }
+    return out;
+  }
+  async function info(id) {
+    const r = await cmd([CMD.INFO, id]);
+    return r.subarray(2, 2 + r[1]);
+  }
+  const text = (b) => new TextDecoder().decode(b).replace(/\0.*$/, '');
+
+  const raw = await info(INFO.SIZE);
+  size = (raw[0] | (raw[1] << 8)) || inEp.packetSize;
+  count = (await info(INFO.COUNT))[0] || 1;
+  const caps = (await info(INFO.CAPS))[0] ?? 0;
+  if (!(caps & 1)) throw new Error('this CMSIS-DAP probe has no SWD');
+  const firmware = text(await info(INFO.FIRMWARE));
+  const protocol = text(await info(INFO.PROTOCOL));
+
+  if ((await cmd([CMD.CONNECT, 1]))[1] !== 1) throw new Error('CMSIS-DAP: the probe does not switch to SWD');
+  let idleNow = -1;
+  async function configure(idle) {
+    if (idle === idleNow) return;
+    // idle cycles, WAIT retries, match retries
+    await cmd([CMD.TRANSFER_CONFIGURE, Math.min(idle, 255), 0xff, 0x00, 0, 0]);
+    idleNow = idle;
+  }
+  await configure(8);
+  // One turnaround clock; data phase after WAIT and FAULT, as swd.js turns overrun detection on
+  await cmd([CMD.SWD_CONFIGURE, 0x04]);
+  await cmd([CMD.HOST_STATUS, 0, 1]);
+
+  async function sequence(parts) {
+    const { n, bytes } = bits(parts);
+    for (let at = 0; at < n; at += 256) {
+      const k = Math.min(256, n - at);
+      await cmd([CMD.SWJ_SEQUENCE, k & 0xff, ...bytes.slice(at / 8, (at + k + 7) / 8)]);
+    }
+  }
+
+  // The values as a line-level probe would give them: an AP read carries the previous AP read's value
+  let lastAp = 0;
+  const ACK_OK = 1;
+
+  const probe = {
+    kind: 'CMSIS-DAP', name: device.productName || 'CMSIS-DAP', serial: device.serialNumber ?? '',
+    version: [firmware && `firmware ${firmware}`, protocol && `CMSIS-DAP ${protocol}`].filter(Boolean).join(', '),
+    async state() { return { vtref: NaN }; },               // most CMSIS-DAP probes do not measure the target supply
+    async speed(khz) { await cmd([CMD.SWJ_CLOCK, ...le32(khz * 1000)]); },
+    async reset(low) { await cmd([CMD.SWJ_PINS, low ? 0 : 0x80, 0x80, 0, 0, 0, 0]); },
+    async connect() {
+      await sequence([[56, 0xffffffffffffffn], [16, 0xe79e], [56, 0xffffffffffffffn], [8, 0]]);
+    },
+    async wake() {
+      await sequence([[8, 0xff], [32, 0x6209f392], [32, 0x86852d95], [32, 0xe3ddafe9], [32, 0x19bc0ea2],
+        [4, 0], [8, 0x1a], [56, 0xffffffffffffffn], [8, 0]]);
+    },
+    // Multi-drop SWD: select one target on a shared line. The write to TARGETSEL is not answered, so it goes as
+    // a plain sequence: the request, five clocks not driven (turnaround, acknowledge, turnaround), data and parity
+    async targetsel(id) {
+      const p = id.toString(2).split('').filter((c) => c === '1').length & 1;
+      await cmd([CMD.SWD_SEQUENCE, 3, 8, 0x99, 0x80 | 5, 33, ...le32(id), p]);
+    },
+    async transfer(list) {
+      // Groups of the same idle, each split into commands that fit a packet both ways
+      const values = [];
+      let done = 0;
+      while (done < list.length) {
+        const idle = list[done].idle ?? 0;
+        let end = done;
+        while (end < list.length && (list[end].idle ?? 0) === idle) end++;
+        await configure(Math.max(idle, 2));
+        const cmds = [], spans = [];
+        for (let i = done; i < end;) {
+          const req = [CMD.TRANSFER, 0, 0];
+          let reads = 0, n = 0;
+          for (; i < end; i++, n++) {
+            const t = list[i];
+            const add = t.read ? 1 : 5;
+            if (n === 255 || req.length + add > size || 3 + 4 * (reads + (t.read ? 1 : 0)) > size) break;
+            req.push((t.ap ? 1 : 0) | (t.read ? 2 : 0) | (t.addr & 0xc));
+            if (t.read) reads++; else req.push(...le32(t.value >>> 0));
+          }
+          req[2] = n;
+          cmds.push(req);
+          spans.push(n);
+        }
+        const replies = await many(cmds);
+        let at = done;
+        for (let c = 0; c < replies.length; c++) {
+          const r = replies[c], ok = r[1], ack = r[2];
+          let v = 3;
+          for (let k = 0; k < ok; k++, at++) {
+            const t = list[at];
+            if (!t.read) continue;
+            const value = u32(r, v); v += 4;
+            if (t.ap) { values.push(lastAp); lastAp = value; } else values.push(value);
+          }
+          if (ack !== ACK_OK || ok !== spans[c]) {
+            return { done: at, values, ack: ack & 0x08 ? 'parity' : ack & 7 };
+          }
+        }
+        done = end;
+      }
+      return { done, values, ack: 1 };
+    },
+    // This page's own probe firmware (probe-pico) can swap its SWCLK and SWDIO pins, and restart for an update
+    ...(/^Hardcraft/.test(device.productName ?? '') && {
+      async swap(on) { await cmd([0x80, on ? 1 : 0]); probe.swapped = on; },
+      async bootsel() { await send([0x81]); },
+    }),
+    async close() {
+      try { await cmd([CMD.HOST_STATUS, 0, 0]); await cmd([CMD.DISCONNECT]); } catch { /* gone already */ }
+      try { await device.close(); } catch { /* gone already */ }
+    },
+  };
+  return probe;
+}

@@ -165,6 +165,25 @@
       (a Seeed XIAO nRF52840, for one) takes an nRF52840 <code>.uf2</code> through its bootloader's serial port: connect it first
       and it restarts into the bootloader by itself, or press its reset button twice.</p>
 
+    <h2>Debug probe</h2>
+    <div class="row">
+      <button id="probe" title="A SEGGER J-Link or a CMSIS-DAP probe wired to a board's SWD pins (WebUSB)">Connect a probe</button>
+      <span id="probeinfo" class="muted"></span>
+    </div>
+    <div class="row" id="probetools" hidden>
+      <button id="phalt" title="Stop the core and show its registers">Halt</button>
+      <button id="prun" title="Let the core run on">Run</button>
+      <button id="preset" title="Restart the chip, the program running">Reset</button>
+      <input id="paddr" value="0x0" size="11" title="Address: for Read, and where a .bin goes" spellcheck="false">
+      <button id="pread" title="Show 64 bytes of memory from the address">Read</button>
+      <button id="pwrite" title="A .bin (at the address), .hex or .dfu into the chip's flash">Write flash…</button>
+      <input type="file" id="pfile" accept=".bin,.hex,.dfu" hidden>
+      <button id="psave" title="Save the whole flash as a .bin">Save flash</button>
+    </div>
+    <p class="muted">Any board, with or without a bootloader: a J-Link or a CMSIS-DAP probe (a Pico running a CMSIS-DAP
+      firmware, for one) on its SWD pins, ground and supply sense. The page reads the chip's identity and writes its flash
+      through the debug port: nRF52, STM32F0 and EFR32 Series 2 so far. Pages that already hold the program are left as they are.</p>
+
     <h2>Any serial device</h2>
     <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
       before connecting. Lines end in a newline.</p>
@@ -643,6 +662,72 @@ async function installDfu(file) {
     if (e.name !== 'NotFoundError') log('DFU: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows the DFU interface needs the WinUSB driver)' : ''), 'e');
   } finally { busy = false; bar.style.display = 'none'; }
 }
+
+// ---------------------------------------------------------------- a debug probe (jlink.js, swd.js, flash.js)
+let target = null;
+const hex8 = (v) => '0x' + (v >>> 0).toString(16).padStart(8, '0');
+async function probeDo(what, f) {
+  if (!target) return;
+  if (busy) return log('wait: the board is busy', 'e');
+  busy = true;
+  try { await f(); } catch (e) { log(`${what}: ${e.message}`, 'e'); } finally { busy = false; $('progress').style.display = 'none'; }
+}
+$('probe').onclick = async () => {
+  if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
+  try {
+    const [jlink, dap, swd] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js')]);
+    const device = await navigator.usb.requestDevice({ filters: [...jlink.FILTERS, ...dap.FILTERS] });
+    if (target) { await target.probe.close(); target = null; }
+    const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
+    const { vtref } = await probe.state();
+    log(`probe: ${probe.name} ${probe.serial}, ${probe.version}${isNaN(vtref) ? '' : `; the target's supply ${vtref.toFixed(2)} V`}`, 'i');
+    if (vtref < 1.2) log('probe: no supply on the target sense pin: is the board powered, and VTref wired?', 'e');
+    await probe.speed(4000);
+    target = await swd.attach(probe);
+    const c = target.chip;
+    const info = `${c.name}, ${target.core}${c.flashSize ? `, ${c.flashSize / 1024} kB flash` : ''}`;
+    $('probeinfo').textContent = `${probe.name} ${probe.serial} → ${info}`;
+    $('probetools').hidden = false;
+    $('paddr').value = hex8(c.flash ?? 0);
+    log(`probe: ${info} (debug port ${hex8(target.dpidr)})`, 'i');
+  } catch (e) { if (e.name !== 'NotFoundError') log('probe: ' + e.message, 'e'); }
+};
+$('phalt').onclick = () => probeDo('halt', async () => {
+  await target.halt();
+  const r = await target.regs();
+  log(Object.entries(r).map(([k, v]) => `${k} ${hex8(v)}`).join('  '), 'i');
+});
+$('prun').onclick = () => probeDo('run', async () => { await target.run(); log('probe: running', 'i'); });
+$('preset').onclick = () => probeDo('reset', async () => { await target.reset(); log('probe: reset, the program runs', 'i'); });
+$('pread').onclick = () => probeDo('read', async () => {
+  const a = Number($('paddr').value) >>> 0, w = await target.read(a, 16);
+  for (let i = 0; i < 16; i += 4) log(`${hex8(a + i * 4)}  ${w.slice(i, i + 4).map(hex8).join(' ')}`, 'i');
+});
+$('pwrite').onclick = () => target && $('pfile').click();
+$('pfile').onchange = () => probeDo('write', async () => {
+  const file = $('pfile').files[0]; $('pfile').value = '';
+  if (!file) return;
+  const [{ pieces }, flash] = [await import('./dfu.js'), await import('./flash.js')];
+  const p = pieces(file.name, new Uint8Array(await file.arrayBuffer()), Number($('paddr').value) >>> 0);
+  log(`probe: ${file.name}, ${p.reduce((n, [, b]) => n + b.length, 0)} bytes from ${hex8(p[0][0])}`, 'i');
+  const bar = $('progress'); bar.style.display = 'block'; bar.value = 0;
+  const r = await flash.program(target, p, { progress: (f) => (bar.value = f) });
+  log(`written and checked: ${r.written} of ${r.pages} pages changed, ${r.kb} kB in ${r.seconds.toFixed(1)} s`, 'i');
+  await target.reset();
+  log('probe: reset, the program runs', 'i');
+});
+$('psave').onclick = () => probeDo('save', async () => {
+  const c = target.chip;
+  if (!c.flashSize) throw new Error('the flash size of this chip is not known');
+  const bar = $('progress'); bar.style.display = 'block'; bar.value = 0;
+  const out = new Uint32Array(c.flashSize / 4);
+  for (let i = 0; i < out.length; i += 4096) { out.set(await target.read(c.flash + i * 4, Math.min(4096, out.length - i)), i); bar.value = i / out.length; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([out.buffer]));
+  a.download = `${c.name.replace(/[^A-Za-z0-9]+/g, "-")}-${hex8(c.flash)}.bin`;
+  a.click();
+  log(`probe: ${c.flashSize / 1024} kB saved as ${a.download}`, 'i');
+});
 
 // ---------------------------------------------------------------- code: build in this browser, install over USB
 // webcc.js runs clang and lld (WebAssembly) in a worker on the board's bundle; the result is packed as a .fw and a
