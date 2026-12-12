@@ -40,4 +40,5 @@ ninja -C build        # build/probe-pico.uf2: hold BOOTSEL, plug the Pico in, co
   new firmware, without the BOOTSEL button, `0x82` reads the target's supply in millivolts.
 - Packets of 64 bytes, four of them queued.
 - Tested on a Pico 2 W against an STM32F103: the whole 32 kB flash read in 0.2 s, written and checked in 2.9 s.
+  The supply read 3.19 V where a J-Link read 3.36 V: good to some 5 %, enough to tell a missing, 3.3 V or 5 V supply.
 - The watchdog is on: a hung probe restarts within a second.
