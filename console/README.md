@@ -24,8 +24,9 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   chip's identity, halt, run, reset, registers and memory. [flash.js](flash.js) writes the flash from the chip's own
   flash controller registers, page by page, skipping pages that already hold the program, and reads every page back.
   Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2. Tested with a J-Link OB on an EFR32MG22 (512 kB) and a J-Link
-  on an STM32F103 (32 kB written in 2.8 s, unchanged pages in 0.2 s). Not yet tested on a target: the CMSIS-DAP
-  transport, the nRF52 and STM32F0 flash drivers, and the RP2040 (multi-drop SWD, no flash writing).
+  on an STM32F103 (32 kB written in 2.8 s, unchanged pages in 0.2 s), and with probe-pico on a Pico 2 W on the same
+  STM32F103 (32 kB read in 0.2 s, written in 2.9 s). Not yet tested on a target: the nRF52 and STM32F0 flash drivers,
+  and the RP2040 (multi-drop SWD, no flash writing).
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
   (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
   TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console

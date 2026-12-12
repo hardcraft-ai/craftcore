@@ -205,8 +205,8 @@ static uint32_t info(uint8_t id, uint8_t *out) {
 // DAP_Transfer: AP reads are posted (the value comes with the next AP access or RDBUFF), so the reply carries each
 // read's own value: an AP read is sent, and its value is collected by the next AP read or by a read of RDBUFF.
 static uint32_t transfer(const uint8_t *req, uint8_t *res) {
-    uint32_t count = req[1], done = 0;
-    const uint8_t *p = req + 2;
+    uint32_t count = req[2], done = 0;                            // req[1] is the DAP index (one target)
+    const uint8_t *p = req + 3;
     uint8_t *out = res + 3, ack = ACK_OK;
     bool post_read = false, check_write = false;
     uint32_t data;

@@ -29,5 +29,9 @@ ninja -C build        # build/probe-pico.uf2: hold BOOTSEL, plug the Pico in, co
 - SWD only, driven from the processor's GPIO: Info, Connect, Transfer and TransferBlock (posted AP reads collected
   for the host, WAIT retried, value match), WriteABORT, SWJ Clock, Sequence and Pins, SWD Configure and Sequence.
   SWD Sequence is what selects one target of a multi-drop line (RP2040, RP2350).
+- Two vendor commands: `0x80` swaps SWCLK and SWDIO (the console tries both orders when nothing answers, so the two
+  wires may go on either way round; ground must be right), `0x81` restarts the Pico into its USB bootloader for a
+  new firmware, without the BOOTSEL button.
 - Packets of 64 bytes, four of them queued.
+- Tested on a Pico 2 W against an STM32F103: the whole 32 kB flash read in 0.2 s, written and checked in 2.9 s.
 - The watchdog is on: a hung probe restarts within a second.

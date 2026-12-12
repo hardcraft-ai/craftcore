@@ -59,8 +59,11 @@ export async function open(device) {
   const pad = (bytes) => { const b = new Uint8Array(Math.max(bytes.length, 1)); b.set(bytes); return b; };
   const send = (bytes) => device.transferOut(outEp.endpointNumber, pad(bytes));
   async function recv() {
-    const r = await device.transferIn(inEp.endpointNumber, size);
-    return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+    for (;;) {
+      const r = await device.transferIn(inEp.endpointNumber, size);
+      // A reply that fills whole packets may be followed by an empty one that ends the transfer
+      if (r.data.byteLength) return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+    }
   }
   async function cmd(bytes) {
     await send(bytes);

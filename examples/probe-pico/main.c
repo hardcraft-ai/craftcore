@@ -30,7 +30,9 @@ int main(void) {
     for (;;) {
         watchdog_update();
         tud_task();
-        if (head != tail && tud_vendor_write_available() >= DAP_PACKET_SIZE) {
+        // One reply at a time in the send buffer: replies queued together would go out as one transfer, and the
+        // host would no longer see where each one ends
+        if (head != tail && tud_vendor_write_available() == CFG_TUD_VENDOR_TX_BUFSIZE) {
             uint32_t n = dap_command(queue[tail % DAP_PACKET_COUNT], res);
             tail++;
             if (n) { tud_vendor_write(res, n); tud_vendor_write_flush(); }
