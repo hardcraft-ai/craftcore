@@ -197,4 +197,12 @@ figure.arkki img { display: block; width: 100%; min-width: 640px; height: auto; 
 .sankari.pieni { padding: 4vh 0 3vh; grid-template-columns: 1fr; }
 .sankari.pieni h1 { max-width: none; }
 .sankari.pieni .ingressi { max-width: 52rem; }
-main, .yla, footer { max-width: 86rem; }
+main, .yla, footer { max-width: 120rem; }
+.penkki { grid-template-columns: minmax(0, 1.5fr) minmax(17rem, .75fr) minmax(20rem, 1fr); }
+@media (max-width: 90rem) { .penkki { grid-template-columns: minmax(0, 1.4fr) minmax(17rem, 1fr); } .chatsarake { grid-column: 1 / -1; } }
+@media (max-width: 60rem) { .penkki { grid-template-columns: 1fr; } }
+.chatsarake { position: relative; min-height: 34rem; }
+.chatsarake .aichat { position: absolute; inset: 0; margin: 0; height: auto; max-height: none; }
+.chatsarake .aichat .huom { font-size: .9rem; margin-top: 1rem; }
+.chatsarake .aichat > button#aichat-open { background: var(--korostus); border-color: var(--korostus); color: #fff; font-weight: 600; }
+.penkki .paneeli { display: flex; flex-direction: column; } .penkki .loki { flex: 1; min-height: 16rem; }

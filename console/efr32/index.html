@@ -19,7 +19,7 @@
 <body>
 <div class="nauha" aria-hidden="true"><i style="background:#d33a2c"></i><i style="background:#ef8a17"></i><i style="background:#22262b"></i><i style="background:#e8c21a"></i><i style="background:#2f6fd0"></i><i style="background:#2f9e57"></i><i style="background:#f4f1ea"></i><i style="background:#8a4fc0"></i><i style="background:#8e9196"></i><i style="background:#8a5a33"></i></div>
 <header class="yla"><span class="ylavasen"><a class="emo" href="https://hardcraft.ai" title="Hardcraft: all the Crafts" aria-label="Hardcraft home"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#111"/><circle cx="16" cy="16" r="5" fill="#37c47a"/></svg><span>Hardcraft</span></a><span class="erotin" aria-hidden="true">/</span><a class="merkki" href="./"><span class="pallo" aria-hidden="true"></span>craftcore · EFR32</a></span>
-<nav><a href="#bench" aria-current=page>Bench</a><a href="#ai">Ask Claude</a><a href="#how">How it works</a><a href="../">Console</a><a href="https://github.com/hardcraft-ai/craftcore">GitHub</a></nav></header>
+<nav><a href="#bench" aria-current=page>Bench</a><a href="#aichat">Ask Claude</a><a href="#how">How it works</a><a href="../">Console</a><a href="https://github.com/hardcraft-ai/craftcore">GitHub</a></nav></header>
 <main>
 <section class="sankari pieni" style="border-top:0"><div>
 <p class="tila">Demo · December 2026</p>
@@ -72,16 +72,15 @@ install, no driver. Claude, on your own key, can do all of it with you.</p>
   </div>
   <pre class="loki" id="loki" aria-live="polite"></pre>
 </div>
+<div class="chatsarake">
+  <div class="aichat iso" id="aichat"><button type="button" id="aichat-open">Ask Claude</button>
+    <p class="huom">Tell it what the board should do: "blink faster when it is warm", "add a command that reads PB0",
+    "what is the temperature now?" It changes main.c, builds it, writes it into the chip and asks the board, while you
+    watch. On your own <a href="https://console.anthropic.com/settings/keys">Anthropic API key</a>, kept in this browser
+    and sent only to api.anthropic.com.</p></div>
+</div>
 </div></section>
 
-<section id="ai"><div class="nro">ASK CLAUDE</div><h2>Tell it what the board should do.</h2>
-<p class="ingressi">"Blink the LED faster when it gets warm." "Add a command that reads PB0." "What is the temperature
-now?" Claude reads the code and the headers, changes main.c, builds it, writes it into the chip and asks the board
-whether it works, while you watch it happen above.</p>
-<div class="aichat iso" id="aichat"><button type="button" id="aichat-open">Open the chat</button></div>
-<p class="huom">It runs on your own <a href="https://console.anthropic.com/settings/keys">Anthropic API key</a>, kept in this
-browser and sent only to api.anthropic.com, straight from this page; what you ask is billed to your Anthropic account.</p>
-</section>
 
 <section id="how"><div class="nro">HOW IT WORKS</div><h2>Everything happens in the page.</h2>
 <div class="rivisto">
