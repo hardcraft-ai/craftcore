@@ -32,6 +32,10 @@ For an nRF52840 board with the Adafruit UF2 bootloader, such as the Seeed XIAO n
 through whose serial port the console installs the next program, and the line protocol on Bluetooth LE through
 Nordic's SoftDevice, encrypted and bonded as on a Pico W.
 
+For an EFR32MG22, such as Silicon Labs' xG22 Explorer Kit (`fw-efr32/`, [its README](fw-efr32/README.md)): the
+chip has no USB, so the line protocol runs on a UART, the serial port of the kit's own J-Link; the name, the
+watchdog and the LED as on the others. The console installs a program through the debug port with the same J-Link.
+
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
 try a Pico in a minute.
