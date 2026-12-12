@@ -95,7 +95,6 @@ jobs:
           mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
       - name: browser bundle
-        if: matrix.fw != 'fw-efr32'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

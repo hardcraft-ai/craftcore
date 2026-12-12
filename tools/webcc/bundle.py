@@ -125,7 +125,7 @@ triple = {"cortex-m0": "thumbv6m-none-eabi", "cortex-m0plus": "thumbv6m-none-eab
           "cortex-m33": "thumbv8m.main-none-eabi"}[cpu]
 # The float ABI and unit as the device's build has them: the RP2350's softfp, the nRF52's hard float
 fabi = next((x for x in cc if x.startswith("-mfloat-abi=")), "-mfloat-abi=softfp" if cpu == "cortex-m33" else "-mfloat-abi=soft")
-fpu = [x for x in cc if x.startswith("-mfpu=")] or (["-mfpu=fpv5-sp-d16"] if cpu == "cortex-m33" else [])
+fpu = [x for x in cc if x.startswith("-mfpu=")] or (["-mfpu=fpv5-sp-d16"] if cpu == "cortex-m33" and fabi != "-mfloat-abi=soft" else [])
 cflags = [f"--target={triple}", f"-mcpu={cpu}", fabi, *fpu, "-Os", "-ffunction-sections", "-fdata-sections",
           "-std=gnu11", "-resource-dir", "/clang", "-nostdlibinc", "-fno-temp-file"]
 defines = {}
@@ -238,6 +238,7 @@ boot = os.path.join(B, "craft-boot.bin")
 meta = {
     "board": a.board, "target": a.target,
     "chip": "stm32" if "CRAFT_SYSMEM" in defines else "nrf52" if "CRAFT_APP" in defines
+            else "efr32" if "CRAFT_CHIP_HEADER" in defines
             else "rp2350" if cpu == "cortex-m33" else "rp2040",
     "version": defines.get("CRAFT_VERSION", '"0.0.0"').strip('"\\'),
     "craftTarget": defines.get("CRAFT_TARGET", '""').strip('"\\') or a.board,

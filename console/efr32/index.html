@@ -1,16 +1,17 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- A demo of craftcore on an EFR32MG22 (the xG22 Explorer Kit) from the browser: find the chip through the kit's
-     J-Link, write the program, talk to it over the kit's serial port, and ask Claude, which can send it lines. -->
+<!-- A demo of craftcore on an EFR32MG22 (the xG22 Explorer Kit) from the browser: write main.c, build it in the page,
+     write it into the chip through the kit's J-Link, talk to it over the kit's serial port, and ask Claude, which
+     edits, builds, writes and asks the board with you. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EFR32 from the browser · craftcore</title>
-<meta name="description" content="An EFR32MG22 kit, a USB cable and a web page: find the chip, write its flash and talk to its program, with no IDE and nothing to install.">
+<meta name="description" content="An EFR32MG22 kit, a USB cable and a web page: write the program, build it, write it into the chip and talk to it, with no IDE and nothing to install.">
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="EFR32 from the browser · craftcore">
-<meta property="og:description" content="Find the chip, write its flash and talk to its program from a web page.">
+<meta property="og:description" content="Write, build, flash and talk to an EFR32 from a web page.">
 <link rel="alternate" type="text/plain" title="For AI assistants" href="llms.txt">
 <link rel="icon" href="favicon.svg">
 <link rel="stylesheet" href="site.css">
@@ -18,91 +19,81 @@
 <body>
 <div class="nauha" aria-hidden="true"><i style="background:#d33a2c"></i><i style="background:#ef8a17"></i><i style="background:#22262b"></i><i style="background:#e8c21a"></i><i style="background:#2f6fd0"></i><i style="background:#2f9e57"></i><i style="background:#f4f1ea"></i><i style="background:#8a4fc0"></i><i style="background:#8e9196"></i><i style="background:#8a5a33"></i></div>
 <header class="yla"><span class="ylavasen"><a class="emo" href="https://hardcraft.ai" title="Hardcraft: all the Crafts" aria-label="Hardcraft home"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#111"/><circle cx="16" cy="16" r="5" fill="#37c47a"/></svg><span>Hardcraft</span></a><span class="erotin" aria-hidden="true">/</span><a class="merkki" href="./"><span class="pallo" aria-hidden="true"></span>craftcore · EFR32</a></span>
-<nav><a href="#demo" aria-current=page>Demo</a><a href="#how">How it works</a><a href="#build">Build it</a><a href="#ai">With your AI</a><a href="../">Console</a><a href="https://github.com/hardcraft-ai/craftcore">GitHub</a></nav></header>
+<nav><a href="#bench" aria-current=page>Bench</a><a href="#ai">Ask Claude</a><a href="#how">How it works</a><a href="../">Console</a><a href="https://github.com/hardcraft-ai/craftcore">GitHub</a></nav></header>
 <main>
-<section class="sankari" id="demo" style="border-top:0"><div>
+<section class="sankari pieni" style="border-top:0"><div>
 <p class="tila">Demo · December 2026</p>
 <h1>An EFR32 from a web page.</h1>
-<p class="ingressi">A Silicon Labs xG22 Explorer Kit, a USB cable and this page. No IDE, no install, no driver: the page
-finds the chip through the kit's own J-Link, writes its flash page by page, and talks to the program over the kit's
-serial port. And Claude, on your own key, can talk to it too.</p>
-<p class="linkit"><a class="nappi" href="#demo-panel">Try it</a>
-<a class="nappi toinen" href="#ai">Ask the board, through Claude</a>
-<a class="toissijainen" href="https://github.com/hardcraft-ai/craftcore/tree/main/fw-efr32">Source →</a></p>
+<p class="ingressi">A Silicon Labs xG22 Explorer Kit, a USB cable and this page. Write the program, build it here in the
+browser, write it into the chip through the kit's own J-Link and talk to it over the kit's serial port. No IDE, no
+install, no driver. Claude, on your own key, can do all of it with you.</p>
+<p class="ei-tukea" id="nousb" hidden>This page needs WebUSB and Web Serial: open it in Chrome or Edge on a computer.</p>
+</div></section>
+
+<section id="bench" style="padding-top:1.2rem"><div class="penkki">
+<div class="editori">
+  <div class="palkki">
+    <span class="nimi">main.c</span>
+    <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
+    <button id="buildwrite" class="paa" title="Build, then write it into the chip through the probe (Ctrl+Enter)">Build and write</button>
+    <span id="buildinfo">the compiler loads on the first build</span>
+    <span class="kasva"></span>
+    <a id="dl" class="lataa" hidden download>.bin</a>
+    <button id="example" title="Start again from hello-efr32's main.c">Example</button>
+  </div>
+  <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="main.c"></textarea>
+  <progress id="progress" max="1" value="0" hidden style="width:100%;height:5px;accent-color:var(--korostus);display:block"></progress>
 </div>
 
-<div class="paneeli" id="demo-panel">
-  <p class="ei-tukea" id="nousb" hidden>This page needs WebUSB and Web Serial: open it in Chrome or Edge on a computer.</p>
+<div class="paneeli">
   <div class="askel">
-    <h3><span>01</span>Connect the kit's J-Link</h3>
+    <h3><span>01</span>The kit's J-Link</h3>
     <div class="rivi">
       <select id="probesel" title="The probes this page may use, by serial number: the one used last first"></select>
       <button id="probe" class="paa">Connect</button>
+      <button id="preset" disabled title="Restart the chip">Reset</button>
     </div>
-    <div class="tilarivi" id="probetila">Plug the kit in over USB. A J-Link or a CMSIS-DAP probe on any board's SWD pins works the same.</div>
+    <div class="tilarivi" id="probetila">Plug the kit in over USB, and connect.</div>
   </div>
   <div class="askel">
-    <h3><span>02</span>Write the program</h3>
-    <div class="rivi">
-      <button id="demo-write" disabled>Write hello-efr32</button>
-      <button id="file-write" disabled title="A .bin (at the start of flash) or a .hex">A file…</button>
-      <input type="file" id="pfile" accept=".bin,.hex" hidden>
-      <button id="preset" disabled>Reset</button>
-    </div>
-    <progress id="progress" max="1" value="0" hidden></progress>
-    <div class="tilarivi" id="writetila">Pages that already hold the program are left as they are.</div>
-  </div>
-  <div class="askel">
-    <h3><span>03</span>Talk to it</h3>
-    <div class="rivi">
-      <button id="serial" class="paa">Open its serial port</button>
+    <h3><span>02</span>Its serial port</h3>
+    <div class="rivi"><button id="serial" class="paa">Open</button><span class="tilarivi" id="serialtila">115200 baud, the J-Link's own port</span></div>
+    <div class="nopeat">
       <button data-cmd="++temp" disabled>++temp</button>
       <button data-cmd="++blink 150" disabled>++blink 150</button>
       <button data-cmd="++blink 0" disabled>++blink 0</button>
+      <button data-cmd="++led 1" disabled>++led 1</button>
       <button data-cmd="++id" disabled>++id</button>
       <button data-cmd="++watch 1000" disabled>++watch 1000</button>
       <button data-cmd="++watch 0" disabled>++watch 0</button>
+      <button data-cmd="++help" disabled>++help</button>
     </div>
-    <form class="rivi" id="lineform"><input id="line" placeholder="a line to the board: ++help, or anything" autocomplete="off" disabled><button disabled>Send</button></form>
+    <form class="rivi" id="lineform"><input id="line" placeholder="a line to the board" autocomplete="off" disabled><button disabled>Send</button></form>
   </div>
   <pre class="loki" id="loki" aria-live="polite"></pre>
 </div>
-</section>
+</div></section>
 
-<section id="how"><div class="nro">01 / WHAT HAPPENS</div><h2>Four things, all in the page.</h2>
-<div class="rivisto">
-<article class="kortti"><span class="kentta">SWD</span><h3>It finds the chip</h3><p>Over WebUSB the page drives the J-Link's SWD lines itself, reads the debug port, and from the chip's own device information its part number and flash size.</p></article>
-<article class="kortti"><span class="kentta">flash</span><h3>It writes only what changed</h3><p>Each 8 kB page is read first. A page that already holds the program is left alone; the others are erased, written and read back.</p></article>
-<article class="kortti"><span class="kentta">++</span><h3>The program answers in lines</h3><p>craftcore's line protocol on the kit's serial port: <code>++temp</code> reads the chip's own sensor, <code>++blink</code> the LED, <code>++pin</code> any pin.</p></article>
-<article class="kortti"><span class="kentta">WDOG0</span><h3>It restarts itself</h3><p>The watchdog runs from the first instruction. A program that stops answering is restarted within about four seconds.</p></article>
-</div>
-<p class="huom">The same code in this page writes nRF52, STM32F0 and STM32F1 chips and reads an RP2040, through a SEGGER
-J-Link or any CMSIS-DAP probe, such as a Raspberry Pi Pico running <a href="https://github.com/hardcraft-ai/craftcore/tree/main/examples/probe-pico">probe-pico</a>.
-<a href="../">The full console →</a></p>
-</section>
-
-<section id="build"><div class="nro">02 / BUILD IT YOURSELF</div><h2>Two commands, one file.</h2>
-<p class="ingressi">The program on the board is <a href="https://github.com/hardcraft-ai/craftcore/tree/main/examples/hello-efr32">hello-efr32</a>,
-about 7 kB. The build fetches Arm's CMSIS headers and Silicon Labs' device headers, each file checked against its hash.</p>
-<pre class="koodi"><button class="kopioi" type="button">Copy</button><code>git clone https://github.com/hardcraft-ai/craftcore && cd craftcore
-cmake -S examples/hello-efr32 -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-efr32/toolchain.cmake
-ninja -C build     # build/hello.hex: drop it on "A file…" above</code></pre>
-<ol class="polku">
-<li><h3>Change main.c</h3><p>A command is a few lines: a name, its help and what it answers.</p></li>
-<li><h3>Build</h3><p>An Arm GCC and CMake; nothing from the chip maker to install.</p></li>
-<li><h3>Write it</h3><p>Here, with the kit's J-Link, in well under a second.</p></li>
-<li><h3>Ask it</h3><p>Type <code>++help</code>, or let Claude do the asking.</p></li>
-</ol>
-</section>
-
-<section id="ai"><div class="nro">03 / WITH YOUR AI</div><h2>Ask the board, through Claude.</h2>
-<p class="ingressi">Open the serial port above, then ask here: "what is the chip's temperature?", "blink faster",
-"is PC7 high?". Claude reads this page's documents, sends the lines to the board and tells you what came back.</p>
-<div class="aichat" id="aichat"><button type="button" id="aichat-open">Open the chat</button></div>
+<section id="ai"><div class="nro">ASK CLAUDE</div><h2>Tell it what the board should do.</h2>
+<p class="ingressi">"Blink the LED faster when it gets warm." "Add a command that reads PB0." "What is the temperature
+now?" Claude reads the code and the headers, changes main.c, builds it, writes it into the chip and asks the board
+whether it works, while you watch it happen above.</p>
+<div class="aichat iso" id="aichat"><button type="button" id="aichat-open">Open the chat</button></div>
 <p class="huom">It runs on your own <a href="https://console.anthropic.com/settings/keys">Anthropic API key</a>, kept in this
-browser and sent only to api.anthropic.com, straight from this page; what you ask is billed to your Anthropic account.
-Or give your own assistant this:</p>
-<pre class="koodi kehote"><button class="kopioi" type="button">Copy</button><code>Read the llms.txt of https://hardcraft-ai.github.io/craftcore/efr32/ and the documents it lists. I have an EFR32MG22 board (an xG22 Explorer Kit). Help me change hello-efr32 to do &lt;what I want&gt;, build it, and write it with the page's debug probe section.</code></pre>
+browser and sent only to api.anthropic.com, straight from this page; what you ask is billed to your Anthropic account.</p>
+</section>
+
+<section id="how"><div class="nro">HOW IT WORKS</div><h2>Everything happens in the page.</h2>
+<div class="rivisto">
+<article class="kortti"><span class="kentta">clang</span><h3>It builds here</h3><p>LLVM's clang and lld, compiled to WebAssembly, build main.c against craftcore and the chip's headers in under a second.</p></article>
+<article class="kortti"><span class="kentta">SWD</span><h3>It finds the chip</h3><p>Over WebUSB the page drives the J-Link's SWD lines itself and reads the chip's part number and flash size from its own device information.</p></article>
+<article class="kortti"><span class="kentta">flash</span><h3>It writes only what changed</h3><p>Each 8 kB page is read first; one that already holds the program is left alone, the others are erased, written and read back.</p></article>
+<article class="kortti"><span class="kentta">WDOG0</span><h3>It restarts itself</h3><p>The watchdog runs from the first instruction: a program that stops answering is restarted within about four seconds.</p></article>
+</div>
+<p class="huom">The same page code writes nRF52, STM32F0 and STM32F1 chips, through a SEGGER J-Link or any CMSIS-DAP
+probe, such as a Raspberry Pi Pico running <a href="https://github.com/hardcraft-ai/craftcore/tree/main/examples/probe-pico">probe-pico</a>.
+To build on your own computer instead: <a href="https://github.com/hardcraft-ai/craftcore/tree/main/fw-efr32">fw-efr32</a>.
+For your own assistant: <a href="llms.txt">llms.txt</a>.</p>
 </section>
 </main>
 <footer>
@@ -111,27 +102,30 @@ Or give your own assistant this:</p>
 Simplicity are Silicon Labs' trademarks; J-Link is SEGGER's. This page is not made or endorsed by either.</p>
 </footer>
 
-<script type="text/plain" id="aichat-system">You are on a demo page of craftcore, Hardcraft's open firmware base, running on a Silicon Labs EFR32MG22 (the xG22 Explorer Kit). The page has connected (or will connect) to the kit's J-Link over WebUSB to write the program, and opens the kit's serial port (115200 baud) to talk to the program, hello-efr32. You can send a line to the board with the send tool and read what comes back, and see what the probe found with the board tool. The program's commands: ++help, ++ver, ++id (name and serial from the chip's EUI-64), ++temp (the chip's own temperature sensor, degrees C), ++blink [ms] (LED0 on PA4; 0 stops), ++led 0|1, ++pin PA4 [0|1|in|up|down] (read or set a pin of ports A to D; the debug port's pins only read), ++watch [ms] (a temperature line every ms; 0 stops), ++rst (restart). Any other line is answered with "hello, " and the line. The watchdog restarts a program that stops answering within about four seconds. When the visitor asks something the board can answer, ask the board and report what it said; do not guess readings. Keep to the documents below; say when they do not cover something. If the serial port is not open, ask the visitor to press "Open its serial port". Answer in the visitor's language, briefly.</script>
-
 <script type="module">
 const $ = (id) => document.getElementById(id);
+const BOARD = 'efr32mg22', CODE = 'craft-code-efr32';
 const loki = $('loki');
+const logTaps = new Set(), lineTaps = new Set();
 function log(text, kind = '') {
   const s = document.createElement('span');
   if (kind) s.className = kind;
   s.textContent = text + '\n';
   loki.append(s);
-  while (loki.childNodes.length > 400) loki.firstChild.remove();
+  while (loki.childNodes.length > 500) loki.firstChild.remove();
   loki.scrollTop = loki.scrollHeight;
+  for (const t of logTaps) t.push(text);
 }
-const tila = (el, text, kind = '') => { el.textContent = text; el.className = 'tilarivi' + (kind ? ' ' + kind : ''); };
+const tila = (el, text, kind = '') => { el.textContent = text; el.className = (el.id === 'buildinfo' ? '' : 'tilarivi') + (kind ? ' ' + kind : ''); };
 const hex8 = (v) => '0x' + (v >>> 0).toString(16).padStart(8, '0');
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 if (!navigator.usb || !navigator.serial) $('nousb').hidden = false;
+let busy = false;
 
 // ------------------------------------------------------------------ the probe
 // The browser's chooser names a probe but not its serial number, and two J-Links look alike there: the probes this
 // page has been allowed to use are listed by serial number, the one used last first.
-let target = null, busy = false, probeList = [];
+let target = null, probeList = [];
 const probeSerial = (d) => d.vendorId === 0x1366 ? String(d.serialNumber ?? '').replace(/^0+/, '') : d.serialNumber ?? '';
 const mods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js')]);
 async function probeRefresh() {
@@ -151,19 +145,18 @@ if (navigator.usb) {
   probeRefresh();
   navigator.usb.addEventListener('connect', probeRefresh);
   navigator.usb.addEventListener('disconnect', (e) => {
-    if (target && target.probe.device === e.device) { target = null; probeTools(false); tila($('probetila'), 'The probe went away.', 'virhe'); }
+    if (target && target.probe.device === e.device) { target = null; $('preset').disabled = true; tila($('probetila'), 'The probe went away.', 'virhe'); }
     probeRefresh();
   });
 }
-const probeTools = (on) => ['demo-write', 'file-write', 'preset'].forEach((id) => ($(id).disabled = !on));
-
 async function doing(what, f) {
-  if (busy) return;
+  if (busy) throw new Error('the page is busy: try again in a moment');
   busy = true;
-  try { await f(); } catch (e) { log(`${what}: ${e.message}`, 'v'); tila($('writetila'), `${what}: ${e.message}`, 'virhe'); }
+  try { return await f(); } catch (e) { log(`${what}: ${e.message}`, 'v'); throw e; }
   finally { busy = false; $('progress').hidden = true; }
 }
-$('probe').onclick = () => doing('probe', async () => {
+const quiet = (p) => p.catch(() => {});
+$('probe').onclick = () => quiet(doing('probe', async () => {
   if (!navigator.usb) return;
   const [jlink, dap, swd] = await mods();
   const pick = $('probesel').value;
@@ -173,53 +166,30 @@ $('probe').onclick = () => doing('probe', async () => {
     catch { return; }
   }
   localStorage.setItem('craftcore.probe', probeSerial(device));
-  if (target) { await target.probe.close().catch(() => {}); target = null; probeTools(false); }
+  if (target) { await target.probe.close().catch(() => {}); target = null; $('preset').disabled = true; }
   tila($('probetila'), 'Connecting…');
   const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
   probe.device = device;
   const { vtref } = await probe.state();
   log(`probe: ${probe.name} ${probe.serial}${isNaN(vtref) ? '' : `, the board's supply ${vtref.toFixed(2)} V`}`, 'h');
-  if (vtref < 1.2) throw new Error('no supply on the board: is it powered?');
+  if (vtref < 1.2) { tila($('probetila'), 'No supply on the board: is it powered?', 'virhe'); throw new Error('no supply on the board'); }
   await probe.speed(4000);
   target = await swd.attach(probe);
   const c = target.chip;
   const info = `${c.name}, ${target.core}${c.flashSize ? `, ${c.flashSize / 1024} kB flash` : ''}`;
   log(`probe: ${info}`, 'l');
-  tila($('probetila'), `${probe.name} ${probe.serial} → ${info}`, 'ok');
-  probeTools(true);
-  $('demo-write').disabled = c.family !== 'efr32s2' || c.flash !== 0;
-  if ($('demo-write').disabled) log(`hello-efr32 is built for an EFR32MG22; this is ${c.name}: write your own file instead`, 'h');
+  tila($('probetila'), `${probe.serial} → ${info}`, c.family === 'efr32s2' && c.flash === 0 ? 'ok' : 'virhe');
+  if (!(c.family === 'efr32s2' && c.flash === 0)) log(`this page builds for an EFR32MG22; that is ${c.name}: pick the right probe`, 'v');
+  $('preset').disabled = false;
   probeRefresh();
-});
-
-async function write(name, bytes) {
-  const [{ pieces }, flash] = await Promise.all([import('../dfu.js'), import('../flash.js')]);
-  const p = pieces(name, bytes, target.chip.flash ?? 0);
-  log(`write: ${name}, ${p.reduce((n, [, b]) => n + b.length, 0)} bytes from ${hex8(p[0][0])}`, 'h');
-  const bar = $('progress'); bar.hidden = false; bar.value = 0;
-  const r = await flash.program(target, p, { progress: (f) => (bar.value = f) });
-  await target.reset();
-  const msg = `written and checked: ${r.written} of ${r.pages} pages changed, ${r.kb} kB in ${r.seconds.toFixed(1)} s; the program runs`;
-  log(msg, 'l'); tila($('writetila'), msg, 'ok');
-}
-$('demo-write').onclick = () => doing('write', async () => {
-  const res = await fetch('../fw/hello-efr32mg22.hex');
-  if (!res.ok) throw new Error('the demo program is not on this site');
-  await write('hello-efr32mg22.hex', new Uint8Array(await res.arrayBuffer()));
-});
-$('file-write').onclick = () => $('pfile').click();
-$('pfile').onchange = () => doing('write', async () => {
-  const f = $('pfile').files[0]; $('pfile').value = '';
-  if (f) await write(f.name, new Uint8Array(await f.arrayBuffer()));
-});
-$('preset').onclick = () => doing('reset', async () => { await target.reset(); log('reset: the program runs', 'l'); });
+}));
+$('preset').onclick = () => quiet(doing('reset', async () => { await target.reset(); log('reset: the program runs', 'l'); }));
 
 // ------------------------------------------------------------------ the serial port
 let port = null, writer = null;
-const listeners = new Set();
 const serialTools = (on) => document.querySelectorAll('[data-cmd], #line, #lineform button').forEach((b) => (b.disabled = !on));
 async function send(line) {
-  if (!writer) throw new Error('the serial port is not open');
+  if (!writer) throw new Error('the serial port is not open: ask the user to press Open under "Its serial port"');
   log('→ ' + line, 'k');
   await writer.write(new TextEncoder().encode(line + '\n'));
 }
@@ -232,8 +202,8 @@ $('serial').onclick = async () => {
   catch (e) { log('serial: ' + e.message, 'v'); port = null; return; }
   writer = port.writable.getWriter();
   serialTools(true);
-  $('serial').textContent = 'Serial port open';
-  log('serial: open at 115200 baud', 'h');
+  $('serial').textContent = 'Open ✓';
+  tila($('serialtila'), 'open at 115200 baud', 'ok');
   (async () => {
     const dec = new TextDecoder();
     let buf = '';
@@ -247,11 +217,14 @@ $('serial').onclick = async () => {
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
           log('← ' + line, /^error/.test(line) ? 'v' : 'l');
-          for (const f of listeners) f(line);
+          for (const t of lineTaps) t.push(line);
         }
       }
     } catch (e) { log('serial: ' + e.message, 'v'); }
-    finally { reader.releaseLock(); writer?.releaseLock(); writer = null; serialTools(false); $('serial').textContent = 'Open its serial port'; }
+    finally {
+      reader.releaseLock(); writer?.releaseLock(); writer = null; serialTools(false);
+      $('serial').textContent = 'Open'; tila($('serialtila'), 'closed');
+    }
   })();
   send('++ver').catch(() => {});
 };
@@ -262,47 +235,170 @@ $('lineform').onsubmit = (ev) => {
   if (v) send(v).then(() => ($('line').value = ''), (e) => log(e.message, 'v'));
 };
 
-// A line to the board and what comes back: lines until it is quiet for a moment
-async function ask(line, ms = 600) {
-  const got = [];
-  let timer, done;
-  const finished = new Promise((r) => (done = r));
-  const f = (l) => { got.push(l); clearTimeout(timer); timer = setTimeout(done, ms); };
-  listeners.add(f);
-  timer = setTimeout(done, 2500);
-  try { await send(line); await finished; } finally { listeners.delete(f); clearTimeout(timer); }
-  return got.length ? got.join('\n') : '(no answer)';
+// ------------------------------------------------------------------ the code: built in this browser (webcc.js)
+let cc = null, ccWaiting = null, ccQueue = Promise.resolve(), built = null;
+function compiler() {
+  if (!cc) {
+    cc = new Worker('../webcc.js');
+    cc.onmessage = ({ data }) => {
+      if (data.progress) $('buildinfo').textContent = data.progress;
+      else if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w(data); }
+    };
+    cc.onerror = (e) => { log('compiler: ' + (e.message || 'failed to start'), 'v'); if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w({ result: { ok: false, log: '' } }); } };
+  }
+  return (msg) => {
+    const p = ccQueue.then(() => new Promise((ok) => { ccWaiting = ok; cc.postMessage(msg); }));
+    ccQueue = p.catch(() => {});
+    return p;
+  };
 }
+async function example() { tila($('buildinfo'), 'loading…'); const { example: t } = await compiler()({ example: BOARD }); tila($('buildinfo'), ''); return t; }
+function setCode(text) { $('src').value = text; localStorage.setItem(CODE, text); built = null; $('dl').hidden = true; }
+(async () => { $('src').value = localStorage.getItem(CODE) || (await example()) || ''; })();
+$('example').onclick = async () => {
+  if ($('src').value.trim() && !confirm('Replace your code with the example?')) return;
+  setCode((await example()) || '');
+};
+let saveTimer = 0;
+$('src').oninput = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => localStorage.setItem(CODE, $('src').value), 400); built = null; };
+$('src').onkeydown = (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (ev.key === 'Tab' && !mod) { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
+  else if (mod && ev.key === 's') { ev.preventDefault(); $('build').click(); }
+  else if (mod && ev.key === 'Enter') { ev.preventDefault(); $('buildwrite').click(); }
+};
+async function buildNow() {
+  localStorage.setItem(CODE, $('src').value);
+  $('build').disabled = $('buildwrite').disabled = true;
+  try {
+    tila($('buildinfo'), 'building…');
+    const t0 = performance.now();
+    const { result: r } = await compiler()({ build: { board: BOARD, source: $('src').value } });
+    if (r.log && r.log.trim()) log(r.log.trim(), r.ok ? 'h' : 'v');
+    if (!r.ok) { tila($('buildinfo'), 'did not build: see below', 'virhe'); built = null; return r; }
+    const s = ((performance.now() - t0) / 1000).toFixed(1);
+    tila($('buildinfo'), `built: ${r.size} bytes in ${s} s`, 'ok');
+    log(`built: ${r.size} bytes in ${s} s`, 'l');
+    if ($('dl').href) URL.revokeObjectURL($('dl').href);
+    $('dl').href = URL.createObjectURL(new Blob([r.bin])); $('dl').download = 'main-efr32mg22.bin'; $('dl').hidden = false;
+    built = r;
+    return r;
+  } finally { $('build').disabled = $('buildwrite').disabled = false; }
+}
+async function buildAndWrite() {
+  if (!target) { log('connect the kit\'s J-Link first (01)', 'v'); throw new Error('no probe connected: ask the user to press Connect under "The kit\'s J-Link"'); }
+  if (!(target.chip.family === 'efr32s2' && target.chip.flash === 0)) throw new Error(`the probe is on ${target.chip.name}, not an EFR32MG22: the user should pick the right probe`);
+  const r = built || (await buildNow());
+  if (!r.ok) throw new Error('did not build');
+  return doing('write', async () => {
+    const flash = await import('../flash.js');
+    const bar = $('progress'); bar.hidden = false; bar.value = 0;
+    tila($('buildinfo'), 'writing…');
+    const w = await flash.program(target, [[r.base, r.bin]], { progress: (f) => (bar.value = f) });
+    await target.reset();
+    const msg = `written: ${w.written} of ${w.pages} pages changed in ${w.seconds.toFixed(1)} s; the program runs`;
+    log(msg, 'l'); tila($('buildinfo'), msg, 'ok');
+    return msg;
+  });
+}
+$('build').onclick = () => quiet(buildNow());
+$('buildwrite').onclick = () => quiet(buildAndWrite());
 
-// ------------------------------------------------------------------ the chat
-document.querySelectorAll('.kopioi').forEach((b) => b.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(b.parentElement.querySelector('code').innerText); b.textContent = 'Copied'; }
-  catch { b.textContent = 'Select and copy'; }
-  setTimeout(() => (b.textContent = 'Copy'), 1800);
-}));
+// ------------------------------------------------------------------ Claude: edits, builds, writes and asks with you
+async function taking(taps, fn) { const got = []; taps.add(got); try { await fn(); } finally { taps.delete(got); } return got; }
+const none = { type: 'object', properties: {}, additionalProperties: false };
+const tools = [
+  { name: 'read_code', description: 'Read main.c as it is in the editor now (the user may have changed it).',
+    input_schema: none, run: async () => $('src').value },
+  { name: 'edit_code', description: 'Change main.c in the editor: old_text, which must occur exactly once in it, becomes new_text. For small changes.',
+    input_schema: { type: 'object', properties: { old_text: { type: 'string', description: 'text as it is in main.c now, with enough lines around it to be unique' },
+      new_text: { type: 'string', description: 'what it becomes' } }, required: ['old_text', 'new_text'], additionalProperties: false },
+    run: async ({ old_text, new_text }) => {
+      const s = $('src').value, n = s.split(old_text).length - 1;
+      if (n !== 1) throw new Error(n ? `old_text occurs ${n} times: include more of the lines around it` : 'old_text is not in main.c: read_code to see it as it is now');
+      setCode(s.replace(old_text, () => new_text));
+      return 'changed';
+    } },
+  { name: 'write_code', description: 'Replace all of main.c in the editor with this source. For a new program or a large change; otherwise edit_code.',
+    input_schema: { type: 'object', properties: { source: { type: 'string', description: 'the whole of main.c' } }, required: ['source'], additionalProperties: false },
+    run: async ({ source }) => { setCode(source); return `main.c written: ${source.split('\n').length} lines`; } },
+  { name: 'build', description: 'Compile and link main.c here in the page (under a second). Returns the errors and warnings, or the size.',
+    input_schema: none,
+    run: async () => {
+      const r = await buildNow(), out = (r.log || '').trim();
+      if (!r.ok) return `did not build: ${(out.match(/^.*error:.*$/m) || [''])[0]}\n${out}`;
+      return `built: ${r.size} bytes` + (out ? `\nwarnings:\n${out}` : '');
+    } },
+  { name: 'build_and_write', description: 'Build main.c and write it into the chip through the probe: only the flash pages that changed are written, then the chip restarts with it. The serial port stays open.',
+    input_schema: none,
+    run: async () => { const shown = await taking(logTaps, () => buildAndWrite()); return shown.join('\n'); } },
+  { name: 'send_line', description: 'Send a line to the board over its serial port and return the lines it sends in the next wait_ms milliseconds. Lines starting with ++ are commands (++help lists them).',
+    input_schema: { type: 'object', properties: { line: { type: 'string' }, wait_ms: { type: 'integer', description: '100 to 15000 ms, 1000 if left out' } }, required: ['line'], additionalProperties: false },
+    run: async ({ line, wait_ms = 1000 }) => {
+      const ms = Math.min(15000, Math.max(100, wait_ms));
+      const got = await taking(lineTaps, async () => { await send(line); await wait(ms); });
+      return got.join('\n') || `(no answer in ${ms} ms)`;
+    } },
+  { name: 'read_lines', description: 'Collect the lines the board sends by itself in the next wait_ms milliseconds, sending nothing.',
+    input_schema: { type: 'object', properties: { wait_ms: { type: 'integer', description: '100 to 15000 ms' } }, required: ['wait_ms'], additionalProperties: false },
+    run: async ({ wait_ms }) => {
+      if (!writer) throw new Error('the serial port is not open: ask the user to press Open under "Its serial port"');
+      const ms = Math.min(15000, Math.max(100, wait_ms));
+      const got = await taking(lineTaps, () => wait(ms));
+      return got.join('\n') || `(nothing in ${ms} ms)`;
+    } },
+  { name: 'board', description: 'What the page knows: the probe and the chip it found, and whether the serial port is open.',
+    input_schema: none,
+    run: async () => JSON.stringify({ probe: target ? `${target.probe.name} ${target.probe.serial}` : null,
+      chip: target ? { name: target.chip.name, flash: hex8(target.chip.flash ?? 0), flashSize: target.chip.flashSize } : null, serial: !!writer }) },
+  { name: 'list_files', description: 'List a folder of what main.c is built with: /craftcore (craft.h in /craftcore/common, the EFR32 part in /craftcore/fw-efr32), /deps (the EFR32MG22 device headers and CMSIS), /libc/include, /build. Folders end in /.',
+    input_schema: { type: 'object', properties: { dir: { type: 'string' } }, required: ['dir'], additionalProperties: false },
+    run: async ({ dir }) => {
+      const r = await compiler()({ ls: { board: BOARD, dir } });
+      if (!r.ls) throw new Error(r.result ? r.result.log : `${dir} is not a folder`);
+      return r.ls.join('\n') || '(empty)';
+    } },
+  { name: 'read_file', description: 'Read a header or other text file of what main.c is built with, by its path from list_files.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    run: async ({ path }) => {
+      const r = await compiler()({ cat: { board: BOARD, path } });
+      if (r.cat == null) throw new Error(r.result ? r.result.log : `no file ${path}`);
+      return r.cat.length > 60000 ? r.cat.slice(0, 60000) + '\n… (cut at 60000 characters)' : r.cat;
+    } },
+];
+async function system() {
+  const cat = async (path) => (await compiler()({ cat: { board: BOARD, path } })).cat || '';
+  const [header, hello] = [await cat('/craftcore/common/craft.h'), await cat('/app/main.c')];
+  return `You are the programming assistant on a demo web page of craftcore, Hardcraft's open firmware base, with a Silicon Labs xG22 Explorer Kit on the user's desk: an EFR32MG22 (Cortex-M33 at 20 MHz from its own oscillator, no floating-point unit used, 512 kB of flash, 32 kB of RAM). The user writes the C program, main.c, in the page's editor; the page builds it with clang in the browser (under a second), writes it into the chip through the kit's J-Link over WebUSB (only the 8 kB pages that changed), and talks to it over the J-Link's serial port at 115200 baud. The serial port stays open across a write: the chip restarts and answers on it again.
+
+The program is one file, main.c, on craftcore (one line protocol on the serial port: ++ commands, the device's name and serial number from the chip's EUI-64) and Silicon Labs' device headers for the EFR32MG22 (the registers, no SDK: GPIO->P[port].MODEL / DOUT / DIN, CMU, EMU, and so on). Peripheral registers are at their 0x5… addresses, as the headers give them by default; a peripheral's clock is switched on in CMU->CLKEN0 or CLKEN1 before it is used.
+
+How to work:
+- Read the code before changing it (the user edits it too). Make small changes with edit_code; write_code for a new program.
+- Build after each change and fix every error and warning before going on.
+- When the change is meant for the board, use build_and_write, then try it with send_line (and read_lines for what it sends by itself) and say what you saw. When the user asks something the board can answer, ask the board; do not guess readings.
+- If no probe is connected or the serial port is not open, ask the user to press the button (they are on the right of the editor).
+- C only, one file. Include what you use. For a register or function you are not sure of, read the header with list_files and read_file rather than guessing.
+- Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often: the watchdog restarts a chip that does not call it for about four seconds. Never block the loop for long: time things as the example's blink does, not with long waits. Time with craft_ms().
+- Pins: LED0 is PA4 (craft_led()), the serial port PA5 (TX) and PA6 (RX), the debug port PA1 and PA2: leave those alone. printf has no floating point here: print whole numbers, tenths as two integers.
+- The device's own commands go in its command handler, and its ++help text lists them.
+- Answer in the language the user writes in. Be brief: what you changed, and what the board answered.
+
+craft.h:
+\`\`\`c
+${header}\`\`\`
+
+The example the board starts from (hello-efr32's main.c):
+\`\`\`c
+${hello}\`\`\`
+`;
+}
 $('aichat-open').onclick = async (ev) => {
   ev.target.textContent = 'Loading…';
   try {
     const { chat } = await import('../chat.js');
-    const system = async () => {
-      const docs = await Promise.all(['fw-efr32/README.md', 'examples/hello-efr32/README.md', 'examples/hello-efr32/main.c'].map(async (p) => {
-        const r = await fetch('https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/' + p);
-        return r.ok ? `--- ${p}\n${await r.text()}` : '';
-      }));
-      return $('aichat-system').textContent + '\n\nThe documents:\n\n' + docs.join('\n\n');
-    };
-    const tools = [
-      { name: 'send', description: 'Send one line to the board over its serial port and return the lines it answers with (until it is quiet for a moment). For ++watch, the lines that came in that time.',
-        input_schema: { type: 'object', properties: { line: { type: 'string', description: 'The line, such as ++temp' } }, required: ['line'] },
-        run: async ({ line }) => ask(line, /^\+\+watch [1-9]/.test(line) ? 2500 : 600) },
-      { name: 'board', description: 'What the page knows of the board: the probe and the chip it found, and whether the serial port is open.',
-        input_schema: { type: 'object', properties: {} },
-        run: async () => JSON.stringify({ probe: target ? `${target.probe.name} ${target.probe.serial}` : null,
-          chip: target ? { name: target.chip.name, flash: hex8(target.chip.flash ?? 0), flashSize: target.chip.flashSize } : null,
-          serial: !!writer }) },
-    ];
-    chat($('aichat'), { system, tools, effort: 'medium', placeholder: 'Ask the board something…',
-      intro: 'Open the serial port above, then ask: "what is the temperature?", "blink the LED twice a second", "read PC7".' }).focus();
+    chat($('aichat'), { system, tools, effort: 'medium', placeholder: 'What should the board do?',
+      intro: 'Connect the J-Link and open the serial port above, then ask: "blink the LED faster when it is warm", "add a command that reads PB0", "what is the temperature?"' }).focus();
   } catch (e) { ev.target.textContent = 'The chat did not load: ' + e.message; }
 };
 </script>
