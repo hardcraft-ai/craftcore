@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Hardcraft
+//
+// A C editor that colours by meaning, not only by spelling: a plain <textarea> with a coloured copy of the text
+// behind it. Every name is sorted by what it is in this program: a function defined here or one it calls, a type,
+// a macro or constant, a peripheral (GPIO->), a struct member, a global, a parameter or a local of the function the
+// cursor of the reader is in. Names learned from headers (learn()) count as the library's own.
+//
+//   const ed = cedit(textarea);       // the textarea keeps working as before: value, events, undo
+//   ed.learn(headerText);              // types, functions, macros and constants of a header
+//   ed.refresh();                      // after something changed the value (setting .value does it by itself)
+
+const CONTROL = new Set(('if else for while do switch case default break continue return goto sizeof typeof ' +
+  'static const volatile extern inline register restrict struct union enum typedef auto _Static_assert ' +
+  'static_assert __attribute__ asm __asm__ _Alignof alignof').split(' '));
+const TYPES = new Set(('void char short int long unsigned signed float double bool _Bool size_t ssize_t ' +
+  'int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t ptrdiff_t').split(' '));
+const VALUES = new Set(['true', 'false', 'NULL']);
+
+const LEX = /(\/\*[\s\S]*?(?:\*\/|$))|(\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"?)|('(?:\\.|[^'\\\n])*'?)|(0[xX][\da-fA-F]+[uUlL]*|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?[uUlLfF]*|\.\d+[fF]?)|([A-Za-z_]\w*)|(\s+)|(->|\+\+|--|<<=?|>>=?|[<>=!]=|&&|\|\||.)/y;
+
+function lex(text) {
+  const out = [];
+  let m, lineStart = true, pp = null;
+  LEX.lastIndex = 0;
+  while (LEX.lastIndex < text.length && (m = LEX.exec(text))) {
+    const s = m[0];
+    let kind = m[1] || m[2] ? 'com' : m[3] || m[4] ? 'str' : m[5] ? 'num' : m[6] ? 'id' : m[7] ? 'ws' : 'p';
+    if (kind === 'p' && s === '#' && lineStart) {
+      // a preprocessor line: the directive, then its words as code (#include's <file> as a string)
+      const d = /\s*(\w+)/y; d.lastIndex = LEX.lastIndex;
+      const dm = d.exec(text);
+      out.push({ s, kind: 'pp' });
+      if (dm) { out.push({ s: dm[0], kind: 'pp', dir: dm[1] }); LEX.lastIndex = d.lastIndex; pp = dm[1]; }
+      if (pp === 'include') {
+        const f = /(\s*)(<[^>\n]*>?)/y; f.lastIndex = LEX.lastIndex;
+        const fm = f.exec(text);
+        if (fm) { if (fm[1]) out.push({ s: fm[1], kind: 'ws' }); out.push({ s: fm[2], kind: 'str' }); LEX.lastIndex = f.lastIndex; }
+      }
+      lineStart = false;
+      continue;
+    }
+    if (kind === 'ws' && s.includes('\n')) { lineStart = true; pp = null; }
+    else if (kind !== 'ws' && kind !== 'com') lineStart = false;
+    out.push({ s, kind, pp });
+  }
+  return out;
+}
+
+const isCaps = (s) => /^[A-Z][A-Z0-9_]*$/.test(s) && /[A-Z]/.test(s) && s.length > 1;
+
+// What a piece of C declares: types, functions, macros, constants; with the program's own also globals, each
+// function's parameters and locals, and where each function's body runs.
+// int a = 1, *b, c[4];  the names after the first: right after a ',' (and '*'s) at the declaration's own level
+function more(code, i, add) {
+  for (let j = i + 1, d = 0; j < code.length; j++) {
+    const c = code[j];
+    if (c.s === '(' || c.s === '[' || c.s === '{') d++;
+    else if (c.s === ')' || c.s === ']' || c.s === '}') { if (--d < 0) return; }
+    else if (c.s === ';' && d === 0) return;
+    else if (c.s === ',' && d === 0) {
+      let x = j + 1;
+      while (/^(\*|const|volatile|restrict)$/.test(code[x]?.s || '')) x++;
+      if (code[x]?.kind === 'id' && /^[=;,\[)]$/.test(code[x + 1]?.s || '')) { add(code[x]); j = x; }
+    }
+  }
+}
+
+function study(toks) {
+  const code = toks.filter((t) => t.kind !== 'ws' && t.kind !== 'com');
+  const k = { types: new Set(), funcs: new Set(), macros: new Set(), consts: new Set(), globals: new Set(), bodies: [] };
+  const typeish = (j) => {
+    // is the token at j the end of a type (so the name after it is being declared)?
+    while (j >= 0 && /^(\*|const|volatile|restrict)$/.test(code[j].s)) j--;
+    if (j < 0) return false;
+    const t = code[j];
+    return t.kind === 'id' && (TYPES.has(t.s) || k.types.has(t.s) || /_t$|_TypeDef$/.test(t.s) || (code[j - 1] && /^(struct|union|enum)$/.test(code[j - 1].s)));
+  };
+  let depth = 0, paren = 0;
+  for (let i = 0; i < code.length; i++) {
+    const t = code[i], n = code[i + 1], p = code[i - 1];
+    if (t.kind === 'pp' && t.dir === 'define' && n && n.kind === 'id') { k.macros.add(n.s); n.def = true; i++; continue; }
+    if (t.pp) continue;
+    if (t.s === '{') depth++;
+    else if (t.s === '}') depth = Math.max(0, depth - 1);
+    else if (t.s === '(') paren++;
+    else if (t.s === ')') paren = Math.max(0, paren - 1);
+    if (t.kind !== 'id') continue;
+    if (/^(struct|union|enum)$/.test(t.s) && n && n.kind === 'id') k.types.add(n.s);
+    if (t.s === 'enum') {
+      // enum { A, B = 2, C }: the names that start each item are constants
+      let j = i + 1;
+      while (j < code.length && code[j].s !== '{' && code[j].s !== ';') j++;
+      if (code[j] && code[j].s === '{') {
+        for (let d = 0, start = true; ++j < code.length;) {
+          const c = code[j];
+          if (c.s === '(' || c.s === '{') d++;
+          else if (c.s === ')') d--;
+          else if (c.s === '}') { if (d === 0) break; d--; }
+          else if (c.s === ',' && d === 0) start = true;
+          else if (start && c.kind === 'id') { k.consts.add(c.s); c.def = true; start = false; }
+          else start = false;
+        }
+      }
+    }
+    if (t.s === 'typedef') {
+      // the typedef's name: the last name before its ';', or the one in ( *name ) for a function pointer
+      let j = i, d = 0, b = 0, name = null, fp = null;
+      for (; ++j < code.length;) {
+        const c = code[j];
+        if (c.s === '{') { d++; b++; }
+        else if (c.s === '}') { d--; b--; }
+        else if (c.s === '(') { if (b === 0 && !fp && code[j + 1]?.s === '*' && code[j + 2]?.kind === 'id') fp = code[j + 2]; d++; }
+        else if (c.s === ')') d--;
+        else if (c.s === ';' && d === 0) break;
+        else if (d === 0 && c.kind === 'id') name = c;
+      }
+      if (fp) name = fp;
+      if (name) { k.types.add(name.s); name.def = true; }
+      i = j;
+      continue;
+    }
+    if (n && n.s === '(' && depth === 0 && paren === 0 && !CONTROL.has(t.s) && !TYPES.has(t.s)) {
+      // a function at file level: find its ')' and see whether a body follows
+      let j = i + 1, d = 0;
+      const params = [];
+      for (; j < code.length; j++) {
+        const c = code[j];
+        if (c.s === '(') d++;
+        else if (c.s === ')') { if (--d === 0) break; }
+        else if (c.kind === 'id' && d === 1 && /^[,)\[]$/.test(code[j + 1]?.s || '') && typeish(j - 1)) params.push(c.s);
+      }
+      if (!typeish(i - 1) && !(p && p.kind === 'id' && !CONTROL.has(p.s)) && !(p && p.s === '*')) continue;
+      k.funcs.add(t.s); t.def = true;
+      if (code[j + 1] && code[j + 1].s === '{') {
+        let e = j + 1, b = 0;
+        for (; e < code.length; e++) { if (code[e].s === '{') b++; else if (code[e].s === '}' && --b === 0) break; }
+        const locals = new Set();
+        for (let x = j + 2; x < e; x++) {
+          const c = code[x];
+          if (c.kind === 'id' && !c.pp && /^[=;,\[)]$/.test(code[x + 1]?.s || '') && typeish(x - 1) && !CONTROL.has(c.s)) { locals.add(c.s); c.def = true; more(code, x, (m) => { locals.add(m.s); m.def = true; }); }
+        }
+        k.bodies.push({ from: code[j + 1], to: code[e], params: new Set(params), locals });
+      }
+      continue;
+    }
+    if (depth === 0 && paren === 0 && n && /^[=;,\[]$/.test(n.s) && typeish(i - 1) && !CONTROL.has(t.s)) { k.globals.add(t.s); t.def = true; more(code, i, (m) => { k.globals.add(m.s); m.def = true; }); }
+  }
+  return k;
+}
+
+function classify(toks, own, lib) {
+  let body = null, bi = 0;
+  const code = toks.filter((t) => t.kind !== 'ws' && t.kind !== 'com');
+  const bodies = own.bodies;
+  for (let i = 0; i < code.length; i++) {
+    const t = code[i];
+    if (bodies[bi] && t === bodies[bi].from) body = bodies[bi];
+    if (body && t === body.to) { body = null; bi++; }
+    if (t.kind !== 'id') continue;
+    const p = code[i - 1], n = code[i + 1], s = t.s;
+    let c = '';
+    if (t.pp === 'define' && t.def) c = 'mac';
+    else if (VALUES.has(s)) c = 'num';
+    else if (TYPES.has(s)) c = 'typ';
+    else if (CONTROL.has(s)) c = 'kw';
+    else if (p && (p.s === '->' || p.s === '.')) c = 'mem';
+    else if (body && body.params.has(s)) c = 'par';
+    else if (body && body.locals.has(s)) c = 'loc';
+    else if (own.types.has(s) || lib.types.has(s) || /_t$|_TypeDef$/.test(s)) c = 'typ';
+    else if (own.funcs.has(s)) c = 'fn';
+    else if (lib.funcs.has(s) || (/^craft_/.test(s) && n && n.s === '(')) c = 'api';
+    else if (own.macros.has(s) || lib.macros.has(s) || own.consts.has(s) || lib.consts.has(s)) c = n && n.s === '->' ? 'per' : 'mac';
+    else if (own.globals.has(s)) c = 'glo';
+    else if (isCaps(s)) c = n && n.s === '->' ? 'per' : 'mac';
+    else if (n && n.s === '(') c = 'call';
+    t.c = c + (t.def ? ' def' : '');
+  }
+}
+
+const esc = (s) => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+
+export function render(text, lib) {
+  const toks = lex(text);
+  const own = study(toks);
+  classify(toks, own, lib);
+  let h = '';
+  for (const t of toks) {
+    const c = t.kind === 'id' ? t.c : t.kind === 'ws' || t.kind === 'p' ? '' : t.kind;
+    h += c ? `<span class="c-${c.replace(' ', ' c-')}">${esc(t.s)}</span>` : esc(t.s);
+  }
+  return h + '\n';
+}
+
+export function cedit(area) {
+  const lib = { types: new Set(), funcs: new Set(), macros: new Set(), consts: new Set(), globals: new Set(), bodies: [] };
+  const box = document.createElement('div');
+  box.className = 'cedit';
+  const pre = document.createElement('pre');
+  pre.setAttribute('aria-hidden', 'true');
+  area.replaceWith(box);
+  box.append(pre, area);
+  let queued = false;
+  const draw = () => { queued = false; pre.innerHTML = render(area.value, lib); sync(); };
+  const refresh = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
+  const sync = () => { pre.scrollTop = area.scrollTop; pre.scrollLeft = area.scrollLeft; };
+  // setting .value from code (the example, Claude's edits) draws again too
+  const own = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  Object.defineProperty(area, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, v); refresh(); } });
+  area.addEventListener('input', refresh);
+  area.addEventListener('scroll', sync);
+  new ResizeObserver(sync).observe(area);
+  refresh();
+  return {
+    refresh,
+    learn(text) {
+      const k = study(lex(text));
+      for (const key of ['types', 'funcs', 'macros', 'consts']) for (const x of k[key]) lib[key].add(x);
+      refresh();
+    },
+  };
+}

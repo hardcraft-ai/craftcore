@@ -187,8 +187,27 @@ figure.arkki img { display: block; width: 100%; min-width: 640px; height: auto; 
 .editori button:disabled { opacity: .45; cursor: default; }
 #buildinfo { font: 13px/1.3 var(--mono); color: var(--himmea); }
 #buildinfo.virhe { color: #c0392b; } #buildinfo.ok { color: var(--korostus); }
-#src { flex: 1; min-height: 64vh; margin: 0; padding: 14px 16px; border: 0; resize: vertical; outline: none; background: var(--pinta);
-  color: var(--teksti); font: 13.5px/1.55 var(--mono); tab-size: 4; white-space: pre; overflow: auto; }
+/* the editor: the textarea's text is clear, the coloured copy behind it shows (cedit.js) */
+.cedit { position: relative; flex: 1; display: flex; flex-direction: column; background: var(--pinta); min-height: 64vh; }
+.cedit pre, #src { margin: 0; padding: 14px 16px; border: 0; font: 13.5px/1.55 var(--mono); tab-size: 4; white-space: pre;
+  letter-spacing: 0; word-spacing: 0; font-variant-ligatures: none; }
+.cedit pre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--teksti); }
+#src { position: relative; flex: 1; min-height: 64vh; resize: vertical; outline: none; background: transparent; color: transparent;
+  caret-color: var(--teksti); overflow: auto; }
+#src::selection { background: color-mix(in srgb, var(--korostus) 28%, transparent); color: transparent; }
+:root { --c-kw: #8a3ffc; --c-typ: #0b7285; --c-fn: #1d5fbf; --c-api: #1f9d5c; --c-call: #3d63a8; --c-mac: #a35a00;
+        --c-per: #c2410c; --c-mem: #7c5e10; --c-glo: #b02a5b; --c-par: #6b46c1; --c-loc: #1b1b1a; --c-num: #b8325f;
+        --c-str: #2e7d32; --c-com: #8a897f; --c-pp: #8a3ffc; }
+@media (prefers-color-scheme: dark) {
+  :root { --c-kw: #c4a2ff; --c-typ: #5fd0e0; --c-fn: #7fb0ff; --c-api: #45d68a; --c-call: #9bb7ea; --c-mac: #f0ad5c;
+          --c-per: #ff8a50; --c-mem: #e0c46c; --c-glo: #ff7aa8; --c-par: #b79cff; --c-loc: #ecebe6; --c-num: #ff8fb3;
+          --c-str: #93d394; --c-com: #85847d; --c-pp: #c4a2ff; }
+}
+.c-kw { color: var(--c-kw); } .c-typ { color: var(--c-typ); } .c-fn { color: var(--c-fn); } .c-api { color: var(--c-api); }
+.c-call { color: var(--c-call); } .c-mac { color: var(--c-mac); } .c-per { color: var(--c-per); font-weight: 600; }
+.c-mem { color: var(--c-mem); } .c-glo { color: var(--c-glo); } .c-par { color: var(--c-par); font-style: italic; }
+.c-loc { color: var(--c-loc); } .c-num { color: var(--c-num); } .c-str { color: var(--c-str); }
+.c-com { color: var(--c-com); font-style: italic; } .c-pp { color: var(--c-pp); } .c-def { font-weight: 700; }
 .penkki .paneeli { align-content: start; }
 .penkki .loki { height: auto; min-height: 16rem; flex: 1; }
 .nopeat { display: flex; flex-wrap: wrap; gap: 6px; }
