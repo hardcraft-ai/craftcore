@@ -64,7 +64,8 @@ const stm32f0 = {
     const half = Array.from(new Uint16Array(padded.buffer));
     await t.write32(FLASH + 0x0c, 0x34);
     await t.write32(FLASH + 0x10, 1);
-    await t.write(addr, half, 1);
+    // A half-word takes the flash some 40-70 µs: idle clocks after each one (at 4 MHz) save a WAIT and its round trip
+    await t.write(addr, half, 1, true, 240);
     await until(t, FLASH + 0x0c, 1, 0, 'write');
     await t.write32(FLASH + 0x10, 0);
     const sr = await t.read32(FLASH + 0x0c);
