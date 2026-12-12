@@ -155,6 +155,22 @@ for path, data in files.items():
         files[path] = data
 files["/app/main.c"] = open(source, "rb").read()
 
+INCLUDE_LD = re.compile(r'^(\s*INCLUDE\s+)"?([^"\s]+)"?', re.M)
+
+
+def linker_script(path, libdirs):
+    """Adds a linker script and the scripts it INCLUDEs (looked for beside it, then in the link's -L folders, as ld
+    does); each INCLUDE is rewritten to the bundle's path of what it found. The SDK's RP2350 scripts include the
+    flash size the build generates."""
+    def found(m):
+        name = m.group(2)
+        for d in [os.path.dirname(path), *[os.path.join(B, l) for l in libdirs]]:
+            if os.path.exists(os.path.join(d, name)):
+                return f'{m.group(1)}"{linker_script(os.path.join(d, name), libdirs)}"'
+        sys.exit(f"bundle: {path} includes {name}, which is in none of its folders")
+    return add(path, INCLUDE_LD.sub(found, open(path).read()).encode())
+
+
 # ---- link: what gcc's driver hands its linker, for ld.lld
 la = shlex.split(link_cmd)
 own = next(x for x in la if x.endswith(a.source + ".o") or x.endswith(a.source + ".obj"))
@@ -185,11 +201,7 @@ for i, x in enumerate(ca):
         ldflags.append(to)
         continue
     if x.startswith("--script="):
-        script = os.path.join(B, x.split("=", 1)[1])
-        text = open(script).read()
-        if "INCLUDE" in text:
-            sys.exit("bundle: a linker script with INCLUDE is not handled yet")
-        ldflags.append("--script=" + add(script))
+        ldflags.append("--script=" + linker_script(os.path.join(B, x.split("=", 1)[1]), libdirs))
         continue
     if x.endswith((".o", ".obj")):
         path = os.path.join(B, x)

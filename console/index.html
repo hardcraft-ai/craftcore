@@ -85,7 +85,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the Pico on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -720,7 +720,7 @@ $('buildinstall').onclick = async () => {
       });
       if (!target) return log('not installed', 'i');
     }
-    if (target.chip !== r.chip) return log(`that Pico is an ${target.chip.toUpperCase()}; this was built for an ${r.chip.toUpperCase()}`, 'e');
+    if (target.chip !== r.chip) return log(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico or Pico W' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board above and build again`, 'e');
     $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
     const w = await writeUf2(target.device, target.chip, r.uf2, (f) => (bar.value = f), true);
     const t1 = performance.now();

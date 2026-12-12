@@ -1,7 +1,7 @@
 name: console
 
 # The console (console/index.html) and the hello firmware it offers for a first try (examples/hello), built for
-# every Pico, with what the console's compiler needs to build hello's main.c in the browser (an RP2040's bundle, by
+# every Pico, with what the console's compiler needs to build hello's main.c in the browser (each board's bundle, by
 # tools/webcc/bundle.py, and the compiler of the webcc workflow's release), and what its chat with Claude needs (chat.js and
 # the Anthropic SDK as one module, tools/chat/build.sh). Pull requests and branches build the
 # firmware; main also publishes the page with the files on GitHub Pages, so that https://hardcraft-ai.github.io/craftcore/
@@ -51,7 +51,6 @@ jobs:
           ls -l fw
       # What the browser needs to build main.c for this board, when the compiler of this recipe is published
       - name: browser bundle
-        if: matrix.board == 'pico' || matrix.board == 'pico_w'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

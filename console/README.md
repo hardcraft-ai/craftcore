@@ -24,7 +24,9 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   a change builds in a fraction of a second. **Build and install** then puts it on the Pico on USB: into BOOTSEL,
   only the flash sectors that changed are written (the user's object is linked last, so that a change moves little),
   and the console connects again. Errors come from clang, with its line and column. The compiler (about 20 MB) and
-  the bundle (2 to 4 MB) are loaded once. How both are made: [tools/webcc](../tools/webcc). Pico and Pico W so far.
+  the bundle (2 to 4 MB) are loaded once. How both are made: [tools/webcc](../tools/webcc). Pico, Pico W, Pico 2 and
+  Pico 2 W; on a Pico 2 the program goes on alone (no update bootloader there yet), with the block the RP2350's
+  erratum E10 asks for in the downloadable `.uf2`.
 - **AI:** a chat with Claude beside the editor ([chat.js](chat.js)) that does what the user would: reads and edits
   `main.c`, builds it, installs it on the Pico, sends lines to the device and reads what it answers, and reads the
   headers of the bundle (craftcore, the Pico SDK) rather than guessing an API. It runs on the visitor's own Anthropic

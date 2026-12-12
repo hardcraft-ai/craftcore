@@ -287,8 +287,19 @@ function uf2(pieces, family) {
   });
   return out;
 }
+// For an RP2350, a block before the image as the SDK's own .uf2 has it: the RP2350's erratum E10 (a drive copy may
+// otherwise land in a partition instead of where its addresses say). A block of its own family, at the top of flash,
+// with 0xef bytes and an extension tag; the console's own writing over USB leaves it out (another family).
+function absolute() {
+  const b = new Uint8Array(512).fill(0), v = new DataView(b.buffer);
+  [0x0A324655, 0x9E5D5157, 0xa000, 0x10ffff00, 256, 0, 2, 0xe48bff57].forEach((x, i) => v.setUint32(4 * i, x >>> 0, true));
+  b.fill(0xef, 32, 288); b.set([0x04, 0xe3, 0x57, 0x99], 288); v.setUint32(508, 0x0AB16F30, true);
+  return b;
+}
+function withAbsolute(u) { const out = new Uint8Array(512 + u.length); out.set(absolute()); out.set(u, 512); return out; }
 async function pack(meta, fs, app) {
-  if (!meta.boot) return { uf2: uf2([[0, app]], FAMILY[meta.chip]) };     // a board without the update bootloader
+  // a board without the update bootloader: the program alone
+  if (!meta.boot) { const u = uf2([[0, app]], FAMILY[meta.chip]); return { uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u }; }
   if (app.length > MANIFEST_OFFSET) throw new Error(`the program is ${app.length} bytes, the limit is ${MANIFEST_OFFSET}`);
   const bootFile = fs.get(meta.boot), boot = new Uint8Array(BOOT_SIZE).fill(0xff);
   boot.set(bootFile); boot.set(ascii(meta.bootVersion || '1', 16), BOOT_VERSION_AT);
