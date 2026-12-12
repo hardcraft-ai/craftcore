@@ -1,0 +1,21 @@
+WASI's stat has no block size, so raw_fd_ostream wrote unbuffered: an object file went out a few bytes per call
+to the host. Buffer 64 kB instead.
+
+diff --git a/llvm/lib/Support/raw_ostream.cpp b/llvm/lib/Support/raw_ostream.cpp
+index fe07aed33..8b729a33b 100644
+--- a/llvm/lib/Support/raw_ostream.cpp
++++ b/llvm/lib/Support/raw_ostream.cpp
+@@ -851,7 +851,12 @@ size_t raw_fd_ostream::preferred_buffer_size() const {
+   // the complexity.
+   if (S_ISCHR(statbuf.st_mode) && is_displayed())
+     return 0;
+-  // Return the preferred block size.
++  // Return the preferred block size. WASI's stat has none: buffer anyway,
++  // or every few bytes is a call out to the host.
++#if defined(__wasi__)
++  if (statbuf.st_blksize == 0)
++    return 64 * 1024;
++#endif
+   return statbuf.st_blksize;
+ #endif
+ }

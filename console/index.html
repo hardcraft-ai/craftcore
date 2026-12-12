@@ -53,6 +53,14 @@
   .boards a:hover { border-color: var(--accent); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
   #progress { width: 100%; height: 8px; display: none; }
+  #code { flex: 1.4; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--line); }
+  #code[hidden] { display: none; }
+  #code .bar { display: flex; gap: 8px; align-items: center; padding: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  #code .bar .grow { flex: 1; }
+  #buildinfo { color: var(--muted); font-size: 14px; }
+  #src { flex: 1; min-height: 160px; margin: 0; padding: 12px 16px; border: 0; resize: none; outline: none; background: var(--panel);
+         color: var(--fg); font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; white-space: pre; }
+  #log { min-height: 120px; }
   .warn { color: var(--err); }
 </style>
 </head>
@@ -67,9 +75,22 @@
   <button class="primary" id="usb">Connect USB</button>
   <button id="ble">Bluetooth</button>
   <button class="primary" id="net" hidden>Connect</button>
+  <button id="codebtn" title="Write the Pico's program here: compiled in this browser and installed over USB">Code</button>
 </header>
 <main>
   <section class="term">
+    <div id="code" hidden>
+      <div class="bar">
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option></select>
+        <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
+        <button class="primary" id="buildinstall" title="Build, then write it onto the Pico on USB (Ctrl+Enter)">Build and install</button>
+        <span id="buildinfo"></span>
+        <span class="grow"></span>
+        <a id="dl" hidden download>.uf2</a>
+        <button id="example" title="Start again from hello's main.c">Example</button>
+      </div>
+      <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="main.c"></textarea>
+    </div>
     <pre id="log" aria-live="polite"><span class="i">Connect a device. Lines go to it as you type them; lines starting with ++ are commands of a Hardcraft device.
 </span></pre>
     <div class="quick" id="quick"></div>
@@ -110,6 +131,11 @@
     </ol>
     <p class="muted">Nothing is installed: the file is the Pico's whole program, and the browser talks to its USB port.
       <a href="https://github.com/hardcraft-ai/craftcore/tree/main/examples/hello">Its source</a> is short; make it yours.</p>
+
+    <h2>Write your own</h2>
+    <p class="muted"><b>Code</b> opens hello's <code>main.c</code>. <b>Build</b> compiles it with clang in this browser and links it
+      with the rest of the firmware (the Pico SDK and craftcore, built beforehand); nothing is sent anywhere. <b>Build and install</b>
+      then writes it onto the Pico: only the parts of the flash that changed. The compiler is about 20 MB, loaded once.</p>
 
     <h2>Firmware</h2>
     <div class="row">
@@ -353,13 +379,14 @@ $('line').onkeydown = (ev) => {
 
 // ---------------------------------------------------------------- firmware
 // A Pico on USB (Pico SDK's USB serial) restarts into its drive when its port is opened at 1200 baud and closed.
-$('bootsel').onclick = async () => {
+async function toBootsel(quiet = false) {
   const port = link.port;
-  if (craft) { const r = await ask('++bootsel', { wait: 800 }); if (r && r.startsWith('ok')) { await disconnect(); log('the Pico restarts as a drive: drop a .uf2 file on it', 'i'); return; } }
+  if (craft) { const r = await ask('++bootsel', { wait: 800 }); if (r && r.startsWith('ok')) { await disconnect(); if (!quiet) log('the Pico restarts as a drive: drop a .uf2 file on it', 'i'); return; } }
   await disconnect();
-  try { await port.open({ baudRate: 1200 }); await new Promise((r) => setTimeout(r, 100)); await port.close(); log('asked for the drive (1200 baud): it appears in a moment if the device runs the Pico SDK', 'i'); }
+  try { await port.open({ baudRate: 1200 }); await new Promise((r) => setTimeout(r, 100)); await port.close(); if (!quiet) log('asked for the drive (1200 baud): it appears in a moment if the device runs the Pico SDK', 'i'); }
   catch (e) { log(e.message, 'e'); }
-};
+}
+$('bootsel').onclick = () => toBootsel();
 
 $('update').onclick = () => $('fwfile').click();
 $('fwfile').onchange = async () => {
@@ -405,22 +432,28 @@ async function update(fw) {
   const port = link.port;
   await reply('++fw install', 3000);
   await disconnect('installing: the device restarts with the new program…');
-  // The same port comes back once the device is up again; this page may open it without asking.
-  for (let i = 0; i < 90 && !link; i++) {
-    await new Promise((ok) => setTimeout(ok, 1000));
-    const again = (await navigator.serial.getPorts()).find((p) => p === port) || (await navigator.serial.getPorts())[0];
-    if (!again) continue;
-    try { link = await openUsb(again, +$('baud').value); } catch { link = null; }
-  }
-  if (!link) throw new Error('the device did not come back on USB; connect it again and see ++fw');
-  state('connected');
-  link.done.then(() => { if (link && link.port === port) disconnect('the device went away'); });
+  if (!(await reconnect(port, 90000))) throw new Error('the device did not come back on USB; connect it again and see ++fw');
   const id = await ask('++id', { wait: 3000 });
   if (!id || !id.includes(`fw-pico ${version}`)) throw new Error('the new program is not running: ' + (id || 'no answer') + '. The previous one comes back by itself.');
   log(id);
   r = await reply('++fw confirm');
   log('confirmed: ' + (r || ''), 'i');
   await hello(true);
+}
+
+// The same port comes back once the device is up again; this page may open it without asking.
+async function reconnect(port, ms) {
+  for (const end = performance.now() + ms; !link && performance.now() < end;) {
+    await new Promise((ok) => setTimeout(ok, 250));
+    const ports = await navigator.serial.getPorts(), again = ports.find((p) => p === port) || ports[0];
+    if (!again) continue;
+    try { link = await openUsb(again, +$('baud').value); } catch { link = null; }
+  }
+  if (!link) return false;
+  state('connected');
+  const l = link;
+  link.done.then(() => { if (link === l) disconnect('the device went away'); });
+  return true;
 }
 
 // ---------------------------------------------------------------- installing on a Pico in BOOTSEL
@@ -483,14 +516,20 @@ async function picoboot(device) {
   };
 }
 
-async function writeUf2(device, chip, uf2, progress = () => {}) {
+// skipSame: a sector that already reads as wanted is left alone (a rebuilt program changes only some of them)
+async function writeUf2(device, chip, uf2, progress = () => {}, skipSame = false) {
   const sectors = uf2Sectors(uf2, chip);
   const pb = await picoboot(device);
   try {
     await pb.exclusive();
     await pb.exitXip();
-    let n = 0;
+    let n = 0, written = 0;
     for (const [at, data] of sectors) {
+      if (skipSame) {
+        const now = await pb.read(at, 4096);
+        if (!now.some((x, i) => x !== data[i])) { progress(++n / sectors.length); continue; }
+      }
+      written++;
       await pb.erase(at, 4096);
       for (let i = 0; i < 4096; i += 256) await pb.write(at + i, data.subarray(i, i + 256));
       const back = await pb.read(at, 4096);
@@ -498,7 +537,7 @@ async function writeUf2(device, chip, uf2, progress = () => {}) {
       progress(++n / sectors.length);
     }
     await pb.reboot(chip);
-    return sectors.length * 4;
+    return { kb: sectors.length * 4, written, sectors: sectors.length };
   } finally { await pb.close(); }
 }
 // picoboot end
@@ -515,7 +554,7 @@ async function install(device, chip, uf2, what) {
   try {
     log(`installing ${what} on the ${chip.toUpperCase()}…`, 'i');
     const t0 = performance.now();
-    const kb = await writeUf2(device, chip, uf2, (f) => (bar.value = f));
+    const { kb } = await writeUf2(device, chip, uf2, (f) => (bar.value = f));
     log(`written and checked: ${kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The Pico restarts with it; press Connect USB.`, 'i');
   } catch (e) {
     log('install: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows this needs a driver for the Pico\'s boot interface: drop the file on the drive instead)' : ''), 'e');
@@ -548,17 +587,135 @@ $('uf2file').onchange = async () => {
   catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
 
+// ---------------------------------------------------------------- code: build in this browser, install over USB
+// webcc.js runs clang and lld (WebAssembly) in a worker on the board's bundle; the result is packed as a .fw and a
+// .uf2, and the .uf2 goes onto the Pico through its boot ROM, sector by sector, only those that changed.
+let cc = null, built = null, ccWaiting = null;
+function compiler() {
+  if (!cc) {
+    cc = new Worker('webcc.js');
+    cc.onmessage = ({ data }) => {
+      if (data.progress) $('buildinfo').textContent = data.progress;
+      else if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w(data); }
+    };
+    cc.onerror = (e) => { log('compiler: ' + (e.message || 'failed to start'), 'e'); if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w({ result: { ok: false, log: '' } }); } };
+  }
+  return (msg) => new Promise((ok) => { ccWaiting = ok; cc.postMessage(msg); });
+}
+const board = () => $('board').value;
+$('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
+$('board').onchange = () => { localStorage.setItem('craft-code-board', board()); built = null; $('dl').hidden = true; };
+
+async function example() {
+  $('buildinfo').textContent = 'loading…';
+  const { example: text } = await compiler()({ example: board() });
+  $('buildinfo').textContent = '';
+  return text;
+}
+$('codebtn').onclick = async () => {
+  $('code').hidden = !$('code').hidden;
+  $('codebtn').classList.toggle('primary', !$('code').hidden);
+  if ($('code').hidden) return;
+  const saved = localStorage.getItem('craft-code');
+  if (saved) $('src').value = saved;
+  else $('src').value = (await example()) || '';
+  $('src').focus();
+};
+$('example').onclick = async () => {
+  if ($('src').value.trim() && !confirm('Replace your code with the example?')) return;
+  $('src').value = (await example()) || ''; localStorage.setItem('craft-code', $('src').value);
+};
+let saveTimer = 0;
+$('src').oninput = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => localStorage.setItem('craft-code', $('src').value), 400); built = null; };
+$('src').onkeydown = (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (ev.key === 'Tab' && !mod) { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
+  else if (mod && ev.key === 's') { ev.preventDefault(); $('build').click(); }
+  else if (mod && ev.key === 'Enter') { ev.preventDefault(); $('buildinstall').click(); }
+};
+
+async function buildNow() {
+  localStorage.setItem('craft-code', $('src').value);
+  $('build').disabled = $('buildinstall').disabled = true;
+  try {
+    const t0 = performance.now();
+    const { result: r } = await compiler()({ build: { board: board(), source: $('src').value } });
+    const t = r.times || {}, ms = (x) => `${Math.round(x || 0)} ms`;
+    if (r.log && r.log.trim()) log(r.log.trim(), r.ok ? 'i' : 'e');
+    if (!r.ok) { $('buildinfo').textContent = 'did not build'; $('dl').hidden = true; built = null; return null; }
+    $('buildinfo').textContent = `built: ${Math.round(r.size / 1024)} kB, compile ${ms(t.compile)}, link ${ms(t.link)}`;
+    log(`built for the ${$('board').selectedOptions[0].text} in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.size} bytes (compile ${ms(t.compile)}, link ${ms(t.link)})`, 'i');
+    if ($('dl').href) URL.revokeObjectURL($('dl').href);
+    $('dl').href = URL.createObjectURL(new Blob([r.uf2])); $('dl').download = `main-${board()}.uf2`; $('dl').hidden = false;
+    built = { ...r, board: board() };
+    return built;
+  } finally { $('build').disabled = $('buildinstall').disabled = false; }
+}
+$('build').onclick = () => buildNow();
+
+// A Pico in BOOTSEL this page was allowed to use before
+async function allowedBootsel() {
+  if (!navigator.usb) return null;
+  const d = (await navigator.usb.getDevices()).find((x) => x.vendorId === PICO_VID && BOOT_PID[x.productId]);
+  return d ? { device: d, chip: BOOT_PID[d.productId] } : null;
+}
+$('buildinstall').onclick = async () => {
+  if (busy) return;
+  if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer, or download the .uf2 and drop it on the drive.', 'e');
+  // The device on USB tells which board it is: a program for another one does not go on it
+  if (link && link.kind === 'usb' && craft) {
+    const fw = await ask('++fw', { wait: 1000, match: (l) => /^fw-/.test(l) });
+    const m = fw && fw.match(/\((\w+)\)/);
+    if (m && m[1] !== board() && $('board').querySelector(`option[value="${m[1]}"]`)) {
+      log(`the Pico on USB is a ${m[1]}: building for it`, 'i'); $('board').value = m[1]; $('board').onchange();
+    }
+  }
+  const r = built && built.board === board() ? built : await buildNow();
+  if (!r) return;
+  busy = true;
+  const bar = $('progress');
+  try {
+    const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
+    let target = await allowedBootsel();
+    if (!target && link && link.kind === 'usb') {
+      $('buildinfo').textContent = 'restarting the Pico into BOOTSEL…';
+      await toBootsel(true);
+      for (let i = 0; i < 40 && !target; i++) { await new Promise((ok) => setTimeout(ok, 200)); target = await allowedBootsel(); }
+    }
+    if (!target) {
+      // The first time, the browser asks which device: that needs a click
+      log('choose the Pico in BOOTSEL (RP2 Boot) to allow this page to write it; next time it goes by itself', 'i');
+      target = await new Promise((ok) => {
+        const b = document.createElement('button'); b.textContent = 'Choose the Pico'; b.className = 'primary';
+        b.onclick = async () => { b.remove(); try { ok(await bootselDevice()); } catch { ok(null); } };
+        $('buildinfo').replaceChildren(b);
+      });
+      if (!target) return log('not installed', 'i');
+    }
+    if (target.chip !== r.chip) return log(`that Pico is an ${target.chip.toUpperCase()}; this was built for an ${r.chip.toUpperCase()}`, 'e');
+    $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
+    const w = await writeUf2(target.device, target.chip, r.uf2, (f) => (bar.value = f), true);
+    const t1 = performance.now();
+    log(`installed: ${w.written} of ${w.sectors} flash sectors changed, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
+    $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
+    if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
+    else log('the Pico restarts with it: Connect USB', 'i');
+  } catch (e) { log('install: ' + e.message, 'e'); }
+  finally { busy = false; bar.style.display = 'none'; }
+};
+
 // ---------------------------------------------------------------- what this browser can do
 const can = [('serial' in navigator) && 'USB', navigator.bluetooth && 'Bluetooth'].filter(Boolean);
 if (!can.length) $('support').innerHTML = '<span class="warn">This browser cannot reach a serial port or Bluetooth.</span> Open this page in Chrome or Edge on a computer.';
 if (!('serial' in navigator)) { $('usb').disabled = true; $('baud').disabled = true; }
 if (!navigator.bluetooth) $('ble').disabled = true;
 if (!navigator.usb) $('install').disabled = $('installfile').disabled = true;
+if (typeof WebAssembly !== 'object' || typeof Worker !== 'function' || typeof DecompressionStream !== 'function') $('codebtn').hidden = true;
 // Served by a device itself (plain http, not this computer): connect to it over its WebSocket, and leave out what
 // needs USB or Bluetooth
 const serving = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 if (serving) {
-  for (const id of ['usb', 'ble', 'baud', 'offline']) $(id).hidden = true;
+  for (const id of ['usb', 'ble', 'baud', 'offline', 'codebtn']) $(id).hidden = true;
   $('net').hidden = $('netinfo').hidden = false;
   $('support').textContent = 'Any browser that runs this page.';
   $('net').onclick = async () => {
@@ -566,6 +723,15 @@ if (serving) {
     try { link = await openNet(); state('connected'); await hello(); } catch (e) { log(e.message, 'e'); }
   };
   $('net').click();
+}
+// The compiler and the boards' bundles are on the site when they have been built: Code only then, for those boards
+if (!$('codebtn').hidden && !serving) {
+  const have = (f) => fetch(f, { method: 'HEAD' }).then((r) => r.ok, () => false);
+  have('cc/llvm.wasm.gz').then(async (ok) => {
+    if (!ok) return ($('codebtn').hidden = true);
+    for (const o of [...$('board').options]) if (!(await have(`cc/${o.value}.pack.gz`))) o.remove();
+    if (!$('board').options.length) $('codebtn').hidden = true;
+  });
 }
 showMine();
 state('not connected');

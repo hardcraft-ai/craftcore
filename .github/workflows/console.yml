@@ -1,8 +1,10 @@
 name: console
 
 # The console (console/index.html) and the hello firmware it offers for a first try (examples/hello), built for
-# every Pico. Pull requests and branches build the firmware; main also publishes the page with the files on
-# GitHub Pages, so that https://hardcraft-ai.github.io/craftcore/ always serves the console of main.
+# every Pico, with what the console's compiler needs to build hello's main.c in the browser (an RP2040's bundle, by
+# tools/webcc/bundle.py, and the compiler of the webcc workflow's release). Pull requests and branches build the
+# firmware; main also publishes the page with the files on GitHub Pages, so that https://hardcraft-ai.github.io/craftcore/
+# always serves the console of main.
 on:
   pull_request:
   push:
@@ -46,16 +48,31 @@ jobs:
           if [ -f build/hello-full.uf2 ]; then cp build/hello-full.uf2 fw/hello-${{ matrix.board }}.uf2; cp build/hello.fw fw/hello-${{ matrix.board }}.fw
           else cp build/hello.uf2 fw/hello-${{ matrix.board }}.uf2; fi
           ls -l fw
+      # What the browser needs to build main.c for this board, when the compiler of this recipe is published
+      - name: browser bundle
+        if: matrix.board == 'pico' || matrix.board == 'pico_w'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p cc
+          tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
+          if gh release download "$tag" -p clang-include.tar.gz -D "$RUNNER_TEMP/webcc"; then
+            mkdir -p "$RUNNER_TEMP/webcc/wasm/usr" && tar xzf "$RUNNER_TEMP/webcc/clang-include.tar.gz" -C "$RUNNER_TEMP/webcc/wasm/usr"
+            python3 tools/webcc/bundle.py build --target hello --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
+          else echo "no release $tag yet: the page goes without the compiler"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: hello-${{ matrix.board }}
-          path: fw
+          path: |
+            fw
+            cc
 
   page:
     if: github.ref == 'refs/heads/main'
     needs: hello
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -67,12 +84,17 @@ jobs:
         with:
           path: art
       - name: the site
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p site/fw
-          cp console/index.html site/
-          cp art/hello-*/* site/fw/
+          mkdir -p site/fw site/cc
+          cp console/index.html console/webcc.js site/
+          cp art/hello-*/fw/* site/fw/
+          cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
+          tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
+          gh release download "$tag" -p llvm.wasm.gz -D site/cc || echo "no release $tag yet: the page goes without the compiler"
           printf 'User-agent: *\nAllow: /\n' > site/robots.txt
-          ls -l site site/fw
+          ls -l site site/fw site/cc
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
