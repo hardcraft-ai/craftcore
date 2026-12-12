@@ -662,6 +662,17 @@ async function allowedBootsel() {
 $('buildinstall').onclick = async () => {
   if (busy) return;
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer, or download the .uf2 and drop it on the drive.', 'e');
+  // Not connected, but a Pico's port was allowed before and is plugged in: connect to it, to restart it into BOOTSEL
+  if (!link && 'serial' in navigator && !(await allowedBootsel())) {
+    const pico = (await navigator.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === PICO_VID);
+    if (pico.length === 1) {
+      try {
+        link = await openUsb(pico[0], +$('baud').value); state('connected');
+        const l = link; link.done.then(() => { if (link === l) disconnect('the device went away'); });
+        await hello(true);
+      } catch { link = null; state('not connected'); }
+    }
+  }
   // The device on USB tells which board it is: a program for another one does not go on it
   if (link && link.kind === 'usb' && craft) {
     const fw = await ask('++fw', { wait: 1000, match: (l) => /^fw-/.test(l) });
@@ -699,7 +710,7 @@ $('buildinstall').onclick = async () => {
     log(`installed: ${w.written} of ${w.sectors} flash sectors changed, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
     $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
     if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
-    else log('the Pico restarts with it: Connect USB', 'i');
+    else log('the Pico restarts with it. Connect USB to talk to it; from then on Build and install restarts it into BOOTSEL by itself', 'i');
   } catch (e) { log('install: ' + e.message, 'e'); }
   finally { busy = false; bar.style.display = 'none'; }
 };
