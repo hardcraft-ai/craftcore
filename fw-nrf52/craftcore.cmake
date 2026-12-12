@@ -53,7 +53,11 @@ FetchContent_Declare(tinyusb
 FetchContent_Declare(nrf52_bootloader
     URL https://github.com/adafruit/Adafruit_nRF52_Bootloader/archive/refs/tags/0.11.0.tar.gz
     URL_HASH SHA256=87e2276023f1c4aeedb99495afafe0c58e409b660c6ce1421ac20613199f89d7 SOURCE_SUBDIR none)
-FetchContent_MakeAvailable(cmsis_core nrfx tinyusb nrf52_bootloader)
+# P-256 for LE Secure Connections pairing: the SoftDevice asks the program for the Diffie-Hellman key
+FetchContent_Declare(micro_ecc
+    URL https://github.com/kmackay/micro-ecc/archive/refs/tags/v1.1.tar.gz
+    URL_HASH SHA256=0e39fba553f6ae1870c3033201d3eaa61a59bf4aa3bdbabed7a26e1bb5b7e890 SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(cmsis_core nrfx tinyusb nrf52_bootloader micro_ecc)
 
 function(craft_firmware TARGET)
     cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
@@ -86,9 +90,11 @@ function(craft_firmware TARGET)
     set(BLE_DEFS CRAFT_BLE=0)
     if(CRAFT_BLE)
         set(SD_API ${nrf52_bootloader_SOURCE_DIR}/lib/softdevice/s140_nrf52_7.3.0/s140_nrf52_7.3.0_API/include)
-        target_include_directories(${TARGET} PRIVATE ${SD_API} ${SD_API}/nrf52)
-        set(BLE_SRC ${CRAFTCORE_NRF52}/src/ble.c)
-        set(BLE_DEFS CRAFT_BLE=1 SOFTDEVICE_PRESENT S140 NRF_SD_BLE_API_VERSION=7)
+        target_include_directories(${TARGET} PRIVATE ${SD_API} ${SD_API}/nrf52 ${micro_ecc_SOURCE_DIR})
+        set(BLE_SRC ${CRAFTCORE_NRF52}/src/ble.c ${CRAFTCORE_NRF52}/src/bonds.c ${micro_ecc_SOURCE_DIR}/uECC.c)
+        set_source_files_properties(${micro_ecc_SOURCE_DIR}/uECC.c PROPERTIES COMPILE_OPTIONS "-w")
+        set(BLE_DEFS CRAFT_BLE=1 SOFTDEVICE_PRESENT S140 NRF_SD_BLE_API_VERSION=7 uECC_SUPPORTS_secp160r1=0
+            uECC_SUPPORTS_secp192r1=0 uECC_SUPPORTS_secp224r1=0 uECC_SUPPORTS_secp256k1=0 uECC_SUPPORT_COMPRESSED_POINT=0)
     endif()
     target_sources(${TARGET} PRIVATE ${BLE_SRC})
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_NRF52}/src ${TUSB}
@@ -96,7 +102,7 @@ function(craft_firmware TARGET)
         ${NRFX}/drivers/include ${NRFX}/drivers/src)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
-        NRF52840_XXAA CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CFG_TUSB_MCU=OPT_MCU_NRF5X ${LED_DEFS} ${BLE_DEFS})
+        NRF52840_XXAA CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CRAFT_DATA=${CHIP_APP_END} CFG_TUSB_MCU=OPT_MCU_NRF5X ${LED_DEFS} ${BLE_DEFS})
     set(CPU -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

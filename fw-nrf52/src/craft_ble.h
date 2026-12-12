@@ -11,3 +11,4 @@ bool ble_enabled(void);
 void ble_started(void);         // the program runs: the next start may try Bluetooth again
 uint32_t ble_ram_needed(void);  // when ble_init() failed for want of RAM: where the program's RAM must start
 void ble_status(char *out, size_t n);   // one line for ++ble
+void ble_forget(void);          // forgets every paired peer: each pairs again

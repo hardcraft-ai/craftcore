@@ -9,6 +9,12 @@ like them. A device gets:
   the [console](../console) installs over the bootloader's serial port from the browser;
 - the line protocol on Bluetooth LE too, through the same service as on a Pico W (its name ends in the last digits of
   the serial number, as `++id` prints it), and `++ble` for its state;
+- an encrypted Bluetooth link, as on a Pico W: the command takes only an encrypted link, and pairing is LE Secure
+  Connections "just works" (P-256 Diffie-Hellman; a peer that offers only legacy pairing is turned away). Up to
+  eight bonds are kept in the first page of the flash kept for data (0xED000), which the bootloader leaves alone
+  when it installs a program; `++ble forget` (over USB or an encrypted link) forgets them. A computer that keeps
+  its own key then refuses the device ("peer removed pairing information"): remove the device in the computer's
+  Bluetooth settings too, and it pairs again;
 - the watchdog from the start: a device that stops calling `craft_poll()` restarts within 5 s.
 
 The bootloader keeps Nordic's SoftDevice (S140 7.3) in flash up to 0x27000, and the program starts there. With
@@ -17,8 +23,6 @@ TIMER0, the clocks and POWER, and the interrupt priorities 0, 1 and 4; the progr
 7, and its calls for what the SoftDevice keeps go through it (`sd_temp_get()` in place of TEMP, for instance, as
 [hello-nrf52](../examples/hello-nrf52) does). A start in which the SoftDevice hangs is followed by one without
 Bluetooth, which `++ble` reports; `++rst` tries again.
-
-The Bluetooth link is not encrypted yet: a line that arrives over it cannot ask for `++uf2`, only one over USB can.
 
 ## Building a device
 
@@ -55,9 +59,9 @@ is a whole device.
 
 Arm's CMSIS core headers, Nordic's nrfx (the nRF52840's register headers, and its start-up code with the chip's
 errata fixes), TinyUSB and, with Bluetooth, the SoftDevice's headers (from the sources of the Adafruit bootloader,
-which carry the S140 7.3.0 the bootloader keeps), each at a fixed release and checked against its SHA-256; none of them is kept in this
-repository ([NOTICE](../NOTICE)).
+which carry the S140 7.3.0 the bootloader keeps) and micro-ecc for the pairing's P-256, each at a fixed
+release and checked against its SHA-256; none of them is kept in this repository ([NOTICE](../NOTICE)).
 
 ## Not yet
 
-An encrypted Bluetooth link (LE Secure Connections), an update bootloader of craftcore's own, other nRF52 chips.
+Pairing with a passkey (for a device with a display or keypad), an update bootloader of craftcore's own, other nRF52 chips.
