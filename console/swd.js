@@ -75,19 +75,28 @@ export async function attach(probe, { ap = 0 } = {}) {
 
   // Line reset into SWD, and the debug port's identity; a target that starts dormant wakes with the selection alert
   let dpidr;
-  for (const how of ['connect', 'wake']) {
-    await probe[how]();
-    const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
-    if (r.ack === 1) { dpidr = r.values[0]; break; }
-  }
-  // Multi-drop SWD (several debug ports on one line, as on the RP2040): nothing answers until one is selected
-  if (dpidr === undefined && probe.targetsel) {
-    for (const id of MULTIDROP) {
-      await probe.wake();
-      await probe.targetsel(id);
+  async function find() {
+    for (const how of ['connect', 'wake']) {
+      await probe[how]();
       const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
-      if (r.ack === 1) { dpidr = r.values[0]; break; }
+      if (r.ack === 1) return r.values[0];
     }
+    // Multi-drop SWD (several debug ports on one line, as on the RP2040): nothing answers until one is selected
+    if (probe.targetsel) {
+      for (const id of MULTIDROP) {
+        await probe.wake();
+        await probe.targetsel(id);
+        const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
+        if (r.ack === 1) return r.values[0];
+      }
+    }
+  }
+  dpidr = await find();
+  // A probe that can swap its SWCLK and SWDIO pins tries them the other way round, for wires put on either way
+  if (dpidr === undefined && probe.swap) {
+    await probe.swap(true);
+    dpidr = await find();
+    if (dpidr === undefined) await probe.swap(false);
   }
   if (dpidr === undefined) throw new Error('no SWD target answers: is it powered, and are SWDIO and SWCLK on it?');
   await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);

@@ -179,6 +179,11 @@ export async function open(device) {
       }
       return { done, values, ack: 1 };
     },
+    // This page's own probe firmware (probe-pico) can swap its SWCLK and SWDIO pins, and restart for an update
+    ...(/^Hardcraft/.test(device.productName ?? '') && {
+      async swap(on) { await cmd([0x80, on ? 1 : 0]); probe.swapped = on; },
+      async bootsel() { await send([0x81]); },
+    }),
     async close() {
       try { await cmd([CMD.HOST_STATUS, 0, 0]); await cmd([CMD.DISCONNECT]); } catch { /* gone already */ }
       try { await device.close(); } catch { /* gone already */ }

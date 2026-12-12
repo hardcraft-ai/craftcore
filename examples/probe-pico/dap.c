@@ -3,6 +3,7 @@
 //
 // The pins are those of Raspberry Pi's own probe wiring, so a Pico wired for that works as it is:
 //   GP2 SWCLK, GP3 SWDIO, GP1 nRESET (open drain), and ground. The LED shows a connected debugger.
+// SWCLK and SWDIO can be swapped with a vendor command (0x80): the host tries both when nothing answers.
 //
 // SWD, as the target sees it: the host changes SWDIO while SWCLK is low and the target samples it on the rising
 // edge; the target changes SWDIO after a rising edge and the host samples it before the next one. A transaction is
@@ -13,10 +14,11 @@
 #include "pico/unique_id.h"
 #include "hardware/clocks.h"
 #include "hardware/structs/sio.h"
+#include "pico/bootrom.h"
 #include "dap.h"
 
-#define PIN_SWCLK  2
-#define PIN_SWDIO  3
+// SWCLK and SWDIO may be swapped by a vendor command, for wires put on either way round
+static uint32_t PIN_SWCLK = 2, PIN_SWDIO = 3;
 #define PIN_RESET  1
 #ifdef PICO_DEFAULT_LED_PIN
 #define PIN_LED    PICO_DEFAULT_LED_PIN
@@ -28,6 +30,9 @@ enum {
     ID_TRANSFER = 0x05, ID_TRANSFER_BLOCK = 0x06, ID_TRANSFER_ABORT = 0x07, ID_WRITE_ABORT = 0x08, ID_DELAY = 0x09,
     ID_RESET_TARGET = 0x0A, ID_SWJ_PINS = 0x10, ID_SWJ_CLOCK = 0x11, ID_SWJ_SEQUENCE = 0x12, ID_SWD_CONFIGURE = 0x13,
     ID_SWD_SEQUENCE = 0x1D, ID_INVALID = 0xFF,
+    // Vendor commands of this probe
+    ID_VENDOR_PINS = 0x80,      // [0x80, swap]: 0 SWCLK on GP2 and SWDIO on GP3, 1 the other way round
+    ID_VENDOR_BOOTSEL = 0x81,   // restart into the chip's USB bootloader, for a new firmware
 };
 // Transfer request bits and acknowledges
 #define REQ_APnDP     0x01
@@ -379,6 +384,15 @@ uint32_t dap_command(const uint8_t *req, uint8_t *res) {
         dap.turnaround = (req[1] & 3) + 1; dap.data_phase = (req[1] >> 2) & 1;
         res[1] = 0; return 2;
     case ID_SWD_SEQUENCE: return swd_sequence(req, res);
+    case ID_VENDOR_PINS: {
+        bool on = dap.connected;
+        pins_release();
+        PIN_SWCLK = req[1] ? 3 : 2; PIN_SWDIO = req[1] ? 2 : 3;
+        gpio_disable_pulls(2); gpio_disable_pulls(3);
+        if (on) pins_connect();
+        res[1] = 0; return 2;
+    }
+    case ID_VENDOR_BOOTSEL: rom_reset_usb_boot(0, 0); return 0;
     default: res[0] = ID_INVALID; return 1;
     }
 }
