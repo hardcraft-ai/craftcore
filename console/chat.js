@@ -43,7 +43,8 @@ const css = `
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-// Markdown enough for chat answers, built as DOM (never innerHTML from the model): code blocks, `code`, **bold**
+// Markdown enough for chat answers, built as DOM (never innerHTML from the model): code blocks, `code`, **bold**,
+// https links (opened in a new tab)
 function render(box, text) {
   box.replaceChildren();
   const parts = text.split(/^```[^\n]*\n?/m);
@@ -52,9 +53,10 @@ function render(box, text) {
     for (const para of part.split(/\n{2,}/)) {
       if (!para.trim()) continue;
       const p = el('p');
-      para.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach((s) => {
+      para.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|https:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/).forEach((s) => {
         if (/^`.+`$/.test(s)) p.append(el('code', null, s.slice(1, -1)));
         else if (/^\*\*.+\*\*$/.test(s)) p.append(el('b', null, s.slice(2, -2)));
+        else if (/^https:\/\//.test(s)) { const a = el('a', null, s); a.href = s; a.target = '_blank'; a.rel = 'noopener noreferrer'; p.append(a); }
         else p.append(s);
       });
       p.style.whiteSpace = 'pre-wrap';
