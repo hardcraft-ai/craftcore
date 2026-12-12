@@ -80,7 +80,7 @@
   <button id="ble">Bluetooth</button>
   <button class="primary" id="net" hidden>Connect</button>
   <button id="aibtn" hidden title="Claude writes, builds and installs the program with you, on your own Anthropic API key">AI</button>
-  <button id="codebtn" title="Write the Pico's program here: compiled in this browser and installed over USB">Code</button>
+  <button id="codebtn" title="Write the board's program here: compiled in this browser and installed over USB">Code</button>
 </header>
 <main>
   <section class="term">
@@ -88,7 +88,7 @@
       <div class="bar">
         <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
-        <button class="primary" id="buildinstall" title="Build, then write it onto the Pico on USB (Ctrl+Enter)">Build and install</button>
+        <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
         <span class="grow"></span>
         <a id="dl" hidden download>.uf2</a>
@@ -726,7 +726,7 @@ async function allowedBootsel() {
 }
 $('buildinstall').onclick = async () => {
   if (busy) return;
-  if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer, or download the .uf2 and drop it on the drive.', 'e');
+  if (!navigator.usb) return log(`This browser has no WebUSB: use Chrome or Edge on a computer${family() === 'pico' ? ', or download the .uf2 and drop it on the drive' : ''}.`, 'e');
   // Not connected, but a Pico's port was allowed before and is plugged in: connect to it, to restart it into BOOTSEL
   if (!link && 'serial' in navigator && !(await allowedBootsel())) {
     const pico = (await navigator.serial.getPorts()).filter((p) => [PICO_VID, STM_VID].includes(p.getInfo().usbVendorId));
@@ -753,21 +753,24 @@ $('buildinstall').onclick = async () => {
   const bar = $('progress');
   try {
     const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
-    let target = await allowedBootsel();
+    let target = await allowedBootsel(), sent = false;
     if (!target && link && link.kind === 'usb') {
-      $('buildinfo').textContent = 'restarting the Pico into BOOTSEL…';
+      $('buildinfo').textContent = 'restarting the Pico into BOOTSEL…'; sent = true;
       await toBootsel(true);
       for (let i = 0; i < 40 && !target; i++) { await new Promise((ok) => setTimeout(ok, 200)); target = await allowedBootsel(); }
     }
     if (!target) {
-      // The first time, the browser asks which device: that needs a click
-      log('choose the Pico in BOOTSEL (RP2 Boot) to allow this page to write it; next time it goes by itself', 'i');
+      // The page could not reach the Pico in BOOTSEL by itself: say why, and what to do, step by step
+      const byHand = 'hold the BOOTSEL button on the Pico while you plug USB in, then let go';
+      const choose = 'click "Choose the Pico" below and pick "RP2 Boot" in the list';
+      if (sent) log(`The Pico is in BOOTSEL now. The browser asks once which device this page may write: ${choose}. From then on Build and install goes by itself.`, 'i');
+      else log(`The Pico is not connected. If it runs a craftcore program (hello, for one): click Connect USB, choose it, and Build and install again: it restarts into BOOTSEL by itself.\nA new Pico, or one with other firmware: ${byHand}. Then ${choose}.`, 'i');
       target = await new Promise((ok) => {
         const b = document.createElement('button'); b.textContent = 'Choose the Pico'; b.className = 'primary';
         b.onclick = async () => { b.remove(); try { ok(await bootselDevice()); } catch { ok(null); } };
         $('buildinfo').replaceChildren(b);
       });
-      if (!target) return log('not installed', 'i');
+      if (!target) { $('buildinfo').textContent = 'not installed'; return log('Nothing chosen, nothing written. If "RP2 Boot" was not in the list, the Pico is not in BOOTSEL: see above.', 'i'); }
     }
     if (target.chip !== r.chip) return log(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico or Pico W' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board above and build again`, 'e');
     $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
@@ -790,22 +793,31 @@ async function installStm32(r) {
   busy = true;
   try {
     const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
-    let device = await findDfu();
-    if (!device && link && link.kind === 'usb' && craft) {
-      $('buildinfo').textContent = 'restarting the board into DFU…';
+    let device = await findDfu(), sent = false;
+    const onUsb = link && link.kind === 'usb';
+    if (!device && onUsb && craft) {
+      $('buildinfo').textContent = 'restarting the board into DFU…'; sent = true;
       await ask('++dfu', { wait: 800 });
       await disconnect();
       for (let i = 0; i < 40 && !device; i++) { await new Promise((ok) => setTimeout(ok, 200)); device = await findDfu(); }
     }
     if (!device) {
-      // The first time, the browser asks which device: that needs a click
-      log('choose the STM32 in DFU mode (STM32 BOOTLOADER) to allow this page to write it; next time it goes by itself', 'i');
+      // The page could not reach the board in DFU by itself: say why, and what to do, step by step
+      const byHand = 'put it into DFU mode by hand: hold BOOT0 high (a button or jumper marked BOOT0 or BOOT) while you plug USB in or press RESET, then let go';
+      const choose = 'click "Choose the STM32" below and pick "STM32 BOOTLOADER" in the list';
+      if (sent) log(`The board is in its DFU mode now. The browser asks once which device this page may write: ${choose}. From then on Build and install goes by itself.`, 'i');
+      else if (onUsb) log(`The device on USB does not answer ++dfu (it runs other firmware), so ${byHand}. Then ${choose}.`, 'i');
+      else log(`The board is not connected. If it runs a craftcore program (hello, for one): click Connect USB, choose it, and Build and install again: it restarts into DFU by itself.\nA new board, or one with other firmware: ${byHand}. Then ${choose}.`, 'i');
       device = await new Promise((ok) => {
         const b = document.createElement('button'); b.textContent = 'Choose the STM32'; b.className = 'primary';
         b.onclick = () => { b.remove(); navigator.usb.requestDevice({ filters: dfu.FILTERS }).then(ok, () => ok(null)); };
         $('buildinfo').replaceChildren(b);
       });
-      if (!device) return log('not installed', 'i');
+      if (!device) {
+        $('buildinfo').textContent = 'not installed';
+        return log('Nothing chosen, nothing written. If "STM32 BOOTLOADER" was not in the list, the board is not in DFU mode: see above.' +
+          (/Windows/.test(navigator.userAgent) ? ' On Windows the DFU device also needs the WinUSB driver, once (Zadig installs it).' : ''), 'i');
+      }
     }
     const d = await dfu.open(device);
     $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
