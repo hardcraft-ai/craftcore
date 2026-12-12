@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: Apache-2.0
+// A Cortex-M target through an SWD probe (jlink.js or cmsisdap.js): the debug port and the memory access port
+// (ADIv5), the core (halt, run, reset, registers), which chip it is, and writing its flash. Works the same in the
+// browser (WebUSB) and in Node (the usb package's WebUSB).
+//
+//   const t = await attach(probe)      → { dpidr, core, chip, ... }
+//   await t.read32(a), t.write32(a, v), t.read(a, words), t.write(a, words)
+//   await t.halt(), t.run(), t.resetHalt(), t.reset(), t.regs()
+//   await t.program(base, bytes, progress)   erases and writes, for the chips flash.js knows
+//
+// The probe sends lists of DP and AP transactions. Overrun detection is on, so after a WAIT or FAULT the target
+// ignores the rest of a list: the errors are cleared and the list goes on from where it stopped. AP reads are
+// posted (each returns the one before), so a block read ends with a read of RDBUFF.
+
+const DP = { ABORT: 0x0, CTRL: 0x4, SELECT: 0x8, RDBUFF: 0xc, DPIDR: 0x0 };
+const AP = { CSW: 0x00, TAR: 0x04, DRW: 0x0c, IDR: 0xfc };
+const CLEAR = 0x1e;                         // ABORT: every sticky error and the overrun
+const DHCSR = 0xe000edf0, DCRSR = 0xe000edf4, DCRDR = 0xe000edf8, DEMCR = 0xe000edfc, AIRCR = 0xe000ed0c, CPUID = 0xe000ed00;
+const KEY = 0xa05f0000;
+const CORES = { 0xc20: 'Cortex-M0', 0xc60: 'Cortex-M0+', 0xc23: 'Cortex-M3', 0xc24: 'Cortex-M4', 0xc27: 'Cortex-M7',
+  0xd20: 'Cortex-M23', 0xd21: 'Cortex-M33', 0xd22: 'Cortex-M55' };
+export const REGS = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r11', 'r12', 'sp', 'lr', 'pc', 'xpsr', 'msp', 'psp'];
+
+export class BusError extends Error {}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (v, n = 8) => '0x' + (v >>> 0).toString(16).padStart(n, '0');
+
+export async function attach(probe, { ap = 0 } = {}) {
+  let select = -1, csw = 0, cswBase = 0;
+
+  // One go at a list. After a WAIT or FAULT the errors are cleared and what got through is told, for the caller
+  // to go on from there; SELECT and CSW are sent again, as the list may have stopped before them.
+  // Idle clocks after each transaction give the access port time to finish on the target's bus; a WAIT doubles them
+  let stuck = 0, idle = 8;
+  async function run(list) {
+    const r = await probe.transfer(list.map((t) => (t.idle ? t : { ...t, idle })));
+    if (r.ack === 1) { stuck = 0; return r; }
+    if (r.ack === 2) idle = Math.min(idle * 2, 512);
+    if (r.ack !== 2 && r.ack !== 4) throw new Error(`SWD: no answer from the target (ack ${r.ack})`);
+    // STICKYERR: the bus refused an access (no memory there, or it is locked): no use trying again
+    const st = await probe.transfer([{ ap: false, read: true, addr: DP.CTRL }]);
+    await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
+    select = -1; csw = -1;
+    if (st.ack === 1 && st.values[0] & 0x20) throw new BusError('the bus refused an access');
+    if (++stuck > 500) throw new Error('SWD: the target keeps answering WAIT');
+    return r;
+  }
+  // Runs a list in full, going on after a WAIT from the transaction that met it
+  async function all(list) {
+    const values = [];
+    for (let at = 0; at < list.length;) {
+      const r = await run(list.slice(at));
+      values.push(...r.values);
+      at += r.done;
+    }
+    return values;
+  }
+  const sel = (bank) => {
+    const v = ((ap & 0xff) << 24) | (bank & 0xf0);
+    if (v === select) return [];
+    select = v;
+    return [{ ap: false, read: false, addr: DP.SELECT, value: v }];
+  };
+  const apw = (addr, value) => [...sel(addr), { ap: true, read: false, addr: addr & 0xc, value }];
+  const setCsw = (size, inc = true) => {
+    // The size, the address counting up by one transfer, and on Armv8-M a secure access (HNONSEC 0): with TrustZone
+    // the flash and RAM a program starts in are secure, and debugging may reach them
+    const v = ((cswBase & ~0x40000037) | size | (inc ? 0x10 : 0)) >>> 0;
+    if (v === csw) return [];
+    csw = v;
+    return apw(AP.CSW, v);
+  };
+
+  // Line reset into SWD, and the debug port's identity; a target that starts dormant wakes with the selection alert
+  let dpidr;
+  for (const how of ['connect', 'wake']) {
+    await probe[how]();
+    const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
+    if (r.ack === 1) { dpidr = r.values[0]; break; }
+  }
+  if (dpidr === undefined) throw new Error('no SWD target answers: is it powered, and are SWDIO and SWCLK on it?');
+  await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
+  select = -1;
+  await all([...sel(0), { ap: false, read: false, addr: DP.CTRL, value: 0x50000001 }]);  // power up debug and system, overrun detection
+  for (let i = 0; ; i++) {
+    const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
+    if (((s & 0xa0000000) >>> 0) === 0xa0000000) break;
+    if (i > 50) throw new Error('the debug port does not power up');
+    await sleep(2);
+  }
+  const apIdr = (await all([...sel(AP.IDR), { ap: true, read: true, addr: AP.IDR & 0xc }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
+  if (!apIdr) throw new Error(`no access port ${ap}`);
+  cswBase = (await all([...sel(0), { ap: true, read: true, addr: AP.CSW }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
+  csw = cswBase;
+
+  // Memory: blocks stay within the 1 kB the address counter covers
+  async function read(addr, words) {
+    const out = [];
+    while (out.length < words) {
+      const a = addr + out.length * 4;
+      const n = Math.min(words - out.length, (0x400 - (a & 0x3ff)) >> 2, 256);
+      const pre = [...setCsw(2), ...apw(AP.TAR, a)];
+      const list = [...pre, ...Array.from({ length: n }, () => ({ ap: true, read: true, addr: AP.DRW })),
+        { ap: false, read: true, addr: DP.RDBUFF }];
+      const r = await run(list);
+      if (r.ack === 1) { out.push(...r.values.slice(1)); continue; }
+      const reads = Math.max(0, r.done - pre.length);         // the AP reads that went through
+      out.push(...r.values.slice(1, reads));                   // all but the last one's answer came back
+    }
+    return out;
+  }
+  // size 2: words, 1: half-words; inc false: every one to the same address (a register that takes a stream);
+  // idle: clocks after each write, for a target that takes the next one only when the last is done
+  async function write(addr, words, size = 2, inc = true, idle = 0) {
+    const step = !inc ? 0 : size === 2 ? 4 : 2;
+    for (let i = 0; i < words.length;) {
+      const a = addr + i * step;
+      const n = Math.min(words.length - i, inc ? (0x400 - (a & 0x3ff)) / step : 256, 256);
+      const pre = [...setCsw(size, inc), ...apw(AP.TAR, a)];
+      const list = [...pre, ...words.slice(i, i + n).map((v, k) => ({ ap: true, read: false, addr: AP.DRW, idle,
+        value: size === 2 ? v : ((v & 0xffff) << (((a + k * step) & 2) * 8)) >>> 0 }))];
+      const r = await run(list);
+      i += r.ack === 1 ? n : Math.max(0, r.done - pre.length);
+    }
+    const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
+    if (s & 0x20) {                                             // STICKYERR: a write the bus refused
+      await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
+      throw new Error(`a write at ${hex(addr)} was refused by the bus`);
+    }
+  }
+  const read32 = async (a) => (await read(a, 1))[0];
+  const write32 = (a, v) => write(a, [v]);
+
+  async function waitHalted(ms = 500) {
+    for (const t0 = Date.now(); Date.now() - t0 < ms;) if ((await read32(DHCSR)) & 0x20000) return true;
+    return false;
+  }
+
+  const t = {
+    probe, dpidr, apIdr, read, write, read32, write32, hex,
+    async halt() { await write32(DHCSR, KEY | 3); if (!await waitHalted()) throw new Error('the core does not halt'); },
+    async run() { await write32(DHCSR, KEY | 1); },
+    async step() { await write32(DHCSR, KEY | 5 | 8); },
+    async halted() { return !!((await read32(DHCSR)) & 0x20000); },
+    // Reset, the core stopped at its first instruction
+    async resetHalt() {
+      await write32(DHCSR, KEY | 3);
+      await write32(DEMCR, (await read32(DEMCR)) | 1);
+      await write32(AIRCR, 0x05fa0004).catch(() => {});
+      await sleep(20);
+      await waitHalted(1000);
+      await write32(DEMCR, (await read32(DEMCR)) & ~1);
+    },
+    async reset() {
+      await write32(DEMCR, (await read32(DEMCR)) & ~1);
+      await write32(DHCSR, KEY | 1);
+      await write32(AIRCR, 0x05fa0004).catch(() => {});
+      await sleep(20);
+      await write32(DHCSR, KEY).catch(() => {});                // debug off: the program runs as without a probe
+    },
+    async reg(i) {
+      await write32(DCRSR, i);
+      for (let k = 0; k < 50 && !((await read32(DHCSR)) & 0x10000); k++);
+      return read32(DCRDR);
+    },
+    async regs() {
+      const out = {};
+      for (let i = 0; i < REGS.length; i++) out[REGS[i]] = await t.reg(i);
+      return out;
+    },
+  };
+
+  const cpuid = await read32(CPUID);
+  t.core = CORES[(cpuid >> 4) & 0xfff] ?? `core ${hex(cpuid)}`;
+  t.chip = await identify(t);
+  return t;
+}
+
+// Which chip, from the identity registers each family keeps at its own address
+async function identify(t) {
+  const safe = (a) => t.read32(a).catch(() => null);
+  const part = await safe(0x10000100);                         // nRF52: FICR INFO.PART
+  if (part && (part >>> 16) === 0x5) {
+    const pages = await safe(0x10000014), size = await safe(0x10000010);
+    return { family: 'nrf52', name: `nRF${part.toString(16).toUpperCase()}`, flash: 0, flashSize: pages * size, page: size };
+  }
+  for (const [reg, sizeAt] of [[0x40015800, 0x1ffff7cc], [0xe0042000, 0x1fff7a22], [0xe0042000, 0x1fff75e0]]) {
+    const id = await safe(reg);                                // STM32: DBGMCU IDCODE, the flash size in kB
+    const dev = id & 0xfff;
+    const f0 = { 0x440: 'STM32F05x/F030x8', 0x444: 'STM32F03x', 0x445: 'STM32F04x', 0x448: 'STM32F07x', 0x442: 'STM32F09x' };
+    if (reg === 0x40015800 && f0[dev]) {
+      const kb = ((await safe(sizeAt)) ?? 0) & 0xffff;
+      return { family: 'stm32f0', name: f0[dev], flash: 0x08000000, flashSize: kb * 1024, page: dev === 0x448 || dev === 0x442 ? 2048 : 1024 };
+    }
+  }
+  const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
+  if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
+    const num = efr & 0xffff, msize = await safe(0x0fe0800c);
+    const kind = ['FG', 'MG', 'BG'][(efr >>> 24) & 0x3f] ?? 'xG';
+    return { family: 'efr32s2', name: `EFR32${kind}${(efr >>> 16) & 0x3f}${String.fromCharCode(65 + Math.floor(num / 1000))}${num % 1000}`,
+      flash: 0, flashSize: (msize & 0xffff) * 1024, page: 8192 };
+  }
+  return { family: null, name: 'unknown chip' };
+}
