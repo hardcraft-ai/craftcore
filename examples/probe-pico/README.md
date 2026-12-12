@@ -11,9 +11,15 @@ and so can any debugger that speaks CMSIS-DAP (pyOCD, OpenOCD, probe-rs).
 | GP3 | SWDIO |
 | GP1 | nRESET (optional) |
 | GND | GND |
+| GP26, through a divider | the target's supply (optional) |
+
+The supply is measured on GP26 through a divider: 20 kΩ from the target's supply to GP26, 10 kΩ from GP26 to
+ground. It reads up to about 9.9 V, and a wire put on 12 V by mistake does no harm (the ADC pins are not 5 V
+tolerant, even on an RP2350). The console shows it as the target's supply, as with a J-Link. Without the divider the
+reading means nothing.
 
 The pins are the same as Raspberry Pi's own probe firmware uses, so a Pico wired for that works as it is. The target
-has its own supply; the Pico does not sense it. The LED is on while a debugger is connected.
+has its own supply. The LED is on while a debugger is connected.
 
 ## Build
 
@@ -29,9 +35,9 @@ ninja -C build        # build/probe-pico.uf2: hold BOOTSEL, plug the Pico in, co
 - SWD only, driven from the processor's GPIO: Info, Connect, Transfer and TransferBlock (posted AP reads collected
   for the host, WAIT retried, value match), WriteABORT, SWJ Clock, Sequence and Pins, SWD Configure and Sequence.
   SWD Sequence is what selects one target of a multi-drop line (RP2040, RP2350).
-- Two vendor commands: `0x80` swaps SWCLK and SWDIO (the console tries both orders when nothing answers, so the two
+- Vendor commands: `0x80` swaps SWCLK and SWDIO (the console tries both orders when nothing answers, so the two
   wires may go on either way round; ground must be right), `0x81` restarts the Pico into its USB bootloader for a
-  new firmware, without the BOOTSEL button.
+  new firmware, without the BOOTSEL button, `0x82` reads the target's supply in millivolts.
 - Packets of 64 bytes, four of them queued.
 - Tested on a Pico 2 W against an STM32F103: the whole 32 kB flash read in 0.2 s, written and checked in 2.9 s.
 - The watchdog is on: a hung probe restarts within a second.

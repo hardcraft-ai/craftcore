@@ -682,6 +682,7 @@ $('probe').onclick = async () => {
     const { vtref } = await probe.state();
     log(`probe: ${probe.name} ${probe.serial}, ${probe.version}${isNaN(vtref) ? '' : `; the target's supply ${vtref.toFixed(2)} V`}`, 'i');
     if (vtref < 1.2) log('probe: no supply on the target sense pin: is the board powered, and VTref wired?', 'e');
+    if (vtref > 3.6) log(`probe: the target's supply is ${vtref.toFixed(2)} V: a 3.3 V probe on a 5 V board, or the sense wire on the wrong pin?`, 'e');
     await probe.speed(4000);
     target = await swd.attach(probe);
     const c = target.chip;
