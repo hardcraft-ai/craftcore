@@ -8,11 +8,16 @@ compiler's worker and the chat's module, nothing to install. Served from main at
 - A device that answers `++id` is a Hardcraft device: the console names it and makes a button for each of its
   commands from `++help`. Anything else gets a plain line terminal.
 - **Firmware:** a Pico restarts into its drive (BOOTSEL) from a button, by `++bootsel` or by the Pico SDK's 1200 baud
-  signal; a Hardcraft device on an RP2040 takes a `.fw` file over USB through its update bootloader (the steps of
+  signal; a Hardcraft device on an RP2040 or RP2350 takes a `.fw` file over USB through its update bootloader (the steps of
   `fw-pico/tools/update.py`).
 - **Install** writes a `.uf2` onto a Pico in BOOTSEL through its boot ROM's own USB interface (PICOBOOT, over
   WebUSB): erased, written and read back sector by sector, then the Pico restarts. Nothing to drag. Windows needs a
   driver for that interface on an RP2040; there the drive is the way.
+- **DFU:** an STM32 in its boot ROM's DFU mode (USB 0483:df11, *STM32 BOOTLOADER*) takes a `.bin` (at the start of
+  flash), `.hex` or `.dfu` file with the same button, over WebUSB with ST's DFU extensions ([dfu.js](dfu.js)). The
+  flash's pages come from the ROM's memory map; a page is erased and written only when it differs, the rest of a page
+  the file ends in is kept, every page written is read back, and then the board starts the program. Windows needs
+  the WinUSB driver for the DFU interface.
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
   (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
   TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console
