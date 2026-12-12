@@ -154,6 +154,7 @@
     <div class="row">
       <button id="installfile" title="A .uf2 onto a Pico in BOOTSEL, or a .bin, .hex or .dfu onto an STM32 in its DFU mode (WebUSB)">Install a file…</button>
       <input type="file" id="uf2file" accept=".uf2,.bin,.hex,.dfu" hidden>
+      <span id="dfupick" hidden></span>
     </div>
     <progress id="progress" max="1" value="0"></progress>
     <p class="muted">A Hardcraft device on an RP2040 (Pico, Pico W) takes a <code>.fw</code> file here: the new program is checked before it runs,
@@ -608,8 +609,17 @@ async function installDfu(file) {
   const bar = $('progress');
   try {
     const dfu = await import('./dfu.js');
-    const allowed = (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId));
-    const device = allowed || await navigator.usb.requestDevice({ filters: dfu.FILTERS });
+    let device = (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId));
+    if (!device) {
+      // The browser asks which device only from a click: the file's choosing is over by now
+      log('choose the STM32 in DFU mode (STM32 BOOTLOADER) to allow this page to write it; next time it goes by itself', 'i');
+      device = await new Promise((ok) => {
+        const b = document.createElement('button'); b.textContent = 'Choose the STM32'; b.className = 'primary';
+        b.onclick = () => { $('dfupick').hidden = true; navigator.usb.requestDevice({ filters: dfu.FILTERS }).then(ok, () => ok(null)); };
+        $('dfupick').replaceChildren(b); $('dfupick').hidden = false;
+      });
+      if (!device) return log('DFU: no device chosen', 'i');
+    }
     busy = true;
     const d = await dfu.open(device);
     const pieces = dfu.pieces(file.name, new Uint8Array(await file.arrayBuffer()), d.map.segments[0].start);
