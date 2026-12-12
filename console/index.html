@@ -827,7 +827,7 @@ const aiTools = [
       const got = await taking(lineTaps, () => wait(ms));
       return got.join('\n') || `(nothing in ${ms} ms)`;
     } },
-  { name: 'list_files', description: 'List a folder of what main.c is built with: /craftcore (craftcore, craft.h in /craftcore/fw-pico/include), /sdk (the Pico SDK and its headers), /libc/include, /build (generated headers). Folders end in /.',
+  { name: 'list_files', description: 'List a folder of what main.c is built with: /craftcore (craftcore, craft.h in /craftcore/common), /sdk (the Pico SDK and its headers), /libc/include, /build (generated headers). Folders end in /.',
     input_schema: { type: 'object', properties: { dir: { type: 'string' } }, required: ['dir'], additionalProperties: false },
     run: async ({ dir }) => {
       const r = await compiler()({ ls: { board: board(), dir } });
@@ -844,7 +844,7 @@ const aiTools = [
 ];
 async function aiSystem() {
   const cat = async (path) => (await compiler()({ cat: { board: board(), path } })).cat || '';
-  const [header, hello] = [await cat('/craftcore/fw-pico/include/craft.h'), await cat('/app/main.c')];
+  const [header, hello] = [await cat('/craftcore/common/craft.h'), await cat('/app/main.c')];
   return `You are the programming assistant in the Hardcraft console, a web page where the user writes the C program of a Raspberry Pi Pico (an RP2040: the Pico, or the Pico W with Wi-Fi and Bluetooth) and installs it straight from the browser.
 
 The program is one file, main.c, on craftcore (the common part of Hardcraft devices: one line protocol over USB serial, Bluetooth LE and TCP, the device's name on the network, Wi-Fi settings, firmware update) and the Pico SDK. The compiler, clang, runs in this page: a build takes under a second. Installing writes only the flash sectors that changed, over USB, and restarts the Pico, which then talks on USB serial again.

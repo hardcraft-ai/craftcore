@@ -6,7 +6,7 @@ craftcore is shared by every Hardcraft device, so a change here is a change to a
   other projects, also not converted. Facts in your own words, sources named as references.
 - **Say what was tested and on what.** A change to the links, the update path or the bootloader names the board it ran
   on and the device firmware it ran in. A change that could not be run is marked so.
-- **Keep the device interface small.** [fw-pico/include/craft.h](fw-pico/include/craft.h) is all a device sees. A
+- **Keep the device interface small.** [common/craft.h](common/craft.h) is all a device sees. A
   device-specific need belongs in the device's repository.
 - **Nothing that changes the adapter itself over the TCP socket.** Wi-Fi settings and firmware go over USB or a paired
   Bluetooth link only, until images are signed.

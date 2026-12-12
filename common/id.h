@@ -7,7 +7,7 @@
 const char *id_name(void);
 // "<Title>-xxxxxx", the same digits: the Bluetooth name.
 const char *id_ble_name(void);
-// The board's unique id as 16 hex digits, the same string as the USB serial number.
+// The chip's unique id in hex digits (16 on a Pico, 24 on an STM32), the same string as the USB serial number.
 const char *id_serial(void);
-// The reply to ++id and to a discovery query: "<name>-xxxxxx, serial <16 hex>, fw-pico <version>\n". Returns its length.
+// The reply to ++id and to a discovery query: "<name>-xxxxxx, serial <hex>, fw-<platform> <version>\n". Returns its length.
 int id_line(char *buf, size_t n);

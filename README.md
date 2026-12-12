@@ -61,7 +61,7 @@ int main(void) {
 }
 ```
 
-[fw-pico/include/craft.h](fw-pico/include/craft.h) is the whole interface.
+[common/craft.h](common/craft.h) is the whole interface, the same on every platform.
 
 ## What has been tested, and on what
 
