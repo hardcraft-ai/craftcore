@@ -22,6 +22,8 @@ const CORES = { 0xc20: 'Cortex-M0', 0xc60: 'Cortex-M0+', 0xc23: 'Cortex-M3', 0xc
 export const REGS = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r11', 'r12', 'sp', 'lr', 'pc', 'xpsr', 'msp', 'psp'];
 
 export class BusError extends Error {}
+// TARGETSEL values of multi-drop targets: the RP2040's first core
+const MULTIDROP = [0x01002927];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (v, n = 8) => '0x' + (v >>> 0).toString(16).padStart(n, '0');
 
@@ -77,6 +79,15 @@ export async function attach(probe, { ap = 0 } = {}) {
     await probe[how]();
     const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
     if (r.ack === 1) { dpidr = r.values[0]; break; }
+  }
+  // Multi-drop SWD (several debug ports on one line, as on the RP2040): nothing answers until one is selected
+  if (dpidr === undefined && probe.targetsel) {
+    for (const id of MULTIDROP) {
+      await probe.wake();
+      await probe.targetsel(id);
+      const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
+      if (r.ack === 1) { dpidr = r.values[0]; break; }
+    }
   }
   if (dpidr === undefined) throw new Error('no SWD target answers: is it powered, and are SWDIO and SWCLK on it?');
   await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
@@ -179,6 +190,10 @@ export async function attach(probe, { ap = 0 } = {}) {
 // Which chip, from the identity registers each family keeps at its own address
 async function identify(t) {
   const safe = (a) => t.read32(a).catch(() => null);
+  if (t.dpidr === 0x0bc12477) {                                 // RP2040: SYSINFO CHIP_ID; the flash is outside the chip
+    const id = await safe(0x40000000);
+    if (id !== null && ((id >>> 12) & 0xffff) === 2) return { family: 'rp2040', name: `RP2040-B${id >>> 28}`, flash: 0x10000000 };
+  }
   const part = await safe(0x10000100);                         // nRF52: FICR INFO.PART
   if (part && (part >>> 16) === 0x5) {
     const pages = await safe(0x10000014), size = await safe(0x10000010);

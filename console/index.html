@@ -675,12 +675,12 @@ async function probeDo(what, f) {
 $('probe').onclick = async () => {
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
   try {
-    const jlink = await import('./jlink.js'), swd = await import('./swd.js');
-    const device = await navigator.usb.requestDevice({ filters: jlink.FILTERS });
+    const [jlink, dap, swd] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js')]);
+    const device = await navigator.usb.requestDevice({ filters: [...jlink.FILTERS, ...dap.FILTERS] });
     if (target) { await target.probe.close(); target = null; }
-    const probe = await jlink.open(device);
+    const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
     const { vtref } = await probe.state();
-    log(`probe: ${probe.name} ${probe.serial}, ${probe.version}; the target's supply ${vtref.toFixed(2)} V`, 'i');
+    log(`probe: ${probe.name} ${probe.serial}, ${probe.version}${isNaN(vtref) ? '' : `; the target's supply ${vtref.toFixed(2)} V`}`, 'i');
     if (vtref < 1.2) log('probe: no supply on the target sense pin: is the board powered, and VTref wired?', 'e');
     await probe.speed(4000);
     target = await swd.attach(probe);

@@ -110,6 +110,10 @@ export async function open(device) {
       b.push(4, true, 0).push(8, true, 0x1a).push(56, true, 0xffffffffffffffn).push(8, true, 0);
       await io(b);
     },
+    // Multi-drop SWD: the write to TARGETSEL that selects one target; nobody answers it
+    async targetsel(id) {
+      await io(new Bits().push(8, true, 0x99).push(5, false).push(32, true, id >>> 0).push(1, true, parity(id >>> 0)).push(8, true, 0));
+    },
     async transfer(list) {
       const values = [];
       let done = 0;
