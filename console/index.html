@@ -724,7 +724,7 @@ $('psave').onclick = () => probeDo('save', async () => {
   for (let i = 0; i < out.length; i += 4096) { out.set(await target.read(c.flash + i * 4, Math.min(4096, out.length - i)), i); bar.value = i / out.length; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([out.buffer]));
-  a.download = `${c.name}-${hex8(c.flash)}.bin`;
+  a.download = `${c.name.replace(/[^A-Za-z0-9]+/g, "-")}-${hex8(c.flash)}.bin`;
   a.click();
   log(`probe: ${c.flashSize / 1024} kB saved as ${a.download}`, 'i');
 });
