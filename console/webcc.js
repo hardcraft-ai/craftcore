@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+// The console's compiler, as a Web Worker: clang and ld.lld for Arm (one WebAssembly program, cc/llvm.wasm.gz, made
+// by tools/webcc/build.sh) run on a board's bundle (cc/BOARD.pack.gz, made by tools/webcc/bundle.py): its headers,
+// the objects of the rest of the firmware, the libraries and the linker script. The user's main.c is compiled and
+// linked against them as the device's own build does, and the program is packed the way tools/fwimage.py packs it.
+//
+// To the page: postMessage({ build: { board, source } }) -> { progress: text } ..., then
+//   { result: { ok, log, times, size, fw, uf2, chip } }  (fw and uf2 are Uint8Arrays, missing when it failed)
+//   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
+//   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
+//   postMessage({ cat: { board, path } }) -> { cat: text or null }
+'use strict';
+
+// ---------------------------------------------------------------- a WASI (preview 1) of files in memory
+// Enough of it for clang and lld: files and folders, the clock, random bytes, stdout and stderr as text.
+const E = { OK: 0, BADF: 8, EXIST: 20, INVAL: 28, ISDIR: 31, NOENT: 44, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, NOTSUP: 58 };
+class Exit { constructor(code) { this.code = code; } }
+
+class Files {
+  constructor() { this.files = new Map(); this.dirs = new Set(['/']); this.inodes = new Map(); }
+  // clang tells files and folders apart by their inode: each path has its own
+  inode(path) { if (!this.inodes.has(path)) this.inodes.set(path, this.inodes.size + 1); return this.inodes.get(path); }
+  put(path, data, readOnly = false) {
+    this.files.set(path, { data, size: data.length, readOnly });
+    for (let p = path; (p = p.slice(0, p.lastIndexOf('/')) || '/') !== '/';) this.dirs.add(p);
+  }
+  get(path) { const f = this.files.get(path); return f && f.data.subarray(0, f.size); }
+  children(dir) {
+    const pre = dir === '/' ? '/' : dir + '/', names = new Map();
+    for (const p of [...this.files.keys(), ...this.dirs]) {
+      if (p.startsWith(pre) && p !== dir) { const rest = p.slice(pre.length), n = rest.split('/')[0]; if (n) names.set(n, rest.includes('/') || this.dirs.has(pre + n) ? 3 : 4); }
+    }
+    return [...names];
+  }
+}
+
+function normal(path) {
+  const out = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop(); else out.push(part);
+  }
+  return '/' + out.join('/');
+}
+
+// Runs one tool of the program (clang, ld.lld, llvm-objcopy) to its end: { code, out, err }
+async function run(module, fs, args) {
+  let memory;
+  const dv = () => new DataView(memory.buffer), u8 = () => new Uint8Array(memory.buffer);
+  const text = (p, n) => new TextDecoder().decode(u8().subarray(p, p + n));
+  const dec = [new TextDecoder(), new TextDecoder()], out = ['', ''];
+  const fds = new Map([[3, { dir: '/' }]]);
+  let next = 4;
+  const env = ['PWD=/'];
+  const enc = new TextEncoder();
+  const strings = (list, ptrs, buf) => {
+    let at = buf;
+    list.forEach((s, i) => { const b = enc.encode(s + '\0'); dv().setUint32(ptrs + 4 * i, at, true); u8().set(b, at); at += b.length; });
+    return E.OK;
+  };
+  const sizes = (list, nPtr, sizePtr) => {
+    dv().setUint32(nPtr, list.length, true);
+    dv().setUint32(sizePtr, list.reduce((n, s) => n + enc.encode(s).length + 1, 0), true);
+    return E.OK;
+  };
+  const at = (fd, p, n) => { const d = fds.get(fd); return d && d.dir ? normal(d.dir + '/' + text(p, n)) : null; };
+  const stat = (ptr, type, size, path) => {
+    u8().fill(0, ptr, ptr + 64);
+    const v = dv();
+    v.setBigUint64(ptr + 8, BigInt(fs.inode(path)), true);
+    v.setUint8(ptr + 16, type);
+    v.setBigUint64(ptr + 24, 1n, true);
+    v.setBigUint64(ptr + 32, BigInt(size), true);
+    return E.OK;
+  };
+  const iovs = (ptr, n) => { const v = dv(), list = []; for (let i = 0; i < n; i++) list.push([v.getUint32(ptr + 8 * i, true), v.getUint32(ptr + 8 * i + 4, true)]); return list; };
+  const writable = (f) => { if (f.readOnly) { f.data = f.data.slice(0, f.size); f.readOnly = false; } };
+  const grow = (f, size) => {
+    writable(f);
+    if (size > f.data.length) { const d = new Uint8Array(Math.max(size, f.data.length * 2, 4096)); d.set(f.data.subarray(0, f.size)); f.data = d; }
+    if (size > f.size) { f.data.fill(0, f.size, size); f.size = size; }
+  };
+  const ALL = 0xffffffffffffffffn;
+
+  const wasi = {
+    args_get: (p, b) => strings(args, p, b),
+    args_sizes_get: (n, s) => sizes(args, n, s),
+    environ_get: (p, b) => strings(env, p, b),
+    environ_sizes_get: (n, s) => sizes(env, n, s),
+    clock_time_get: (id, prec, ptr) => { dv().setBigUint64(ptr, BigInt(Math.round((performance.timeOrigin + performance.now()) * 1e6)), true); return E.OK; },
+    random_get: (ptr, n) => { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(u8().subarray(ptr + i, ptr + Math.min(n, i + 65536))); return E.OK; },
+    poll_oneoff: () => E.NOSYS,
+    proc_exit: (code) => { throw new Exit(code); },
+    fd_prestat_get: (fd, ptr) => { if (fd !== 3) return E.BADF; dv().setUint32(ptr, 0, true); dv().setUint32(ptr + 4, 1, true); return E.OK; },
+    fd_prestat_dir_name: (fd, ptr) => { if (fd !== 3) return E.BADF; u8()[ptr] = 0x2f; return E.OK; },
+    fd_fdstat_get: (fd, ptr) => {
+      const d = fds.get(fd);
+      if (fd > 2 && !d) return E.BADF;
+      u8().fill(0, ptr, ptr + 24);
+      dv().setUint8(ptr, fd <= 2 ? 2 : d.dir ? 3 : 4);
+      dv().setUint16(ptr + 2, d && d.append ? 1 : 0, true);
+      dv().setBigUint64(ptr + 8, ALL, true); dv().setBigUint64(ptr + 16, ALL, true);
+      return E.OK;
+    },
+    fd_filestat_get: (fd, ptr) => {
+      if (fd <= 2) return stat(ptr, 2, 0, '<std>');
+      const d = fds.get(fd); if (!d) return E.BADF;
+      return d.dir ? stat(ptr, 3, 0, d.dir) : stat(ptr, 4, d.file.size, d.path);
+    },
+    fd_filestat_set_size: (fd, size) => {
+      const d = fds.get(fd); if (!d || d.dir) return E.BADF;
+      size = Number(size); grow(d.file, size); d.file.size = size; return E.OK;
+    },
+    fd_filestat_set_times: () => E.OK,
+    fd_close: (fd) => { if (fd > 2) { if (!fds.has(fd)) return E.BADF; fds.delete(fd); } return E.OK; },
+    fd_seek: (fd, off, whence, ptr) => {
+      const d = fds.get(fd); if (!d || d.dir) return fd <= 2 ? E.INVAL : E.BADF;
+      const to = [0, d.pos, d.file.size][whence] + Number(off);
+      if (to < 0) return E.INVAL;
+      d.pos = to; dv().setBigUint64(ptr, BigInt(to), true); return E.OK;
+    },
+    fd_read: (fd, list, n, ptr) => {
+      if (fd === 0) { dv().setUint32(ptr, 0, true); return E.OK; }
+      const d = fds.get(fd); if (!d || d.dir) return E.BADF;
+      let got = 0;
+      for (const [p, len] of iovs(list, n)) {
+        const piece = d.file.data.subarray(d.pos, Math.min(d.file.size, d.pos + len));
+        u8().set(piece, p); d.pos += piece.length; got += piece.length;
+        if (piece.length < len) break;
+      }
+      dv().setUint32(ptr, got, true); return E.OK;
+    },
+    fd_pread: (fd, list, n, off, ptr) => {
+      const d = fds.get(fd); if (!d || d.dir) return E.BADF;
+      let pos = Number(off), got = 0;
+      for (const [p, len] of iovs(list, n)) {
+        const piece = d.file.data.subarray(pos, Math.min(d.file.size, pos + len));
+        u8().set(piece, p); pos += piece.length; got += piece.length;
+        if (piece.length < len) break;
+      }
+      dv().setUint32(ptr, got, true); return E.OK;
+    },
+    fd_write: (fd, list, n, ptr) => {
+      let put = 0;
+      if (fd === 1 || fd === 2) {
+        for (const [p, len] of iovs(list, n)) { out[fd - 1] += dec[fd - 1].decode(u8().slice(p, p + len), { stream: true }); put += len; }
+      } else {
+        const d = fds.get(fd); if (!d || d.dir) return E.BADF;
+        if (d.append) d.pos = d.file.size;
+        for (const [p, len] of iovs(list, n)) {
+          grow(d.file, d.pos + len);
+          d.file.data.set(u8().subarray(p, p + len), d.pos); d.pos += len; put += len;
+        }
+      }
+      dv().setUint32(ptr, put, true); return E.OK;
+    },
+    fd_readdir: (fd, buf, len, cookie, ptr) => {
+      const d = fds.get(fd); if (!d || !d.dir) return E.BADF;
+      let used = 0;
+      const list = fs.children(d.dir);
+      for (let i = Number(cookie); i < list.length && used < len; i++) {
+        const [name, type] = list[i], nb = enc.encode(name), entry = new Uint8Array(24 + nb.length), v = new DataView(entry.buffer);
+        v.setBigUint64(0, BigInt(i + 1), true); v.setBigUint64(8, BigInt(i + 1), true);
+        v.setUint32(16, nb.length, true); v.setUint8(20, type); entry.set(nb, 24);
+        const take = Math.min(entry.length, len - used);
+        u8().set(entry.subarray(0, take), buf + used); used += take;
+      }
+      dv().setUint32(ptr, used, true); return E.OK;
+    },
+    path_open: (fd, dirflags, p, n, oflags, rights, inherit, fdflags, ptr) => {
+      const path = at(fd, p, n); if (!path) return E.BADF;
+      const CREAT = 1, DIRECTORY = 2, EXCL = 4, TRUNC = 8;
+      let file = fs.files.get(path);
+      if (fs.dirs.has(path)) {
+        if (oflags & (CREAT | TRUNC) && !(oflags & DIRECTORY)) return E.ISDIR;
+        fds.set(next, { dir: path });
+      } else {
+        if (oflags & DIRECTORY) return file ? E.NOTDIR : E.NOENT;
+        if (file && oflags & CREAT && oflags & EXCL) return E.EXIST;
+        if (!file) {
+          if (!(oflags & CREAT)) return E.NOENT;
+          if (!fs.dirs.has(path.slice(0, path.lastIndexOf('/')) || '/')) return E.NOENT;
+          fs.put(path, new Uint8Array(0)); file = fs.files.get(path);
+        }
+        if (oflags & TRUNC) { writable(file); file.size = 0; }
+        fds.set(next, { file, path, pos: 0, append: !!(fdflags & 1) });
+      }
+      dv().setUint32(ptr, next++, true); return E.OK;
+    },
+    path_filestat_get: (fd, flags, p, n, ptr) => {
+      const path = at(fd, p, n); if (!path) return E.BADF;
+      if (fs.dirs.has(path)) return stat(ptr, 3, 0, path);
+      const f = fs.files.get(path); return f ? stat(ptr, 4, f.size, path) : E.NOENT;
+    },
+    path_create_directory: (fd, p, n) => { const path = at(fd, p, n); if (fs.dirs.has(path) || fs.files.has(path)) return E.EXIST; fs.dirs.add(path); return E.OK; },
+    path_remove_directory: (fd, p, n) => { const path = at(fd, p, n); if (!fs.dirs.has(path)) return E.NOENT; if (fs.children(path).length) return E.NOTEMPTY; fs.dirs.delete(path); return E.OK; },
+    path_unlink_file: (fd, p, n) => { const path = at(fd, p, n); if (!fs.files.delete(path)) return fs.dirs.has(path) ? E.ISDIR : E.NOENT; return E.OK; },
+    path_rename: (fd, p, n, fd2, p2, n2) => {
+      const from = at(fd, p, n), to = at(fd2, p2, n2), f = fs.files.get(from);
+      if (!f) return E.NOENT;
+      fs.files.delete(from); fs.files.set(to, f); return E.OK;
+    },
+    path_readlink: () => E.INVAL,                          // nothing here is a link
+    path_link: () => E.NOTSUP,
+    path_symlink: () => E.NOTSUP,
+  };
+  const inst = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi });
+  memory = inst.exports.memory;
+  let code = 0;
+  try { inst.exports._start(); } catch (e) { if (e instanceof Exit) code = e.code; else { out[1] += `\n${args[0]} stopped: ${e.message}\n`; code = 70; } }
+  return { code, out: out[0] + dec[0].decode(), err: out[1] + dec[1].decode() };
+}
+
+// ---------------------------------------------------------------- a board's bundle
+async function gunzip(bytes) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+function unpack(raw) {
+  const n = new DataView(raw.buffer, raw.byteOffset).getUint32(0, true);
+  const meta = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n)));
+  const blob = raw.subarray(4 + n), fs = new Files();
+  for (const [path, [off, len]] of Object.entries(meta.files)) fs.put(path, blob.subarray(off, off + len), true);
+  delete meta.files;
+  return { meta, fs };
+}
+
+// ---------------------------------------------------------------- the program out of the ELF file
+// What objcopy -O binary gives: every section that is loaded and has contents, at its load address (from the segment
+// it is in), from the lowest; gaps are zeros. Sections, not segments: lld may give a segment of RAM-only sections
+// file bytes.
+function elfToBin(elf) {
+  const v = new DataView(elf.buffer, elf.byteOffset, elf.byteLength);
+  if (v.getUint32(0) !== 0x7f454c46 || elf[4] !== 1) throw new Error('not a 32-bit ELF file');
+  const phoff = v.getUint32(28, true), shoff = v.getUint32(32, true);
+  const phsize = v.getUint16(42, true), phnum = v.getUint16(44, true), shsize = v.getUint16(46, true), shnum = v.getUint16(48, true);
+  const loads = [];
+  for (let i = 0; i < phnum; i++) {
+    const o = phoff + i * phsize;
+    if (v.getUint32(o, true) === 1) loads.push({ off: v.getUint32(o + 4, true), paddr: v.getUint32(o + 12, true), filesz: v.getUint32(o + 16, true) });
+  }
+  const parts = [];
+  for (let i = 0; i < shnum; i++) {
+    const o = shoff + i * shsize;
+    const type = v.getUint32(o + 4, true), flags = v.getUint32(o + 8, true), off = v.getUint32(o + 16, true), size = v.getUint32(o + 20, true);
+    if (!(flags & 2) || type === 8 || !size) continue;                      // not SHF_ALLOC, SHT_NOBITS, empty
+    const seg = loads.find((p) => off >= p.off && off + size <= p.off + p.filesz);
+    if (seg) parts.push([seg.paddr + off - seg.off, elf.subarray(off, off + size)]);
+  }
+  if (!parts.length) throw new Error('nothing to load in the ELF file');
+  const base = Math.min(...parts.map((p) => p[0])), end = Math.max(...parts.map(([a, d]) => a + d.length));
+  const bin = new Uint8Array(end - base);
+  for (const [a, d] of parts) bin.set(d, a - base);
+  return { base, bin };
+}
+
+// ---------------------------------------------------------------- packing, as tools/fwimage.py does
+const XIP = 0x10000000, BOOT_SIZE = 0x8000, SLOT_SIZE = 0xEF000, SLOT_A = BOOT_SIZE, MANIFEST_OFFSET = SLOT_SIZE - 0x1000;
+const JOURNAL = SLOT_A + 2 * SLOT_SIZE, BOOT_VERSION_AT = BOOT_SIZE - 16, MANIFEST_MAGIC = 0x464D4342;
+const FAMILY = { rp2040: 0xe48bff56, rp2350: 0xe48bff59 };
+function crc32(b) {
+  let c, crc = 0xffffffff;
+  for (let i = 0; i < b.length; i++) { c = (crc ^ b[i]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+const ascii = (s, n) => { const b = new Uint8Array(n); b.set(new TextEncoder().encode(s).subarray(0, n)); return b; };
+async function described(app, version, target, magic) {
+  // magic, (header size), image size, sha256, version, target
+  const head = magic === 'BCFW' ? 8 : 4, b = new Uint8Array(head + 4 + 32 + 24 + 16), v = new DataView(b.buffer);
+  if (magic === 'BCFW') { b.set(ascii('BCFW', 4)); v.setUint32(4, 96, true); } else v.setUint32(0, MANIFEST_MAGIC, true);
+  v.setUint32(head, app.length, true);
+  b.set(new Uint8Array(await crypto.subtle.digest('SHA-256', app)), head + 4);
+  b.set(ascii(version, 24), head + 36); b.set(ascii(target, 16), head + 60);
+  const out = new Uint8Array(b.length + 4); out.set(b); new DataView(out.buffer).setUint32(b.length, crc32(b), true);
+  return out;
+}
+function uf2(pieces, family) {
+  const blocks = [];
+  for (let [offset, data] of pieces) {
+    const padded = new Uint8Array(Math.ceil(data.length / 4096) * 4096).fill(0xff); padded.set(data);
+    for (let i = 0; i < padded.length; i += 256) blocks.push([XIP + offset + i, padded.subarray(i, i + 256)]);
+  }
+  const out = new Uint8Array(blocks.length * 512), v = new DataView(out.buffer);
+  blocks.forEach(([addr, data], n) => {
+    const o = n * 512;
+    [0x0A324655, 0x9E5D5157, 0x2000, addr, 256, n, blocks.length, family].forEach((x, i) => v.setUint32(o + 4 * i, x >>> 0, true));
+    out.set(data, o + 32); v.setUint32(o + 508, 0x0AB16F30, true);
+  });
+  return out;
+}
+async function pack(meta, fs, app) {
+  if (!meta.boot) return { uf2: uf2([[0, app]], FAMILY[meta.chip]) };     // a board without the update bootloader
+  if (app.length > MANIFEST_OFFSET) throw new Error(`the program is ${app.length} bytes, the limit is ${MANIFEST_OFFSET}`);
+  const bootFile = fs.get(meta.boot), boot = new Uint8Array(BOOT_SIZE).fill(0xff);
+  boot.set(bootFile); boot.set(ascii(meta.bootVersion || '1', 16), BOOT_VERSION_AT);
+  const manifest = await described(app, meta.version, meta.craftTarget, 'BCMF');
+  const header = new Uint8Array(96); header.set(await described(app, meta.version, meta.craftTarget, 'BCFW'));
+  const fw = new Uint8Array(96 + app.length); fw.set(header); fw.set(app, 96);
+  return { fw, uf2: uf2([[0, boot], [SLOT_A, app], [SLOT_A + MANIFEST_OFFSET, manifest], [JOURNAL, new Uint8Array(4096).fill(0xff)]], FAMILY[meta.chip]) };
+}
+
+// ---------------------------------------------------------------- compile and link
+async function build(module, bundle, source, progress = () => {}) {
+  const { meta, fs } = bundle, times = {}, logs = [];
+  fs.put('/work/main.c', new TextEncoder().encode(source));
+  fs.files.delete('/work/main.o'); fs.files.delete('/work/out.elf');
+  let t = performance.now();
+  progress('compiling main.c…');
+  const cc = await run(module, fs, ['clang', ...meta.cflags, '-c', '/work/main.c', '-o', '/work/main.o']);
+  times.compile = performance.now() - t;
+  logs.push(cc.err.replaceAll('/work/', ''));
+  if (cc.code) return { ok: false, log: logs.join(''), times };
+  t = performance.now();
+  progress('linking…');
+  const ld = await run(module, fs, ['ld.lld', '-o', '/work/out.elf', ...meta.ldflags.map((x) => (x === '{main}' ? '/work/main.o' : x))]);
+  times.link = performance.now() - t;
+  logs.push(ld.err);
+  if (ld.code) return { ok: false, log: logs.join(''), times };
+  t = performance.now();
+  const { bin } = elfToBin(fs.get('/work/out.elf'));
+  const packed = await pack(meta, fs, bin);
+  times.pack = performance.now() - t;
+  return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ...packed };
+}
+
+// ---------------------------------------------------------------- as a worker
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  let module = null;
+  const bundles = new Map();
+  const fetched = async (url, what) => {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url}: ${r.status}`);
+    const total = +r.headers.get('content-length') || 0, reader = r.body.getReader(), parts = [];
+    let got = 0, shown = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      if (total && got - shown > total / 10) { shown = got; postMessage({ progress: `${what}: ${Math.round((100 * got) / total)} %` }); }
+    }
+    const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+    return gunzip(all);
+  };
+  const ready = async (board) => {
+    if (!module) {
+      const t = performance.now();
+      postMessage({ progress: 'loading the compiler (once, about 20 MB)…' });
+      module = await WebAssembly.compile(await fetched('cc/llvm.wasm.gz', 'compiler'));
+      postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
+    }
+    if (!bundles.has(board)) {
+      postMessage({ progress: `loading ${board}'s libraries…` });
+      bundles.set(board, unpack(await fetched(`cc/${board}.pack.gz`, board)));
+    }
+    return bundles.get(board);
+  };
+  self.onmessage = async ({ data }) => {
+    try {
+      if (data.example) {
+        const { meta, fs } = await ready(data.example);
+        postMessage({ example: new TextDecoder().decode(fs.get(meta.source)) });
+      } else if (data.ls) {
+        const { fs } = await ready(data.ls.board), dir = normal(data.ls.dir || '/');
+        postMessage({ ls: fs.dirs.has(dir) ? fs.children(dir).map(([n, t]) => (t === 3 ? n + '/' : n)).sort() : null });
+      } else if (data.cat) {
+        const { fs } = await ready(data.cat.board), b = fs.get(normal(data.cat.path));
+        postMessage({ cat: b ? new TextDecoder().decode(b) : null });
+      } else if (data.build) {
+        const bundle = await ready(data.build.board);
+        const r = await build(module, bundle, data.build.source, (text) => postMessage({ progress: text }));
+        postMessage({ result: r }, [r.fw, r.uf2].filter(Boolean).map((b) => b.buffer));
+      }
+    } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }
+  };
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = { run, unpack, gunzip, build, elfToBin, pack, Files };
