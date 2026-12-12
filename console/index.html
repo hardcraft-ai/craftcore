@@ -658,7 +658,19 @@ function compiler() {
 }
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
-$('board').onchange = () => { localStorage.setItem('craft-code-board', board()); built = null; $('dl').hidden = true; };
+// Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : 'pico');
+const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
+let shownBoard = board();
+$('board').onchange = async () => {
+  const prev = shownBoard; shownBoard = board();
+  localStorage.setItem('craft-code-board', board()); built = null; $('dl').hidden = true;
+  if (family(prev) === family()) return;
+  clearTimeout(saveTimer);
+  if ($('src').value.trim()) localStorage.setItem(codeKey(prev), $('src').value);
+  if (!$('code').hidden) await loadCode();
+};
+async function loadCode() { $('src').value = localStorage.getItem(codeKey()) || (await example()) || ''; }
 
 async function example() {
   $('buildinfo').textContent = 'loading…';
@@ -670,17 +682,15 @@ $('codebtn').onclick = async () => {
   $('code').hidden = !$('code').hidden;
   $('codebtn').classList.toggle('primary', !$('code').hidden);
   if ($('code').hidden) return;
-  const saved = localStorage.getItem('craft-code');
-  if (saved) $('src').value = saved;
-  else $('src').value = (await example()) || '';
+  await loadCode();
   $('src').focus();
 };
 $('example').onclick = async () => {
   if ($('src').value.trim() && !confirm('Replace your code with the example?')) return;
-  $('src').value = (await example()) || ''; localStorage.setItem('craft-code', $('src').value);
+  $('src').value = (await example()) || ''; localStorage.setItem(codeKey(), $('src').value);
 };
 let saveTimer = 0;
-$('src').oninput = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => localStorage.setItem('craft-code', $('src').value), 400); built = null; };
+$('src').oninput = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => localStorage.setItem(codeKey(), $('src').value), 400); built = null; };
 $('src').onkeydown = (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
   if (ev.key === 'Tab' && !mod) { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
@@ -689,7 +699,7 @@ $('src').onkeydown = (ev) => {
 };
 
 async function buildNow() {
-  localStorage.setItem('craft-code', $('src').value);
+  localStorage.setItem(codeKey(), $('src').value);
   $('build').disabled = $('buildinstall').disabled = true;
   try {
     const t0 = performance.now();
@@ -733,7 +743,7 @@ $('buildinstall').onclick = async () => {
     const fw = await ask('++fw', { wait: 1000, match: (l) => /^fw-/.test(l) });
     const m = fw && fw.match(/\((\w+)\)/);
     if (m && m[1] !== board() && $('board').querySelector(`option[value="${m[1]}"]`)) {
-      log(`the Pico on USB is a ${m[1]}: building for it`, 'i'); $('board').value = m[1]; $('board').onchange();
+      log(`the board on USB is a ${m[1]}: building for it`, 'i'); $('board').value = m[1]; await $('board').onchange();
     }
   }
   const r = built && built.board === board() ? built : await buildNow();
@@ -817,7 +827,7 @@ async function installStm32(r) {
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function taking(taps, fn) { const got = []; taps.add(got); try { await fn(); } finally { taps.delete(got); } return got; }
 async function openCode() { if ($('code').hidden) await $('codebtn').onclick(); }
-function setCode(text) { $('src').value = text; localStorage.setItem('craft-code', text); built = null; $('dl').hidden = true; }
+function setCode(text) { $('src').value = text; localStorage.setItem(codeKey(), text); built = null; $('dl').hidden = true; }
 const none = { type: 'object', properties: {}, additionalProperties: false };
 const aiTools = [
   { name: 'read_code', description: 'Read main.c as it is in the editor now (the user may have changed it), and the board it is built for.',
