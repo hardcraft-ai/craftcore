@@ -289,7 +289,8 @@ function uf2(pieces, family) {
 }
 // For an RP2350, a block before the image as the SDK's own .uf2 has it: the RP2350's erratum E10 (a drive copy may
 // otherwise land in a partition instead of where its addresses say). A block of its own family, at the top of flash,
-// with 0xef bytes and an extension tag; the console's own writing over USB leaves it out (another family).
+// with 0xef bytes and an extension tag, as tools/fwimage.py writes it; the console's own writing over USB leaves it
+// out (another family).
 function absolute() {
   const b = new Uint8Array(512).fill(0), v = new DataView(b.buffer);
   [0x0A324655, 0x9E5D5157, 0xa000, 0x10ffff00, 256, 0, 2, 0xe48bff57].forEach((x, i) => v.setUint32(4 * i, x >>> 0, true));
@@ -306,7 +307,8 @@ async function pack(meta, fs, app) {
   const manifest = await described(app, meta.version, meta.craftTarget, 'BCMF');
   const header = new Uint8Array(96); header.set(await described(app, meta.version, meta.craftTarget, 'BCFW'));
   const fw = new Uint8Array(96 + app.length); fw.set(header); fw.set(app, 96);
-  return { fw, uf2: uf2([[0, boot], [SLOT_A, app], [SLOT_A + MANIFEST_OFFSET, manifest], [JOURNAL, new Uint8Array(4096).fill(0xff)]], FAMILY[meta.chip]) };
+  const u = uf2([[0, boot], [SLOT_A, app], [SLOT_A + MANIFEST_OFFSET, manifest], [JOURNAL, new Uint8Array(4096).fill(0xff)]], FAMILY[meta.chip]);
+  return { fw, uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u };
 }
 
 // ---------------------------------------------------------------- compile and link

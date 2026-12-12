@@ -5,8 +5,8 @@
 #     craft_firmware(mydevice-pico VERSION 0.1.0)
 #
 # The target gets the line protocol on USB serial, and on a board with a radio also on a TCP socket and Bluetooth LE,
-# with identity, Wi-Fi settings and firmware update. On an RP2040 the build also makes the update bootloader and
-# packs two files: <target>-full.uf2 (bootloader and application, for the first installation) and <target>.fw (the
+# with identity, Wi-Fi settings and firmware update. On an RP2040 and an RP2350 (Arm) the build also makes the update
+# bootloader and packs two files: <target>-full.uf2 (bootloader and application, for the first installation) and <target>.fw (the
 # application alone, for updates).
 
 set(CRAFTCORE_FW ${CMAKE_CURRENT_LIST_DIR})
@@ -18,6 +18,12 @@ function(craft_firmware TARGET)
     cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
     if(NOT CF_VERSION)
         message(FATAL_ERROR "craft_firmware(${TARGET} VERSION x.y.z)")
+    endif()
+    # The update bootloader: on the RP2040 and on the RP2350's Arm cores
+    if(PICO_PLATFORM STREQUAL "rp2040" OR PICO_PLATFORM STREQUAL "rp2350-arm-s")
+        set(BOOTLOADER 1)
+    else()
+        set(BOOTLOADER 0)
     endif()
     if(PICO_CYW43_SUPPORTED)
         set(RADIO 1)
@@ -31,7 +37,7 @@ function(craft_firmware TARGET)
         CRAFT_VERSION="${CF_VERSION}"
         CRAFT_TARGET="${PICO_BOARD}"
         CRAFT_RADIO=${RADIO}
-        CRAFT_BOOTLOADER=$<BOOL:${PICO_RP2040}>
+        CRAFT_BOOTLOADER=${BOOTLOADER}
         CRAFT_BOOT_TEST=$<BOOL:${CRAFT_BOOT_TEST}>
         CRAFT_WIFI_POWERSAVE=$<BOOL:${CRAFT_WIFI_POWERSAVE}>
         PICO_STDIO_DEFAULT_CRLF=0
@@ -57,12 +63,12 @@ function(craft_firmware TARGET)
     pico_enable_stdio_uart(${TARGET} 0)
     pico_add_extra_outputs(${TARGET})
 
-    if(PICO_RP2040)
+    if(BOOTLOADER)
         # The application runs behind the update bootloader: it is linked to start at slot A instead of the start of
-        # flash, and without the second stage boot code, which the bootloader image carries. The linker script is the
-        # SDK's own with those two changes, made at configure time.
+        # flash, and without the second stage boot code, which the bootloader image carries (an RP2350 has none: its
+        # ROM sets the flash up). The linker script is the SDK's own for the chip with those changes, made at configure time.
         target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/boot/sha256.c)
-        file(READ ${PICO_SDK_PATH}/src/rp2_common/pico_crt0/rp2040/memmap_default.ld APP_LD)
+        file(READ ${PICO_SDK_PATH}/src/rp2_common/pico_crt0/${PICO_CHIP}/memmap_default.ld APP_LD)
         string(REPLACE "INCLUDE \"pico_flash_region.ld\"" "FLASH(rx) : ORIGIN = 0x10008000, LENGTH = 0xEE000" APP_LD "${APP_LD}")
         string(REGEX REPLACE "\\.boot2 : {[^}]*} > FLASH" "/DISCARD/ : { *(.boot2) }" APP_LD "${APP_LD}")
         string(REGEX REPLACE "ASSERT\\(__boot2_end__[^\"]*\"[^\"]*\"\\)" "" APP_LD "${APP_LD}")
@@ -82,7 +88,7 @@ function(craft_firmware TARGET)
         add_custom_target(${TARGET}-images ALL
             COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_FW}/tools/fwimage.py
                     --boot craft-boot.bin --app ${TARGET}.bin --version ${CF_VERSION} --boot-version ${CRAFT_BOOT_VERSION}
-                    --target ${PICO_BOARD} --uf2 ${TARGET}-full.uf2 --fw ${TARGET}.fw
+                    --target ${PICO_BOARD} --chip ${PICO_CHIP} --uf2 ${TARGET}-full.uf2 --fw ${TARGET}.fw
             DEPENDS ${TARGET} craft-boot ${CRAFTCORE_FW}/tools/fwimage.py
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
     endif()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Update bootloader for RP2040 boards: installs a staged image by exchanging the two slots, starts the new image on
+// Update bootloader for RP2040 and RP2350 (Arm) boards: installs a staged image by exchanging the two slots, starts the new image on
 // trial, and exchanges them back if the image restarts without confirming. See layout.h for the flash map.
 //
 // The exchange survives a power cut at any point. Each sector pair changes places in three copies (A to scratch,
@@ -130,7 +130,7 @@ static bool start_swap(const manifest_t *staged) {
 static void __attribute__((noreturn)) start_application(bool trial) {
     const uint32_t *vectors = (const uint32_t *)flash(SLOT_A);
     uint32_t sp = vectors[0], pc = vectors[1];
-    bool ok = sp > 0x20000000u && sp <= 0x20042000u && (pc & 1) &&
+    bool ok = sp > SRAM_BASE && sp <= SRAM_END && (pc & 1) &&
               pc >= XIP_BASE + SLOT_A && pc < XIP_BASE + SLOT_A + IMAGE_MAX;
     if (!ok) reset_usb_boot(0, 0);      // nothing to run: wait for an image over USB (BOOTSEL)
 #if BOOT_TEST
@@ -139,8 +139,14 @@ static void __attribute__((noreturn)) start_application(bool trial) {
     // An image on trial gets eight seconds to take over the watchdog. One that hangs before it gets that far is
     // restarted, and being unconfirmed, exchanged back, without anyone having to cycle the power.
     if (trial) watchdog_enable(8000, true);
-    nvic_hw->icer = 0xffffffffu;        // the application expects the state after reset: no interrupt enabled or pending
+    // The application expects the state after reset: no interrupt enabled or pending
+#if PICO_RP2040
+    nvic_hw->icer = 0xffffffffu;
     nvic_hw->icpr = 0xffffffffu;
+#else
+    for (unsigned i = 0; i < count_of(nvic_hw->icer); i++) nvic_hw->icer[i] = nvic_hw->icpr[i] = 0xffffffffu;
+    __asm volatile("msr msplim, %0" : : "r"(0u));       // and no stack limit (the M33's), until its own start sets one
+#endif
     scb_hw->vtor = (uint32_t)vectors;
     __asm volatile("msr msp, %0\n bx %1\n" : : "r"(sp), "r"(pc));
     __builtin_unreachable();

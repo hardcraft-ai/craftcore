@@ -41,8 +41,8 @@ jobs:
         run: |
           cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=$PWD/pico-sdk -DPICO_BOARD=${{ matrix.board }} -DCMAKE_BUILD_TYPE=Release
           ninja -C build
-      # One file to drop on the Pico's drive: on an RP2040 the bootloader and the program together, so that the
-      # console can update it later; on an RP2350 the program alone (no update bootloader there yet).
+      # One file to drop on the Pico's drive: the bootloader and the program together, so that the console can update
+      # it later
       - name: pack
         run: |
           mkdir -p fw

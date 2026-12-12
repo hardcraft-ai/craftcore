@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Flash layout and update state shared by the bootloader and the application (RP2040, 2 MB flash).
+// Flash layout and update state shared by the bootloader and the application: the same on an RP2040 with 2 MB of
+// flash and an RP2350 with 4 MB (the Pico 2's upper 2 MB hold only what the SDK keeps at the end of flash).
 //
 //   0x000000  bootloader (32 kB, with the second stage boot code in its first 256 bytes)
 //   0x008000  slot A: the application that runs; its last sector is the manifest
