@@ -1,0 +1,208 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The Hardcraft look (paper, ink, one green), with the jumper ribbon of Hardcraft wiring. */
+:root { --tausta: #f6f5f1; --pinta: #fffefb; --teksti: #1b1b1a; --himmea: #6d6c66; --korostus: #1f9d5c; --viiva: #dedcd4;
+        --paperi: #f7f3ea; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) {
+  :root { --tausta: #121312; --pinta: #1a1b1a; --teksti: #ecebe6; --himmea: #9a9993; --korostus: #37c47a; --viiva: #2a2b29; }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--tausta); color: var(--teksti); padding: 0 16px;
+       font: 17px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--korostus); text-underline-offset: 3px; }
+.mono, code { font-family: var(--mono); }
+code { font-size: .88em; background: var(--pinta); border: 1px solid var(--viiva); border-radius: 5px; padding: 1px 5px; }
+main, .yla, footer { max-width: 64rem; margin: 0 auto; }
+
+/* the ribbon: ten jumper colours across the top, as in every wiring drawing */
+.nauha { display: flex; height: 7px; margin: 0 -16px; }
+.nauha i { flex: 1; }
+.nauha i:nth-child(7) { box-shadow: inset 0 -1px 0 var(--viiva); }
+
+.yla { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 22px 0; }
+.ylavasen { display: flex; align-items: center; gap: 12px; }
+.emo { display: flex; align-items: center; gap: 8px; color: var(--himmea); text-decoration: none; font: 600 14px/1 var(--mono); }
+.emo svg { display: block; border-radius: 7px; box-shadow: 0 0 0 1px var(--viiva); transition: transform .2s; }
+.emo:hover { color: var(--teksti); }
+.emo:hover svg { transform: scale(1.08); }
+.erotin { color: var(--viiva); font: 15px/1 var(--mono); }
+@media (max-width: 40rem) { .emo span { display: none; } }
+.merkki { font: 600 15px/1 var(--mono); letter-spacing: .04em; display: flex; align-items: center; gap: 10px;
+          color: var(--teksti); text-decoration: none; }
+.pallo { width: 9px; height: 9px; border-radius: 50%; background: var(--korostus); animation: syke 2.4s ease-in-out infinite; }
+@keyframes syke { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .pallo { animation: none; } }
+.yla nav { display: flex; flex-wrap: wrap; gap: 4px 18px; font: 14px/1.4 var(--mono); }
+.yla nav a { color: var(--himmea); text-decoration: none; }
+.yla nav a:hover, .yla nav a[aria-current] { color: var(--teksti); box-shadow: 0 2px 0 var(--korostus); }
+
+.sankari { padding: 6vh 0 8vh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3rem; align-items: center; }
+.sankarikuva img { display: block; width: 100%; border-radius: 14px; border: 1px solid var(--viiva); background: var(--paperi);
+                   transform: rotate(1.2deg); box-shadow: 0 18px 40px -18px rgba(0,0,0,.45); transition: transform .3s; }
+.sankarikuva:hover img { transform: rotate(0); }
+@media (max-width: 52rem) { .sankari { grid-template-columns: 1fr; } }
+h1 { font-size: clamp(2.2rem, 7vw, 4rem); line-height: 1.05; letter-spacing: -.03em; margin: 0 0 1.2rem; font-weight: 680; max-width: 18ch; }
+.ingressi { color: var(--himmea); font-size: 1.15rem; max-width: 40rem; margin: 0 0 1rem; }
+.tila { display: inline-block; margin: 0 0 1.6rem; font: 13px/1 var(--mono); border: 1px solid var(--viiva); border-radius: 999px;
+        padding: 8px 14px; color: var(--himmea); }
+.linkit { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 1.8rem; }
+.nappi { display: inline-block; font-weight: 600; font-size: 15px; padding: 10px 18px; border-radius: 999px; background: var(--korostus);
+         color: #fff; text-decoration: none; }
+.nappi.toinen { background: none; color: var(--teksti); border: 1px solid var(--viiva); }
+.toissijainen { font: 14px/1 var(--mono); color: var(--himmea); text-decoration: none; }
+
+section { border-top: 1px solid var(--viiva); padding: 3.2rem 0; }
+.nro { font: 13px/1 var(--mono); color: var(--korostus); letter-spacing: .06em; }
+h2 { font-size: clamp(1.5rem, 4.5vw, 2.2rem); letter-spacing: -.02em; line-height: 1.15; margin: .7rem 0 1.4rem; font-weight: 650; }
+.huom { color: var(--himmea); font-size: .97rem; max-width: 44rem; }
+
+.rivisto { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 14px; margin-bottom: 1.4rem; }
+.kortti { background: var(--pinta); border: 1px solid var(--viiva); border-radius: 14px; padding: 18px 20px; }
+.kortti h3 { margin: .5rem 0 .3rem; font-size: 1.1rem; }
+.kortti p { margin: 0; color: var(--himmea); font-size: .97rem; }
+.kentta { font: 12.5px/1 var(--mono); color: var(--korostus); background: color-mix(in srgb, var(--korostus) 12%, transparent);
+          border-radius: 5px; padding: 4px 7px; }
+
+.buildit { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 14px; margin-top: 1.6rem; }
+.build { display: flex; flex-direction: column; background: var(--pinta); border: 1px solid var(--viiva); border-radius: 14px;
+         overflow: hidden; color: var(--teksti); text-decoration: none; }
+.build img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: top; background: var(--paperi);
+             border-bottom: 1px solid var(--viiva); }
+.build > span { display: grid; gap: 4px; padding: 14px 18px 18px; }
+.build > span span { color: var(--himmea); font-size: .95rem; }
+a.build:hover { border-color: var(--korostus); }
+.build.tuleva { border-style: dashed; background: none; justify-content: flex-end; min-height: 8rem; }
+
+.polku { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+         gap: 1.2rem 2rem; counter-reset: v; }
+.polku li { counter-increment: v; }
+.polku h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.polku h3::before { content: counter(v, decimal-leading-zero) "  "; font: 13px/1 var(--mono); color: var(--korostus); }
+.polku p { margin: 0; color: var(--himmea); font-size: .97rem; }
+
+.koodi { position: relative; margin: 1rem 0; background: var(--pinta); border: 1px solid var(--viiva); border-radius: 12px;
+         padding: 16px 18px; overflow-x: auto; font: 13.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.koodi code { background: none; border: 0; padding: 0; font-size: inherit; }
+.koodi.kehote { border-left: 4px solid var(--korostus); font-size: 14.5px; }
+.kopioi { position: absolute; top: 8px; right: 8px; font: 12px/1 var(--mono); padding: 6px 10px; border-radius: 6px; cursor: pointer;
+          background: var(--tausta); color: var(--himmea); border: 1px solid var(--viiva); }
+.kopioi:hover { color: var(--teksti); }
+
+/* documents */
+.dokotsikko { padding: 3rem 0 1.4rem; border-bottom: 1px solid var(--viiva); }
+.dokotsikko h1 { font-size: clamp(1.9rem, 5vw, 3rem); max-width: 30ch; margin-top: .6rem; }
+.lahde { font: 13px/1.4 var(--mono); color: var(--himmea); margin: 0; }
+.lahde a { color: var(--himmea); }
+.doku { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 3rem; padding: 2rem 0 3rem; }
+.sisalto { position: sticky; top: 1rem; align-self: start; font-size: 14px; }
+.sisalto nav { display: grid; gap: 6px; border-left: 2px solid var(--viiva); padding-left: 12px; }
+.sisalto nav a { color: var(--himmea); text-decoration: none; }
+.sisalto nav a:hover { color: var(--teksti); }
+.sisalto nav a.t3 { padding-left: 12px; font-size: 13px; }
+.pikkukuva img { display: block; width: 100%; border: 1px solid var(--viiva); border-radius: 10px; background: var(--paperi); }
+.pienet { font: 13px/1.8 var(--mono); margin: .6rem 0 1.4rem; }
+article h2 { font-size: 1.55rem; margin: 2.4rem 0 .8rem; }
+article h2:first-child { margin-top: 0; }
+article h3 { margin: 1.8rem 0 .6rem; }
+article p, article li { max-width: 46rem; }
+article img { max-width: 100%; height: auto; border: 1px solid var(--viiva); border-radius: 12px; background: var(--paperi); }
+article blockquote { margin: 1rem 0; padding: 10px 16px; border-left: 4px solid var(--korostus); background: var(--pinta); border-radius: 0 10px 10px 0; }
+.proosa { max-width: 46rem; padding: 2rem 0 3rem; }
+.taulu { overflow-x: auto; margin: 1rem 0 1.4rem; border: 1px solid var(--viiva); border-radius: 12px; background: var(--pinta); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--viiva); vertical-align: top; }
+th { font: 600 12.5px/1.3 var(--mono); color: var(--himmea); letter-spacing: .03em; text-transform: uppercase; }
+tr:last-child td { border-bottom: 0; }
+.lanka { display: inline-block; width: 22px; height: 8px; border-radius: 4px; background: var(--c); margin-right: 8px;
+         vertical-align: 1px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+
+footer { border-top: 1px solid var(--viiva); padding: 1.4rem 0 2.4rem; color: var(--himmea); font: 13px/1.6 var(--mono); }
+footer a { color: var(--himmea); }
+
+@media (max-width: 52rem) {
+  .doku { grid-template-columns: 1fr; gap: 1rem; }
+  .sisalto { position: static; }
+  .sisalto nav { display: none; }
+  .pikkukuva { display: none; }
+}
+
+/* 3D views */
+.w3d-paikka { width: 100%; border-radius: 14px; border: 1px solid var(--viiva); background: #15100c; }
+.sankari3d { box-shadow: 0 18px 40px -18px rgba(0,0,0,.45); }
+.leveä3d { margin-top: 2rem; }
+.kuvateksti { color: var(--himmea); font-size: .9rem; margin: .6rem 0 0; }
+.moduuli { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 2rem; padding: 2rem 0 0; align-items: start; }
+.moduuli .taulu { margin-top: 0; }
+.moduuli th { width: 7rem; }
+.moduulikortti { color: var(--teksti); text-decoration: none; }
+.moduulikortti:hover { border-color: var(--korostus); }
+.merkinta.varo { display: inline-block; margin-top: .6rem; font: 12px/1 var(--mono); color: #7a5200; background: #ffd27a; border-radius: 5px; padding: 4px 7px; }
+@media (max-width: 52rem) { .moduuli { grid-template-columns: 1fr; } }
+/* a schematic sheet: KiCad's own colours on its paper, as wide as the text allows */
+figure.arkki { margin: 1.2rem 0; background: #f5f4ef; border: 1px solid var(--viiva); border-radius: 12px; padding: 1rem; overflow-x: auto; }
+figure.arkki img { display: block; width: 100%; min-width: 640px; height: auto; }
+
+/* The chat on /ai/ (chat.js); its colours from the site's */
+.aichat { --code: color-mix(in srgb, var(--teksti) 9%, transparent); --muted: var(--himmea); --line: var(--viiva); --panel: var(--pinta); --err: #c0392b;
+          height: 34rem; max-height: 80vh; border: 1px solid var(--viiva); border-radius: 12px; padding: 12px 14px;
+          background: var(--pinta); margin: 1rem 0 2rem; display: flex; flex-direction: column; }
+.aichat > button#aichat-open { position: static; align-self: flex-start; }
+.aichat button, .aichat select { font: 14px/1.2 var(--mono); padding: 6px 11px; border-radius: 8px; border: 1px solid var(--viiva);
+          background: var(--tausta); color: var(--teksti); cursor: pointer; }
+.aichat button.primary { background: var(--korostus); border-color: var(--korostus); color: #fff; font-weight: 600; }
+.aichat pre { border: 0; }
+
+/* The demo panel: a probe, a program, a serial line */
+.paneeli { background: var(--pinta); border: 1px solid var(--viiva); border-radius: 14px; padding: 18px 20px; display: grid; gap: 14px; }
+.askel { display: grid; gap: 8px; }
+.askel h3 { margin: 0; font-size: 1rem; }
+.askel h3 span { font: 13px/1 var(--mono); color: var(--korostus); margin-right: 8px; }
+.rivi { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.paneeli button, .paneeli select, .paneeli input { font: 14px/1.2 var(--mono); padding: 7px 11px; border-radius: 8px;
+  border: 1px solid var(--viiva); background: var(--tausta); color: var(--teksti); }
+.paneeli button { cursor: pointer; }
+.paneeli button.paa { background: var(--korostus); border-color: var(--korostus); color: #fff; font-weight: 600; }
+.paneeli button:disabled { opacity: .45; cursor: default; }
+.paneeli select { max-width: 100%; }
+.paneeli input { flex: 1; min-width: 8rem; }
+.tilarivi { font: 13px/1.4 var(--mono); color: var(--himmea); min-height: 1.2em; }
+.tilarivi.ok { color: var(--korostus); }
+.tilarivi.virhe { color: #c0392b; }
+.paneeli progress { width: 100%; height: 6px; accent-color: var(--korostus); }
+.loki { margin: 0; height: 13rem; overflow: auto; background: #15100c; color: #e9e4d8; border-radius: 10px; padding: 10px 12px;
+  font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.loki .l { color: #7ee0a5; } .loki .k { color: #8fb6ff; } .loki .v { color: #ff8b7b; } .loki .h { color: #9a9993; }
+.ei-tukea { border-left: 4px solid #ef8a17; background: var(--pinta); border-radius: 0 10px 10px 0; padding: 10px 14px; }
+
+/* The workbench: the code on the left, the board on the right, Claude below */
+.penkki { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 1fr); gap: 16px; align-items: stretch; }
+@media (max-width: 60rem) { .penkki { grid-template-columns: 1fr; } }
+.editori { display: flex; flex-direction: column; background: var(--pinta); border: 1px solid var(--viiva); border-radius: 14px; overflow: hidden; min-height: 0; }
+.editori .palkki { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--viiva); }
+.editori .palkki .kasva { flex: 1; }
+.editori .palkki .nimi { font: 600 13px/1 var(--mono); color: var(--himmea); margin-right: 4px; }
+.editori button, .editori a.lataa { font: 14px/1.2 var(--mono); padding: 7px 11px; border-radius: 8px; border: 1px solid var(--viiva);
+  background: var(--tausta); color: var(--teksti); cursor: pointer; text-decoration: none; }
+.editori button.paa { background: var(--korostus); border-color: var(--korostus); color: #fff; font-weight: 600; }
+.editori button:disabled { opacity: .45; cursor: default; }
+#buildinfo { font: 13px/1.3 var(--mono); color: var(--himmea); }
+#buildinfo.virhe { color: #c0392b; } #buildinfo.ok { color: var(--korostus); }
+#src { flex: 1; min-height: 64vh; margin: 0; padding: 14px 16px; border: 0; resize: vertical; outline: none; background: var(--pinta);
+  color: var(--teksti); font: 13.5px/1.55 var(--mono); tab-size: 4; white-space: pre; overflow: auto; }
+.penkki .paneeli { align-content: start; }
+.penkki .loki { height: auto; min-height: 16rem; flex: 1; }
+.nopeat { display: flex; flex-wrap: wrap; gap: 6px; }
+.nopeat button { font-size: 13px !important; padding: 6px 9px !important; }
+.aichat.iso { height: 40rem; }
+.sankari.pieni { padding: 4vh 0 3vh; grid-template-columns: 1fr; }
+.sankari.pieni h1 { max-width: none; }
+.sankari.pieni .ingressi { max-width: 52rem; }
+main, .yla, footer { max-width: 120rem; }
+.penkki { grid-template-columns: minmax(0, 1.5fr) minmax(17rem, .75fr) minmax(20rem, 1fr); }
+@media (max-width: 90rem) { .penkki { grid-template-columns: minmax(0, 1.4fr) minmax(17rem, 1fr); } .chatsarake { grid-column: 1 / -1; } }
+@media (max-width: 60rem) { .penkki { grid-template-columns: 1fr; } }
+.chatsarake { position: relative; min-height: 34rem; }
+.chatsarake .aichat { position: absolute; inset: 0; margin: 0; height: auto; max-height: none; }
+.chatsarake .aichat .huom { font-size: .9rem; margin-top: 1rem; }
+.chatsarake .aichat > button#aichat-open { background: var(--korostus); border-color: var(--korostus); color: #fff; font-weight: 600; }
+.penkki .paneeli { display: flex; flex-direction: column; } .penkki .loki { flex: 1; min-height: 16rem; }

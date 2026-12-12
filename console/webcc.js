@@ -6,7 +6,7 @@
 //
 // To the page: postMessage({ build: { board, source } }) -> { progress: text } ..., then
 //   { result: { ok, log, times, size, fw, uf2, bin, base, chip } }  (fw, uf2 and bin are Uint8Arrays, missing when it
-//   failed; an STM32's is bin, for DFU at base; an nRF52's bin at base and its uf2)
+//   failed; an STM32's is bin, for DFU at base, an EFR32's bin at base for a debug probe; an nRF52's bin at base and its uf2)
 //   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
 //   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
 //   postMessage({ cat: { board, path } }) -> { cat: text or null }
@@ -301,6 +301,7 @@ function absolute() {
 function withAbsolute(u) { const out = new Uint8Array(512 + u.length); out.set(absolute()); out.set(u, 512); return out; }
 async function pack(meta, fs, app, base) {
   if (meta.chip === 'stm32') return { bin: app, base };                  // for DFU: the program and where it goes
+  if (meta.chip === 'efr32') return { bin: app, base };                  // for the debug probe: the same
   if (meta.chip === 'nrf52') return { bin: app, base, uf2: uf2([[base, app]], FAMILY.nrf52, 0) };  // the bootloader's serial DFU, or its drive
   // a board without the update bootloader: the program alone
   if (!meta.boot) { const u = uf2([[0, app]], FAMILY[meta.chip]); return { uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u }; }

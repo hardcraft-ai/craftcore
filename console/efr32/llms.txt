@@ -1,0 +1,11 @@
+# craftcore on an EFR32MG22, from the browser
+
+> A demo page: a Silicon Labs xG22 Explorer Kit (EFR32MG22) is found through the kit's own J-Link over WebUSB, its flash written page by page, and its program (hello-efr32, on craftcore) talked to over the kit's serial port at 115200 baud, all from the page. Source: https://github.com/hardcraft-ai/craftcore (Apache-2.0).
+
+## Documents
+
+- [fw-efr32: craftcore for EFR32 Series 2](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/fw-efr32/README.md): what a device gets, building, settings
+- [hello-efr32](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/examples/hello-efr32/README.md): the demo program and its commands
+- [hello-efr32 main.c](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/examples/hello-efr32/main.c): how a command is written
+- [The console](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/console/README.md): the debug probe section, the probes and chips it knows
+- [craftcore](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/README.md): the line protocol shared by every Hardcraft device
