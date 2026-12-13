@@ -611,23 +611,12 @@ async function probeDo(what, f) {
   busy = true;
   try { await f(); } catch (e) { log(`${what}: ${e.message}`, 'e'); } finally { busy = false; $('progress').style.display = 'none'; }
 }
-// The browser's own chooser names a probe but not its serial number, and two J-Links look alike there: the probes
-// this page has been allowed to use are listed here by serial number, the one used last first.
-const probeSerial = (d) => d.vendorId === 0x1366 ? String(d.serialNumber ?? '').replace(/^0+/, '') : d.serialNumber ?? '';
+// The probes in plain words (probes.js): what chip each was found on last, what kind of probe it is, its serial number
 let probeList = [];
+const probesMod = () => import('./probes.js');
 async function probeRefresh() {
   if (!navigator.usb) return;
-  const [jlink, dap] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js')]);
-  const filters = [...jlink.FILTERS, ...dap.FILTERS];
-  const last = localStorage.getItem('craftcore.probe');
-  probeList = (await navigator.usb.getDevices())
-    .filter((d) => filters.some((f) => d.vendorId === f.vendorId && (f.productId === undefined || d.productId === f.productId)))
-    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|probe/i.test(d.productName ?? ''))   // not a Pico board
-    .sort((a, b) => (probeSerial(b) === last) - (probeSerial(a) === last));
-  const sel = $('probesel'), keep = sel.value;
-  sel.replaceChildren(...probeList.map((d, i) => new Option(`${d.productName || 'probe'} ${probeSerial(d)}`, String(i))),
-    new Option('Another probe…', ''));
-  if ([...sel.options].some((o) => o.value === keep) && keep !== '') sel.value = keep;
+  probeList = await (await probesMod()).fill($('probesel'));
 }
 if (navigator.usb) {
   probeRefresh();
@@ -637,11 +626,11 @@ if (navigator.usb) {
 $('probe').onclick = async () => {
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
   try {
-    const [jlink, dap, swd] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js')]);
+    const [jlink, dap, swd, probes] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js'), probesMod()]);
     const pick = $('probesel').value;
-    const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await navigator.usb.requestDevice({ filters: [...jlink.FILTERS, ...dap.FILTERS] });
-    localStorage.setItem('craftcore.probe', probeSerial(device));
-    probeRefresh();
+    const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await navigator.usb.requestDevice({ filters: probes.FILTERS });
+    if (probes.info(device).hidden) return log(`probe: ${probes.info(device).label}: marked not to be used from these pages`, 'e');
+    probes.used(device);
     if (target) { await target.probe.close(); target = null; }
     const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
     const { vtref } = await probe.state();
@@ -656,6 +645,9 @@ $('probe').onclick = async () => {
     $('probetools').hidden = false;
     $('paddr').value = hex8(c.flash ?? 0);
     log(`probe: ${info} (debug port ${hex8(target.dpidr)})`, 'i');
+    log('probe: ' + swd.lookText(await swd.look(target)), 'i');
+    probes.remember(device, { chip: c.name });
+    probeRefresh();
   } catch (e) { if (e.name !== 'NotFoundError') log('probe: ' + e.message, 'e'); }
 };
 $('phalt').onclick = () => probeDo('halt', async () => {

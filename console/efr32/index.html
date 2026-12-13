@@ -123,23 +123,14 @@ if (!navigator.usb || !navigator.serial) $('nousb').hidden = false;
 let busy = false;
 
 // ------------------------------------------------------------------ the probe
-// The browser's chooser names a probe but not its serial number, and two J-Links look alike there: the probes this
-// page has been allowed to use are listed by serial number, the one used last first.
+// The probes in plain words (probes.js): what chip each was found on last, what kind of probe it is, its serial
+// number; the one found on an EFR32MG22 first
 let target = null, probeList = [];
-const probeSerial = (d) => d.vendorId === 0x1366 ? String(d.serialNumber ?? '').replace(/^0+/, '') : d.serialNumber ?? '';
-const mods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js')]);
+const mods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js'), import('../probes.js')]);
 async function probeRefresh() {
   if (!navigator.usb) return;
-  const [jlink, dap] = await mods();
-  const filters = [...jlink.FILTERS, ...dap.FILTERS], last = localStorage.getItem('craftcore.probe');
-  probeList = (await navigator.usb.getDevices())
-    .filter((d) => filters.some((f) => d.vendorId === f.vendorId))
-    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|probe/i.test(d.productName ?? ''))
-    .sort((a, b) => (probeSerial(b) === last) - (probeSerial(a) === last));
-  const sel = $('probesel'), keep = sel.value;
-  sel.replaceChildren(...probeList.map((d, i) => new Option(`${d.productName || 'probe'} ${probeSerial(d)}`, String(i))),
-    new Option(probeList.length ? 'Another probe…' : 'Choose a probe…', ''));
-  if (keep !== '' && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  const probes = (await mods())[3];
+  probeList = await probes.fill($('probesel'), { prefer: /^EFR32MG22/ });
 }
 if (navigator.usb) {
   probeRefresh();
@@ -158,14 +149,15 @@ async function doing(what, f) {
 const quiet = (p) => p.catch(() => {});
 $('probe').onclick = () => quiet(doing('probe', async () => {
   if (!navigator.usb) return;
-  const [jlink, dap, swd] = await mods();
+  const [jlink, dap, swd, probes] = await mods();
   const pick = $('probesel').value;
   let device = probeList[+pick];
   if (pick === '' || !device) {
-    try { device = await navigator.usb.requestDevice({ filters: [...jlink.FILTERS, ...dap.FILTERS] }); }
+    try { device = await navigator.usb.requestDevice({ filters: probes.FILTERS }); }
     catch { return; }
   }
-  localStorage.setItem('craftcore.probe', probeSerial(device));
+  if (probes.info(device).hidden) { tila($('probetila'), 'That probe is marked not to be used from these pages.', 'virhe'); return; }
+  probes.used(device);
   if (target) { await target.probe.close().catch(() => {}); target = null; $('preset').disabled = true; }
   tila($('probetila'), 'Connecting…');
   const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
@@ -178,6 +170,8 @@ $('probe').onclick = () => quiet(doing('probe', async () => {
   const c = target.chip;
   const info = `${c.name}, ${target.core}${c.flashSize ? `, ${c.flashSize / 1024} kB flash` : ''}`;
   log(`probe: ${info}`, 'l');
+  log('probe: ' + swd.lookText(await swd.look(target)), 'l');
+  probes.remember(device, { chip: c.name });
   tila($('probetila'), `${probe.serial} → ${info}`, c.family === 'efr32s2' && c.flash === 0 ? 'ok' : 'virhe');
   if (!(c.family === 'efr32s2' && c.flash === 0)) log(`this page builds for an EFR32MG22; that is ${c.name}: pick the right probe`, 'v');
   $('preset').disabled = false;
