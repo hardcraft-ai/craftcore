@@ -687,6 +687,7 @@ const preferred = () => BOARD_CHIP[board] || CHIPS[boardOf(board).chip] || undef
 async function probeRefresh(reset = false) {
   if (!navigator.usb) return;
   probeList = await probes.fill($('probesel'), { prefer: preferred(), reset });
+  if (!target && !probeList.length) { $('probetila').textContent = probes.chooserHint(board); $('probetila').className = ''; }
 }
 if (navigator.usb) {
   probeRefresh(true);
@@ -714,7 +715,9 @@ async function probeConnect() {
   const pick = $('probesel').value;
   let device = probeList[+pick];
   if (pick === '' || !device) {
-    try { device = await navigator.usb.requestDevice({ filters: probes.FILTERS }); } catch { return null; }
+    $('probetila').textContent = probes.chooserHint(board); $('probetila').className = '';
+    try { device = await navigator.usb.requestDevice({ filters: probes.FILTERS }); }
+    catch { $('probetila').textContent = 'not connected'; return null; }
   }
   if (probes.info(device).hidden) throw new Error(`${probes.info(device).label}: marked not to be used from these pages. Choose another, or change that with ✎`);
   probes.used(device);
