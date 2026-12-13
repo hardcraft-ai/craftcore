@@ -64,7 +64,7 @@
           <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
           <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
             Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; EFR32MG22 through a debug probe.
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; an EFR32MG22 (such as the xG22 Explorer Kit) through a debug probe.
             Chrome or Edge on a computer (WebUSB and Web Serial).</li>
         </ul>
         <p id="reopen" hidden></p>
@@ -130,7 +130,7 @@ const BOARDS = [
   { id: 'stm32f072', name: 'STM32F072', chip: 'stm32' },
   { id: 'stm32f042', name: 'STM32F042', chip: 'stm32' },
   { id: 'xiao_nrf52840', name: 'Seeed XIAO nRF52840', chip: 'nrf52' },
-  { id: 'efr32mg22', name: 'EFR32MG22 (probe)', chip: 'efr32' },
+  { id: 'efr32mg22', name: 'xG22 Explorer Kit (EFR32MG22)', chip: 'efr32' },
 ];
 const boardOf = (id) => BOARDS.find((b) => b.id === id) || BOARDS[1];
 for (const sel of [$('board'), $('newboard')]) sel.replaceChildren(...BOARDS.map((b) => new Option(b.name, b.id)));
