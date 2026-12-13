@@ -104,21 +104,27 @@ button:disabled { opacity: .45; cursor: default; }
 .vali { cursor: row-resize; background: var(--viiva); opacity: .6; }
 .vali:hover { opacity: 1; }
 
-/* the output: builds, problems, the board's serial lines */
-.ala { display: flex; flex-direction: column; min-height: 0; background: var(--pinta); }
+/* below: the board's serial console on the left, building and writing on the right (a quarter of the width) */
+.ala { display: grid; grid-template-columns: minmax(0, 3fr) minmax(14rem, 1fr); min-height: 0; background: var(--pinta); }
+.lohko { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.lohko + .lohko { border-left: 1px solid var(--viiva); }
 .ala .otsake { gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12.5px; padding: 6px 10px; flex-wrap: wrap; }
+.ala .otsake.probe { padding-top: 4px; }
 .ala .otsake b { text-transform: uppercase; letter-spacing: .06em; font-size: 11.5px; }
 .ala .otsake select, .ala .otsake button { font-size: 12px; padding: 3px 7px; }
+#probesel { max-width: 11rem; }
 #serialtila, #probetila { font: 12px/1.3 var(--mono); color: var(--himmea); }
 #serialtila.ok, #probetila.ok { color: var(--korostus); } #probetila.virhe { color: var(--virhe); }
 #quick { display: flex; gap: 4px; flex-wrap: wrap; }
 #quick button { font-size: 11.5px; padding: 2px 6px; }
-#log { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-#log .i { color: var(--himmea); } #log .e { color: var(--virhe); } #log .w { color: var(--varoitus); } #log .ok { color: var(--korostus); }
-#log .s { color: var(--c-fn); }
+#log, #serlog { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#log { font-size: 12px; }
+#log .i, #serlog .i { color: var(--himmea); } #log .e, #serlog .e { color: var(--virhe); } #log .w { color: var(--varoitus); } #log .ok { color: var(--korostus); }
+#serlog .s { color: var(--c-fn); }
 #log .p { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 #lineform { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--viiva); }
 #lineform input { flex: 1; min-width: 0; }
+@media (max-width: 60rem) { .ala { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .lohko + .lohko { border-left: 0; border-top: 1px solid var(--viiva); } }
 
 .chat { border-left: 1px solid var(--viiva); background: var(--pinta); display: flex; flex-direction: column; min-height: 0; }
 #aichat { flex: 1; min-height: 0; padding: 8px 12px; display: flex; flex-direction: column; }

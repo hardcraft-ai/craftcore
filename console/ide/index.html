@@ -72,23 +72,33 @@
     </div>
     <div class="vali" id="vali" title="Drag to share the height"></div>
     <div class="ala">
-      <div class="otsake">
-        <b>Output</b>
-        <span class="ero"></span>
-        <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
-        <button id="serial" title="Open the board's serial port">Serial port</button>
-        <span id="serialtila">closed</span>
-        <span class="ero"></span>
-        <select id="probesel" title="The debug probes this page may use, by serial number: the one used last first"></select>
-        <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
-        <button id="preset" disabled title="Restart the chip through the probe">Reset</button>
-        <span id="probetila"></span>
-        <span class="kasva"></span>
-        <span id="quick"></span>
-        <button id="clear" title="Clear the output">Clear</button>
+      <div class="lohko">
+        <div class="otsake">
+          <b>Serial</b>
+          <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+          <button id="serial" title="Open the board's serial port">Serial port</button>
+          <span id="serialtila">closed</span>
+          <span class="kasva"></span>
+          <span id="quick"></span>
+          <button id="serclear" title="Clear the serial lines">Clear</button>
+        </div>
+        <pre id="serlog"></pre>
+        <form id="lineform"><input id="line" placeholder="a line to the board (↑ for the last ones)" disabled autocomplete="off"><button disabled id="send">Send</button></form>
       </div>
-      <pre id="log"></pre>
-      <form id="lineform"><input id="line" placeholder="a line to the board (↑ for the last ones)" disabled autocomplete="off"><button disabled id="send">Send</button></form>
+      <div class="lohko">
+        <div class="otsake">
+          <b>Build and write</b>
+          <span class="kasva"></span>
+          <button id="clear" title="Clear these messages">Clear</button>
+        </div>
+        <div class="otsake probe">
+          <select id="probesel" title="The debug probes this page may use, by serial number: the one used last first"></select>
+          <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
+          <button id="preset" disabled title="Restart the chip through the probe">Reset</button>
+          <span id="probetila"></span>
+        </div>
+        <pre id="log"></pre>
+      </div>
     </div>
   </section>
 
@@ -150,6 +160,17 @@ function log(text, kind = '', onclick = null) {
   for (const t of logTaps) t.push(text);
 }
 $('clear').onclick = () => $('log').replaceChildren();
+// the board's serial lines, in the console on the left
+function serLog(text, kind = '') {
+  const el = $('serlog'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const s = document.createElement('span');
+  if (kind) s.className = kind;
+  s.textContent = text + '\n';
+  el.append(s);
+  while (el.childNodes.length > 3000) el.firstChild.remove();
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+$('serclear').onclick = () => $('serlog').replaceChildren();
 function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
 function progress(f) { const p = $('progress'); if (f == null) p.hidden = true; else { p.hidden = false; p.value = f; } }
 if (!navigator.usb || !navigator.serial) log('This page writes boards over WebUSB and Web Serial: open it in Chrome or Edge on a computer to do that. Building works anywhere.', 'w');
@@ -511,7 +532,7 @@ function received(text) {
     for (const t of lineTaps) t.push(line);
     const w = waiters.find((x) => x.match(line));
     if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); }
-    if (!hush) log('← ' + line, /^error/.test(line) ? 'e' : '');
+    if (!hush) serLog(line, /^error/.test(line) ? 'e' : '');
   }
 }
 function ask(line, { wait: ms = 2000, match = () => true } = {}) {
@@ -524,7 +545,7 @@ function ask(line, { wait: ms = 2000, match = () => true } = {}) {
 }
 async function sendRaw(line) {
   if (!writer) throw new Error('the serial port is not open: ask the user to press "Serial port" under the editor');
-  if (!hush) log('→ ' + line, 's');
+  if (!hush) serLog('> ' + line, 's');
   await writer.write(enc.encode(line + '\n'));
 }
 async function serialOpen(p, bare = false) {
@@ -538,8 +559,8 @@ async function serialOpen(p, bare = false) {
   const dec = new TextDecoder(), mine = reader;
   (async () => {
     try { for (;;) { const { value, done } = await mine.read(); if (done) break; received(dec.decode(value, { stream: true })); } }
-    catch (e) { if (!closing) log('serial: ' + e.message, 'e'); }
-    if (reader === mine && !closing) { await serialClose(); log('the serial port closed: the board went away', 'i'); }
+    catch (e) { if (!closing) serLog('serial: ' + e.message, 'e'); }
+    if (reader === mine && !closing) { await serialClose(); serLog('the serial port closed: the board went away', 'i'); }
   })();
   return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) }) : greet();
 }
@@ -574,7 +595,7 @@ async function matchSerial() {
     hush = false;
     if (id && id.includes(`serial ${want}`)) {
       log(`serial port: the one whose program gives this chip's serial number (${want})`, 'ok');
-      log('← ' + id);
+      serLog(id);
       return greet(id).then(() => true);
     }
     await serialClose();
@@ -622,16 +643,16 @@ $('serial').onclick = async () => {
     const known = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return `${i.usbVendorId}:${i.usbProductId}` === last; });
     const p = known.length === 1 && !port ? known[0] : await navigator.serial.requestPort();
     await serialOpen(p);
-  } catch (e) { if (e.name !== 'NotFoundError') log('serial: ' + e.message, 'e'); }
+  } catch (e) { if (e.name !== 'NotFoundError') serLog('serial: ' + e.message, 'e'); }
 };
-$('baud').onchange = async () => { if (port) { const p = port; await serialClose(); await serialOpen(p).catch((e) => log('serial: ' + e.message, 'e')); } };
+$('baud').onchange = async () => { if (port) { const p = port; await serialClose(); await serialOpen(p).catch((e) => serLog('serial: ' + e.message, 'e')); } };
 $('lineform').onsubmit = (ev) => {
   ev.preventDefault();
   const v = $('line').value.trim();
   if (!v) return;
   history.push(v); if (history.length > 200) history.shift();
   localStorage.setItem('craft-ide.history', JSON.stringify(history)); back = history.length;
-  sendRaw(v).then(() => ($('line').value = ''), (e) => log(e.message, 'e'));
+  sendRaw(v).then(() => ($('line').value = ''), (e) => serLog(e.message, 'e'));
 };
 $('line').onkeydown = (ev) => {
   if (ev.key === 'ArrowUp' && back > 0) { $('line').value = history[--back]; ev.preventDefault(); }
