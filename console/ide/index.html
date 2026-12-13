@@ -493,7 +493,7 @@ function updateMethod() {
 }
 
 // ------------------------------------------------------------------ the board's serial port
-let port = null, writer = null, reader = null, partial = '', waiters = [], craft = false, closing = false;
+let port = null, writer = null, reader = null, partial = '', waiters = [], craft = false, closing = false, hush = false;
 const history = JSON.parse(localStorage.getItem('craft-ide.history') || '[]');
 let back = history.length;
 function serialState(text, ok = false) {
@@ -511,7 +511,7 @@ function received(text) {
     for (const t of lineTaps) t.push(line);
     const w = waiters.find((x) => x.match(line));
     if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); }
-    log('← ' + line, /^error/.test(line) ? 'e' : '');
+    if (!hush) log('← ' + line, /^error/.test(line) ? 'e' : '');
   }
 }
 function ask(line, { wait: ms = 2000, match = () => true } = {}) {
@@ -524,10 +524,10 @@ function ask(line, { wait: ms = 2000, match = () => true } = {}) {
 }
 async function sendRaw(line) {
   if (!writer) throw new Error('the serial port is not open: ask the user to press "Serial port" under the editor');
-  log('→ ' + line, 's');
+  if (!hush) log('→ ' + line, 's');
   await writer.write(enc.encode(line + '\n'));
 }
-async function serialOpen(p) {
+async function serialOpen(p, bare = false) {
   await p.open({ baudRate: +$('baud').value, bufferSize: 65536 });
   port = p; closing = false; partial = '';
   writer = p.writable.getWriter();
@@ -541,8 +541,11 @@ async function serialOpen(p) {
     catch (e) { if (!closing) log('serial: ' + e.message, 'e'); }
     if (reader === mine && !closing) { await serialClose(); log('the serial port closed: the board went away', 'i'); }
   })();
-  // a craftcore device answers ++id: then its ++help gives a button for each of its commands
-  const id = await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) });
+  return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) }) : greet();
+}
+// a craftcore device answers ++id: then its ++help gives a button for each of its commands
+async function greet(id) {
+  id ??= await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) });
   craft = !!id && /fw-/.test(id);
   if (craft) {
     serialState(id.split(',')[0], true);
@@ -550,6 +553,35 @@ async function serialOpen(p) {
     const cmds = [...new Set(got.join(' ').match(/\+\+[a-z]+/g) || [])];
     $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.title = 'Send it (double-click), or put it in the line'; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => sendRaw(c); return b; }));
   }
+  return id;
+}
+// The browser tells a page nothing of a serial port but its USB vendor and product, the same for every J-Link. The
+// chip on the probe tells its serial number, and a craftcore program gives the same number in its ++id: the port
+// whose program answers with it is the chip's own. Only ports this page was allowed are tried; one that another
+// program holds open does not open, and nothing is sent to it.
+async function matchSerial() {
+  if (!target || port || !navigator.serial) return false;
+  const want = await (await import('../swd.js')).deviceSerial(target).catch(() => null);
+  if (!want) return false;
+  const vid = target.probe.device.vendorId;
+  const ports = (await navigator.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === vid);
+  for (const p of ports) {
+    hush = true;
+    let id = null;
+    try {
+      id = await serialOpen(p, true);
+    } catch { hush = false; continue; }
+    hush = false;
+    if (id && id.includes(`serial ${want}`)) {
+      log(`serial port: the one whose program gives this chip's serial number (${want})`, 'ok');
+      log('← ' + id);
+      return greet(id).then(() => true);
+    }
+    await serialClose();
+  }
+  log(`no serial port this page may use answers with this chip's serial number (${want}): press "Serial port" and choose the board's port once` +
+    (vid === 0x1366 ? ' (its name has the J-Link\'s serial number in it)' : ''), 'i');
+  return false;
 }
 async function serialClose() {
   const p = port, r = reader, w = writer;
@@ -585,6 +617,7 @@ $('serial').onclick = async () => {
   if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
   try {
     // the port used last, if this page may still use it and it is plugged in; otherwise the browser asks
+    if (target && (await matchSerial())) return;
     const last = localStorage.getItem('craft-ide.port');
     const known = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return `${i.usbVendorId}:${i.usbProductId}` === last; });
     const p = known.length === 1 && !port ? known[0] : await navigator.serial.requestPort();
@@ -655,9 +688,10 @@ async function probeConnect() {
   $('probetila').textContent = `${probe.serial} → ${c.name}`; $('probetila').className = 'ok';
   $('preset').disabled = false;
   updateMethod(); probeRefresh();
+  if (!port) matchSerial().catch(() => {});
   return info;
 }
-$('probe').onclick = () => probeConnect().catch((e) => log('probe: ' + e.message, 'e'));
+$('probe').onclick = () => probeConnect().catch((e) => { log('probe: ' + e.message, 'e'); if (!target) { $('probetila').textContent = 'not connected'; $('probetila').className = 'virhe'; } });
 $('preset').onclick = async () => { try { await target.reset(); log('reset: the program runs', 'i'); } catch (e) { log('reset: ' + e.message, 'e'); } };
 
 // ------------------------------------------------------------------ the layout: output height, Claude's column
