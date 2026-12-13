@@ -51,7 +51,10 @@ export async function open(device) {
     if (ein && eout) { itf = i.interfaceNumber; inEp = ein; outEp = eout; break; }
   }
   if (itf === undefined) throw new Error('no J-Link interface on this device');
-  await device.claimInterface(itf);
+  // a USB interface goes to one page or program at a time: name the likely holder rather than the browser's words
+  await device.claimInterface(itf).catch((e) => {
+    throw new Error(`the probe is in use by another page or program (another tab with a console or IDE, or the probe maker's own tools): close it there, or unplug the probe and plug it in again (${e.message})`);
+  });
 
   let pending = new Uint8Array(0);  // bytes read past what was asked for
   const send = (bytes) => device.transferOut(outEp.endpointNumber, new Uint8Array(bytes));
