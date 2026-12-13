@@ -127,7 +127,9 @@ button:disabled { opacity: .45; cursor: default; }
 @media (max-width: 60rem) { .ala { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .lohko + .lohko { border-left: 0; border-top: 1px solid var(--viiva); } }
 
 .chat { border-left: 1px solid var(--viiva); background: var(--pinta); display: flex; flex-direction: column; min-height: 0; }
-#aichat { flex: 1; min-height: 0; padding: 8px 12px; display: flex; flex-direction: column; }
+#aichat { flex: 1; min-height: 0; padding: 8px 12px; display: flex; flex-direction: column;
+  /* chat.js's colours, from this page's own */
+  --code: color-mix(in srgb, var(--teksti) 9%, transparent); --muted: var(--himmea); --line: var(--viiva); --panel: var(--tausta); --err: var(--virhe); }
 #aichat > p { color: var(--himmea); font-size: 13.5px; }
 
 dialog { border: 1px solid var(--viiva); border-radius: 12px; background: var(--pinta); color: var(--teksti); padding: 18px 20px; min-width: 22rem; }
