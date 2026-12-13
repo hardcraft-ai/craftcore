@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The browser IDE: a workbench filling the window, in the Hardcraft look (paper, ink, one green). */
+:root { --tausta: #f6f5f1; --pinta: #fffefb; --teksti: #1b1b1a; --himmea: #6d6c66; --korostus: #1f9d5c; --viiva: #dedcd4;
+        --virhe: #c0392b; --varoitus: #b7791f; --code: #efede6;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        --c-kw: #8a3ffc; --c-typ: #0b7285; --c-fn: #1d5fbf; --c-api: #1f9d5c; --c-call: #3d63a8; --c-mac: #a35a00;
+        --c-per: #c2410c; --c-mem: #7c5e10; --c-glo: #b02a5b; --c-par: #6b46c1; --c-loc: #1b1b1a; --c-num: #b8325f;
+        --c-str: #2e7d32; --c-com: #8a897f; --c-pp: #8a3ffc; }
+@media (prefers-color-scheme: dark) {
+  :root { --tausta: #121312; --pinta: #1a1b1a; --teksti: #ecebe6; --himmea: #9a9993; --korostus: #37c47a; --viiva: #2a2b29;
+          --virhe: #ff7b6b; --varoitus: #e8b04a; --code: #232422;
+          --c-kw: #c4a2ff; --c-typ: #5fd0e0; --c-fn: #7fb0ff; --c-api: #45d68a; --c-call: #9bb7ea; --c-mac: #f0ad5c;
+          --c-per: #ff8a50; --c-mem: #e0c46c; --c-glo: #ff7aa8; --c-par: #b79cff; --c-loc: #ecebe6; --c-num: #ff8fb3;
+          --c-str: #93d394; --c-com: #85847d; --c-pp: #c4a2ff; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--tausta); color: var(--teksti); display: grid; grid-template-rows: auto auto 1fr; overflow: hidden;
+       font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--korostus); }
+button, select, input { font: 13px/1.2 var(--mono); color: var(--teksti); background: var(--pinta); border: 1px solid var(--viiva);
+  border-radius: 7px; padding: 6px 9px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--himmea); }
+button.paa { background: var(--korostus); border-color: var(--korostus); color: #fff; font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+[hidden] { display: none !important; }
+
+.nauha { display: flex; height: 5px; }
+.nauha i { flex: 1; }
+
+/* the bar along the top */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--viiva); background: var(--pinta); }
+.bar .merkki { font: 600 14px/1 var(--mono); letter-spacing: .04em; display: flex; align-items: center; gap: 8px; margin-right: 8px;
+  color: var(--teksti); text-decoration: none; }
+.bar .merkki small { color: var(--himmea); font-weight: 400; }
+.bar .ero { width: 1px; align-self: stretch; background: var(--viiva); margin: 0 4px; }
+.bar .kasva { flex: 1; }
+#status { font: 12.5px/1.3 var(--mono); color: var(--himmea); max-width: 34rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status.virhe { color: var(--virhe); } #status.ok { color: var(--korostus); }
+#status button { padding: 3px 8px; }
+#progress { width: 120px; height: 6px; accent-color: var(--korostus); }
+
+/* the workbench: files | editor over the output | Claude */
+.penkki { display: grid; grid-template-columns: 15rem minmax(0, 1fr) 24rem; min-height: 0; }
+.penkki.ilman-chat { grid-template-columns: 15rem minmax(0, 1fr); }
+.penkki.ilman-chat .chat { display: none; }
+.sivu { border-right: 1px solid var(--viiva); display: flex; flex-direction: column; min-height: 0; background: var(--pinta); }
+.otsake { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font: 600 11.5px/1 var(--mono); text-transform: uppercase;
+  letter-spacing: .06em; color: var(--himmea); border-bottom: 1px solid var(--viiva); }
+.otsake .kasva { flex: 1; }
+.otsake button { padding: 3px 7px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+#tree { flex: 1; overflow: auto; padding: 4px 0; margin: 0; list-style: none; font: 13px/1.2 var(--mono); }
+#tree li { display: flex; align-items: center; gap: 4px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+#tree li:hover { background: var(--tausta); }
+#tree li.auki { background: color-mix(in srgb, var(--korostus) 14%, transparent); }
+#tree li.kansio { color: var(--himmea); cursor: default; }
+#tree li .nimi { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+#tree li .muutettu { color: var(--korostus); }
+#tree li .tee { visibility: hidden; border: 0; background: none; padding: 0 3px; color: var(--himmea); }
+#tree li:hover .tee { visibility: visible; }
+.paikka { padding: 8px 10px; border-top: 1px solid var(--viiva); font-size: 12px; color: var(--himmea); display: grid; gap: 6px; }
+.paikka .rivi { display: flex; gap: 6px; flex-wrap: wrap; }
+.paikka button { font-size: 12px; padding: 4px 7px; }
+
+.keski { display: grid; grid-template-rows: auto minmax(0, 1fr) 6px minmax(6rem, var(--ala, 30%)); min-height: 0; min-width: 0; }
+#tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--viiva); background: var(--tausta); min-height: 34px; }
+#tabs button { border: 0; border-right: 1px solid var(--viiva); border-radius: 0; background: none; padding: 8px 12px; color: var(--himmea);
+  display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+#tabs button.auki { background: var(--pinta); color: var(--teksti); box-shadow: inset 0 -2px 0 var(--korostus); }
+#tabs button .x { opacity: .5; padding: 0 2px; }
+#tabs button .x:hover { opacity: 1; }
+.editori { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--pinta); }
+#tervetuloa { position: absolute; inset: 0; z-index: 2; background: var(--pinta); padding: 6vh 8%; overflow: auto; }
+#tervetuloa h1 { font-size: 26px; margin: 0 0 8px; letter-spacing: -.01em; }
+#tervetuloa p { color: var(--himmea); max-width: 44rem; }
+#tervetuloa .rivi { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+#tervetuloa ul { padding-left: 18px; color: var(--himmea); }
+
+/* the editor (cedit.js with its line numbers) */
+.cedit { position: relative; flex: 1; display: flex; min-height: 0; background: var(--pinta); }
+.cedit-n { margin: 0; padding: 12px 10px 12px 12px; min-width: 3.6em; text-align: right; color: var(--himmea); opacity: .7;
+  font: 13px/1.55 var(--mono); overflow: hidden; user-select: none; border-right: 1px solid var(--viiva); }
+.cedit-n .m-error { color: var(--virhe); font-weight: 700; opacity: 1; }
+.cedit-n .m-warning { color: var(--varoitus); font-weight: 700; opacity: 1; }
+.cedit-in { position: relative; flex: 1; display: flex; min-width: 0; }
+.cedit-bands { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.cedit-bands div { position: absolute; left: 0; right: 0; }
+.cedit-bands .m-error { background: color-mix(in srgb, var(--virhe) 13%, transparent); }
+.cedit-bands .m-warning { background: color-mix(in srgb, var(--varoitus) 13%, transparent); }
+.cedit pre, #src { margin: 0; padding: 12px 14px; border: 0; font: 13px/1.55 var(--mono); tab-size: 4; white-space: pre;
+  letter-spacing: 0; word-spacing: 0; font-variant-ligatures: none; }
+.cedit-in > pre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--teksti); }
+#src { position: relative; flex: 1; resize: none; outline: none; background: transparent; color: transparent; caret-color: var(--teksti);
+  overflow: auto; min-width: 0; }
+#src::selection { background: color-mix(in srgb, var(--korostus) 28%, transparent); color: transparent; }
+.c-kw { color: var(--c-kw); } .c-typ { color: var(--c-typ); } .c-fn { color: var(--c-fn); } .c-api { color: var(--c-api); }
+.c-call { color: var(--c-call); } .c-mac { color: var(--c-mac); } .c-per { color: var(--c-per); font-weight: 600; }
+.c-mem { color: var(--c-mem); } .c-glo { color: var(--c-glo); } .c-par { color: var(--c-par); font-style: italic; }
+.c-loc { color: var(--c-loc); } .c-num { color: var(--c-num); } .c-str { color: var(--c-str); }
+.c-com { color: var(--c-com); font-style: italic; } .c-pp { color: var(--c-pp); } .c-def { font-weight: 700; }
+
+/* between the editor and the output: drag to share the height */
+.vali { cursor: row-resize; background: var(--viiva); opacity: .6; }
+.vali:hover { opacity: 1; }
+
+/* the output: builds, problems, the board's serial lines */
+.ala { display: flex; flex-direction: column; min-height: 0; background: var(--pinta); }
+.ala .otsake { gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12.5px; padding: 6px 10px; flex-wrap: wrap; }
+.ala .otsake b { text-transform: uppercase; letter-spacing: .06em; font-size: 11.5px; }
+.ala .otsake select, .ala .otsake button { font-size: 12px; padding: 3px 7px; }
+#serialtila, #probetila { font: 12px/1.3 var(--mono); color: var(--himmea); }
+#serialtila.ok, #probetila.ok { color: var(--korostus); } #probetila.virhe { color: var(--virhe); }
+#quick { display: flex; gap: 4px; flex-wrap: wrap; }
+#quick button { font-size: 11.5px; padding: 2px 6px; }
+#log { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#log .i { color: var(--himmea); } #log .e { color: var(--virhe); } #log .w { color: var(--varoitus); } #log .ok { color: var(--korostus); }
+#log .s { color: var(--c-fn); }
+#log .p { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+#lineform { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--viiva); }
+#lineform input { flex: 1; min-width: 0; }
+
+.chat { border-left: 1px solid var(--viiva); background: var(--pinta); display: flex; flex-direction: column; min-height: 0; }
+#aichat { flex: 1; min-height: 0; padding: 8px 12px; display: flex; flex-direction: column; }
+#aichat > p { color: var(--himmea); font-size: 13.5px; }
+
+dialog { border: 1px solid var(--viiva); border-radius: 12px; background: var(--pinta); color: var(--teksti); padding: 18px 20px; min-width: 22rem; }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+dialog h3 { margin: 0 0 12px; }
+dialog label { display: grid; gap: 4px; margin: 10px 0; font-size: 13px; color: var(--himmea); }
+dialog .rivi { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+@media (max-width: 70rem) {
+  .penkki, .penkki.ilman-chat { grid-template-columns: 12rem minmax(0, 1fr); }
+  .chat { position: fixed; right: 0; top: 0; bottom: 0; width: min(26rem, 92vw); z-index: 5; box-shadow: -6px 0 24px rgba(0, 0, 0, .2); }
+}

@@ -192,18 +192,58 @@ export function render(text, lib) {
   return h + '\n';
 }
 
-export function cedit(area) {
+// options.gutter: line numbers beside the text, and marks on lines (marks()), for the IDE
+export function cedit(area, options = {}) {
   const lib = { types: new Set(), funcs: new Set(), macros: new Set(), consts: new Set(), globals: new Set(), bodies: [] };
   const box = document.createElement('div');
   box.className = 'cedit';
   const pre = document.createElement('pre');
   pre.setAttribute('aria-hidden', 'true');
   area.replaceWith(box);
-  box.append(pre, area);
-  let queued = false;
-  const draw = () => { queued = false; pre.innerHTML = render(area.value, lib); sync(); };
+  let gutter = null, bands = null, inner = box, marked = [];
+  if (options.gutter) {
+    box.classList.add('cedit-g');
+    gutter = document.createElement('pre'); gutter.className = 'cedit-n'; gutter.setAttribute('aria-hidden', 'true');
+    inner = document.createElement('div'); inner.className = 'cedit-in';
+    bands = document.createElement('div'); bands.className = 'cedit-bands'; bands.setAttribute('aria-hidden', 'true');
+    inner.append(bands);
+    box.append(gutter, inner);
+  }
+  inner.append(pre, area);
+  const metric = () => {
+    const cs = getComputedStyle(area);
+    return { lh: parseFloat(cs.lineHeight) || 20, top: parseFloat(cs.paddingTop) || 0 };
+  };
+  let queued = false, lines = 0;
+  const draw = () => {
+    queued = false;
+    pre.innerHTML = render(area.value, lib);
+    if (gutter) {
+      const n = area.value.split('\n').length;
+      if (n !== lines || gutter.dataset.m !== String(marked.length)) {
+        lines = n; gutter.dataset.m = String(marked.length);
+        const kind = new Map(marked.map((m) => [m.line, m.kind]));
+        let h = '';
+        for (let i = 1; i <= n; i++) h += kind.has(i) ? `<span class="m-${kind.get(i)}">${i}</span>\n` : i + '\n';
+        gutter.innerHTML = h + '\n';
+      }
+    }
+    sync();
+  };
   const refresh = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
-  const sync = () => { pre.scrollTop = area.scrollTop; pre.scrollLeft = area.scrollLeft; };
+  const sync = () => {
+    pre.scrollTop = area.scrollTop; pre.scrollLeft = area.scrollLeft;
+    if (gutter) {
+      gutter.scrollTop = area.scrollTop;
+      const { lh, top } = metric();
+      bands.replaceChildren(...marked.map((m) => {
+        const d = document.createElement('div');
+        d.className = 'm-' + m.kind;
+        d.style.top = `${top + (m.line - 1) * lh - area.scrollTop}px`; d.style.height = `${lh}px`;
+        return d;
+      }));
+    }
+  };
   // setting .value from code (the example, Claude's edits) draws again too
   const own = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
   Object.defineProperty(area, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, v); refresh(); } });
@@ -217,6 +257,20 @@ export function cedit(area) {
       const k = study(lex(text));
       for (const key of ['types', 'funcs', 'macros', 'consts']) for (const x of k[key]) lib[key].add(x);
       refresh();
+    },
+    // [{ line, kind: 'error' | 'warning' }]: the line numbers coloured, a band behind each line
+    marks(list) { marked = list || []; lines = -1; refresh(); },
+    // put the cursor at a line (and column, from 1) and bring it into view
+    goto(line, col = 1) {
+      const v = area.value.split('\n'), l = Math.max(1, Math.min(line, v.length));
+      let at = 0;
+      for (let i = 0; i < l - 1; i++) at += v[i].length + 1;
+      at += Math.min(Math.max(col - 1, 0), v[l - 1].length);
+      area.focus();
+      area.setSelectionRange(at, at);
+      const { lh } = metric();
+      area.scrollTop = Math.max(0, (l - 1) * lh - area.clientHeight / 3);
+      sync();
     },
   };
 }
