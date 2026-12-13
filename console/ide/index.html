@@ -1,0 +1,851 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- craftcore's browser IDE: a project of several files, kept in this browser or in a folder on the disk, built for its
+     board with clang in the page, written onto the board over USB (a Pico's BOOTSEL, an STM32's DFU, an nRF52840's
+     bootloader, or a debug probe), the board's serial port beside it, and Claude to write, build and try it with you. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>craftcore IDE</title>
+<meta name="description" content="Write firmware for a small board in the browser: several files, built in the page, written over USB, the board's serial port beside it, and Claude to help. Nothing to install.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../efr32/favicon.svg">
+<link rel="stylesheet" href="ide.css">
+</head>
+<body>
+<div class="nauha" aria-hidden="true"><i style="background:#d33a2c"></i><i style="background:#ef8a17"></i><i style="background:#22262b"></i><i style="background:#e8c21a"></i><i style="background:#2f6fd0"></i><i style="background:#2f9e57"></i><i style="background:#f4f1ea"></i><i style="background:#8a4fc0"></i><i style="background:#8e9196"></i><i style="background:#8a5a33"></i></div>
+
+<header class="bar">
+  <a class="merkki" href="https://github.com/hardcraft-ai/craftcore" title="craftcore on GitHub">craftcore <small>IDE</small></a>
+  <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
+  <select id="board" title="The board this project is built for (kept in its craft.json)"></select>
+  <span class="ero"></span>
+  <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
+  <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Build and write</button>
+  <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
+  <progress id="progress" max="1" value="0" hidden></progress>
+  <span id="status">the compiler loads on the first build</span>
+  <span class="kasva"></span>
+  <a id="dl" hidden download title="The program, to keep or to write some other way">download</a>
+  <button id="chattoggle" title="Show or hide Claude">Claude</button>
+</header>
+
+<div class="penkki" id="penkki">
+  <aside class="sivu">
+    <div class="otsake"><span>Files</span><span class="kasva"></span>
+      <button id="newfile" title="A new file in this project">+ file</button>
+    </div>
+    <ul id="tree"></ul>
+    <div class="paikka">
+      <span id="where">no project open</span>
+      <div class="rivi">
+        <button id="saveall" title="Save every changed file (Ctrl+S saves the one open)">Save all</button>
+        <button id="zip" title="Download the project as a .zip">.zip</button>
+        <button id="forget" title="Take the project off the list (a browser project's files go with it; a folder stays on the disk)">Remove</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="keski" id="keski">
+    <nav id="tabs"></nav>
+    <div class="editori">
+      <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="the open file"></textarea>
+      <div id="tervetuloa">
+        <h1>Firmware for a small board, in the browser.</h1>
+        <p>A project is a few C files on <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>. The page builds them with clang
+          for the project's board in under a second, writes the program onto the board over USB, and talks to it on its serial port.
+          Claude, on your own Anthropic key, can write, build and try it with you.</p>
+        <div class="rivi">
+          <button class="paa" id="wnew">New project</button>
+          <button id="wfolder">Open a folder on the disk</button>
+        </div>
+        <ul>
+          <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
+          <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
+            Nothing is written there until you save (Ctrl+S).</li>
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; an EFR32MG22 (such as the xG22 Explorer Kit) through a debug probe.
+            Chrome or Edge on a computer (WebUSB and Web Serial).</li>
+        </ul>
+        <p id="reopen" hidden></p>
+      </div>
+    </div>
+    <div class="vali" id="vali" title="Drag to share the height"></div>
+    <div class="ala">
+      <div class="lohko">
+        <div class="otsake">
+          <b>Serial</b>
+          <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+          <button id="serial" title="Open the board's serial port">Serial port</button>
+          <span id="serialtila">closed</span>
+          <span class="kasva"></span>
+          <span id="quick"></span>
+          <button id="serclear" title="Clear the serial lines">Clear</button>
+        </div>
+        <pre id="serlog"></pre>
+        <form id="lineform"><input id="line" placeholder="a line to the board (↑ for the last ones)" disabled autocomplete="off"><button disabled id="send">Send</button></form>
+      </div>
+      <div class="lohko">
+        <div class="otsake">
+          <b>Build and write</b>
+          <span class="kasva"></span>
+          <button id="clear" title="Clear these messages">Clear</button>
+        </div>
+        <div class="otsake probe">
+          <select id="probesel" title="The debug probes this page may use, by serial number: the one used last first"></select>
+          <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
+          <button id="preset" disabled title="Restart the chip through the probe">Reset</button>
+          <span id="probetila"></span>
+        </div>
+        <pre id="log"></pre>
+      </div>
+    </div>
+  </section>
+
+  <aside class="chat" id="chat">
+    <div class="otsake"><span>Claude</span><span class="kasva"></span><button id="chatclose" title="Hide">×</button></div>
+    <div id="aichat">
+      <p>Claude reads the project, writes and changes files (you save them), builds, writes the board and talks to it on its serial port.
+        It runs on your own Anthropic API key, kept in this browser and sent only to api.anthropic.com.</p>
+      <button id="aichat-open" class="paa">Ask Claude</button>
+    </div>
+  </aside>
+</div>
+
+<dialog id="newdlg">
+  <form method="dialog" id="newform">
+    <h3>New project</h3>
+    <label>Name <input id="newname" required pattern="[^/\\:*?&quot;&lt;&gt;|]+" placeholder="thermostat"></label>
+    <label>Board <select id="newboard"></select></label>
+    <div class="rivi"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="paa">Create</button></div>
+  </form>
+</dialog>
+
+<script type="module">
+import { cedit } from '../cedit.js';
+import * as pfs from '../projfs.js';
+import { install, method } from '../install.js';
+
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const enc = new TextEncoder();
+const hex8 = (v) => '0x' + (v >>> 0).toString(16).padStart(8, '0');
+
+// ------------------------------------------------------------------ the boards there are (each a bundle in ../cc/)
+const BOARDS = [
+  { id: 'pico', name: 'Raspberry Pi Pico', chip: 'rp2040' },
+  { id: 'pico_w', name: 'Raspberry Pi Pico W', chip: 'rp2040' },
+  { id: 'pico2', name: 'Raspberry Pi Pico 2', chip: 'rp2350' },
+  { id: 'pico2_w', name: 'Raspberry Pi Pico 2 W', chip: 'rp2350' },
+  { id: 'stm32f072', name: 'STM32F072', chip: 'stm32' },
+  { id: 'stm32f042', name: 'STM32F042', chip: 'stm32' },
+  { id: 'xiao_nrf52840', name: 'Seeed XIAO nRF52840', chip: 'nrf52' },
+  { id: 'efr32mg22', name: 'xG22 Explorer Kit (EFR32MG22)', chip: 'efr32' },
+];
+const boardOf = (id) => BOARDS.find((b) => b.id === id) || BOARDS[1];
+for (const sel of [$('board'), $('newboard')]) sel.replaceChildren(...BOARDS.map((b) => new Option(b.name, b.id)));
+$('newboard').value = localStorage.getItem('craft-ide.board') || 'pico_w';
+
+// ------------------------------------------------------------------ the output
+const logTaps = new Set(), lineTaps = new Set();
+function log(text, kind = '', onclick = null) {
+  const el = $('log'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const s = document.createElement('span');
+  if (kind) s.className = kind;
+  if (onclick) { s.classList.add('p'); s.onclick = onclick; }
+  s.textContent = text.replace(/\n$/, '') + '\n';
+  el.append(s);
+  while (el.childNodes.length > 3000) el.firstChild.remove();
+  if (atEnd) el.scrollTop = el.scrollHeight;
+  for (const t of logTaps) t.push(text);
+}
+$('clear').onclick = () => $('log').replaceChildren();
+// the board's serial lines, in the console on the left
+function serLog(text, kind = '') {
+  const el = $('serlog'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const s = document.createElement('span');
+  if (kind) s.className = kind;
+  s.textContent = text + '\n';
+  el.append(s);
+  while (el.childNodes.length > 3000) el.firstChild.remove();
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+$('serclear').onclick = () => $('serlog').replaceChildren();
+function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
+function progress(f) { const p = $('progress'); if (f == null) p.hidden = true; else { p.hidden = false; p.value = f; } }
+if (!navigator.usb || !navigator.serial) log('This page writes boards over WebUSB and Web Serial: open it in Chrome or Edge on a computer to do that. Building works anywhere.', 'w');
+
+// ------------------------------------------------------------------ the editor and the open files
+const editor = cedit($('src'), { gutter: true });
+let proj = null, board = 'pico_w';
+const files = new Map();     // path -> { text, saved, sel, scroll }   (the files open in tabs)
+let current = null, diagnostics = [];
+const dirty = (f) => f.text !== f.saved;
+const anyDirty = () => [...files.values()].some(dirty);
+window.addEventListener('beforeunload', (ev) => { if (anyDirty()) { ev.preventDefault(); ev.returnValue = ''; } });
+
+function keepView() {
+  if (!current || !files.has(current)) return;
+  const f = files.get(current), a = $('src');
+  f.text = a.value; f.sel = [a.selectionStart, a.selectionEnd]; f.scroll = a.scrollTop;
+}
+async function openFile(path, { line, col } = {}) {
+  if (!proj) return;
+  keepView();
+  if (!files.has(path)) {
+    let text = '';
+    try { text = await proj.read(path); } catch (e) { log(`${path}: ${e.message}`, 'e'); return; }
+    if (text.length > 1_000_000) { log(`${path}: too big to edit here (${text.length} bytes)`, 'e'); return; }
+    files.set(path, { text, saved: text, sel: [0, 0], scroll: 0 });
+  }
+  current = path;
+  const f = files.get(path), a = $('src');
+  a.value = f.text;
+  a.setSelectionRange(...f.sel);
+  a.scrollTop = f.scroll;
+  a.readOnly = false;
+  showMarks();
+  drawTabs(); drawTree();
+  if (line) editor.goto(line, col);
+  else a.focus();
+}
+function closeFile(path) {
+  const f = files.get(path);
+  if (f && dirty(f) && !confirm(`${path} has changes that are not saved. Close it all the same?`)) return;
+  files.delete(path);
+  if (current === path) {
+    current = null;
+    const next = [...files.keys()].at(-1);
+    if (next) openFile(next); else { $('src').value = ''; $('src').readOnly = true; }
+  }
+  drawTabs(); drawTree();
+}
+function drawTabs() {
+  $('tabs').replaceChildren(...[...files.keys()].map((p) => {
+    const b = document.createElement('button');
+    b.className = p === current ? 'auki' : '';
+    b.title = p;
+    b.innerHTML = `<span></span><span class="x" title="Close">×</span>`;
+    b.firstChild.textContent = p.split('/').pop() + (dirty(files.get(p)) ? ' •' : '');
+    b.onclick = (ev) => { if (ev.target.classList.contains('x')) closeFile(p); else openFile(p); };
+    return b;
+  }));
+}
+let listed = [];
+async function drawTree(relist = false) {
+  if (!proj) { $('tree').replaceChildren(); return; }
+  if (relist) listed = await proj.list();
+  const all = [...new Set([...listed, ...files.keys()])].sort((a, b) => a.localeCompare(b));
+  const items = [], dirs = new Set();
+  for (const p of all) {
+    const parts = p.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      const d = parts.slice(0, i).join('/');
+      if (!dirs.has(d)) { dirs.add(d); items.push({ dir: true, path: d, depth: i - 1, name: parts[i - 1] }); }
+    }
+    items.push({ path: p, depth: parts.length - 1, name: parts.at(-1) });
+  }
+  $('tree').replaceChildren(...items.map((it) => {
+    const li = document.createElement('li');
+    li.style.paddingLeft = `${10 + it.depth * 14}px`;
+    if (it.dir) { li.className = 'kansio'; li.textContent = it.name + '/'; return li; }
+    const f = files.get(it.path);
+    li.className = it.path === current ? 'auki' : '';
+    li.title = it.path;
+    li.innerHTML = `<span class="nimi"></span><span class="muutettu"></span><button class="tee" title="Rename">✎</button><button class="tee" title="Delete">🗑</button>`;
+    li.children[0].textContent = it.name;
+    li.children[1].textContent = f && dirty(f) ? '•' : '';
+    li.onclick = (ev) => {
+      if (ev.target.title === 'Rename') renameFile(it.path);
+      else if (ev.target.title === 'Delete') deleteFile(it.path);
+      else openFile(it.path);
+    };
+    return li;
+  }));
+}
+let typing = 0;
+$('src').addEventListener('input', () => {
+  if (!current) return;
+  files.get(current).text = $('src').value;
+  built = null;
+  clearTimeout(typing);
+  typing = setTimeout(() => { drawTabs(); drawTree(); }, 150);
+});
+$('src').addEventListener('keydown', (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (ev.key === 'Tab' && !mod) { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
+});
+document.addEventListener('keydown', (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && ev.key === 's') { ev.preventDefault(); save(ev.shiftKey ? null : current); }
+  else if (mod && ev.key === 'b') { ev.preventDefault(); $('build').click(); }
+  else if (mod && ev.key === 'Enter') { ev.preventDefault(); $('buildwrite').click(); }
+});
+
+async function save(path) {
+  if (!proj) return;
+  keepView();
+  const which = path ? [path] : [...files.keys()];
+  let n = 0;
+  for (const p of which) {
+    const f = files.get(p);
+    if (!f || !dirty(f)) continue;
+    try { await proj.write(p, f.text); f.saved = f.text; n++; } catch (e) { log(`saving ${p}: ${e.message}`, 'e'); }
+  }
+  if (n) status(`saved ${n === 1 ? which.length === 1 ? which[0] : '1 file' : n + ' files'}`, 'ok');
+  drawTabs(); drawTree(true);
+}
+$('saveall').onclick = () => save(null);
+
+async function newFile() {
+  if (!proj) return;
+  const path = prompt('The new file, its path in the project (lib/sensor.c, for one):', '');
+  if (!path) return;
+  const clean = path.trim().replace(/^\/+/, '');
+  if (listed.includes(clean) || files.has(clean)) return openFile(clean);
+  files.set(clean, { text: '', saved: null, sel: [0, 0], scroll: 0 });   // not on the disk until saved
+  await openFile(clean);
+}
+$('newfile').onclick = newFile;
+async function renameFile(path) {
+  const to = prompt(`Rename ${path} to:`, path);
+  if (!to || to === path) return;
+  const f = files.get(path);
+  if (f && dirty(f)) return log(`save ${path} before renaming it`, 'e');
+  try {
+    if (listed.includes(path)) await proj.rename(path, to);
+    if (f) { files.delete(path); files.set(to, f); if (current === path) current = to; }
+    await drawTree(true); drawTabs();
+  } catch (e) { log(`rename: ${e.message}`, 'e'); }
+}
+async function deleteFile(path) {
+  if (!confirm(`Delete ${path}${proj.where === 'disk' ? ' from the folder on the disk' : ''}? It cannot be brought back from here.`)) return;
+  try {
+    if (listed.includes(path)) await proj.remove(path);
+    files.delete(path);
+    if (current === path) { current = null; const next = [...files.keys()].at(-1); if (next) await openFile(next); else $('src').value = ''; }
+    await drawTree(true); drawTabs();
+  } catch (e) { log(`delete: ${e.message}`, 'e'); }
+}
+
+// ------------------------------------------------------------------ projects
+async function listProjects(selectId) {
+  const all = await pfs.projects();
+  const sel = $('projsel');
+  sel.replaceChildren(...all.map((p) => new Option(`${p.name}${p.where === 'disk' ? '  (folder)' : ''}`, p.id)),
+    new Option('New project…', '+new'), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
+  if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
+  return all;
+}
+async function useProject(p) {
+  if (anyDirty() && !confirm('Some files have changes that are not saved. Leave them?')) { $('projsel').value = proj ? proj.id : ''; return; }
+  proj = p; files.clear(); current = null; diagnostics = []; built = null;
+  localStorage.setItem('craft-ide.project', p.id);
+  const s = await p.settings();
+  board = boardOf(s.board || localStorage.getItem('craft-ide.board') || 'pico_w').id;
+  $('board').value = board;
+  $('where').textContent = p.where === 'disk' ? `folder ${p.name} on the disk` : `${p.name}, in this browser`;
+  $('zip').hidden = false; $('forget').hidden = false;
+  $('tervetuloa').hidden = true;
+  await listProjects(p.id);
+  await drawTree(true);
+  const first = listed.includes('main.c') ? 'main.c' : listed.find((x) => /\.c$/.test(x)) || listed[0];
+  if (first) await openFile(first); else drawTabs();
+  updateMethod();
+  status(`${p.name} · ${boardOf(board).name}`);
+}
+async function example(b) {
+  status('loading the example…');
+  const { example: text } = await compiler()({ example: b });
+  status('');
+  learnHeaders(b);
+  return text || '';
+}
+async function newProject() {
+  $('newname').value = '';
+  $('newdlg').showModal();
+  const answer = await new Promise((ok) => ($('newdlg').onclose = () => ok($('newdlg').returnValue)));
+  if (answer !== 'ok') { $('projsel').value = proj ? proj.id : ''; return; }
+  const b = $('newboard').value;
+  try {
+    const main = await example(b);
+    const p = await pfs.create($('newname').value, { 'main.c': main, 'craft.json': JSON.stringify({ board: b }, null, 2) + '\n' });
+    localStorage.setItem('craft-ide.board', b);
+    await useProject(p);
+  } catch (e) { log('new project: ' + e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
+}
+async function openFolder() {
+  try { await useProject(await pfs.openFolder()); }
+  catch (e) { if (e.name !== 'AbortError') log('open folder: ' + e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
+}
+$('projsel').onchange = async () => {
+  const v = $('projsel').value;
+  if (v === '+new') return newProject();
+  if (v === '+folder') return openFolder();
+  try { await useProject(await pfs.open(v)); } catch (e) { log(e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
+};
+$('wnew').onclick = newProject;
+$('wfolder').onclick = openFolder;
+if (!pfs.canOpenFolders) $('wfolder').hidden = true;
+$('zip').onclick = async () => {
+  if (!proj) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await pfs.zip(proj)); a.download = `${proj.name}.zip`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('forget').onclick = async () => {
+  if (!proj) return;
+  const q = proj.where === 'disk' ? `Take the folder ${proj.name} off the list? The folder stays on the disk as it is.`
+    : `Delete the project ${proj.name} and its files from this browser? Download it as a .zip first to keep it.`;
+  if (!confirm(q)) return;
+  await pfs.forget(proj.id);
+  proj = null; files.clear(); current = null; listed = [];
+  localStorage.removeItem('craft-ide.project');
+  $('src').value = ''; drawTabs(); drawTree(); $('tervetuloa').hidden = false; $('where').textContent = 'no project open';
+  await listProjects();
+};
+$('board').onchange = async () => {
+  board = $('board').value; built = null; $('dl').hidden = true;
+  localStorage.setItem('craft-ide.board', board);
+  updateMethod();
+  if (!proj) return;
+  // the board is the project's own setting, in its craft.json: changed here, so written there
+  try { await proj.setSettings({ ...(await proj.settings()), board }); await drawTree(true); } catch (e) { log('craft.json: ' + e.message, 'e'); }
+  status(`${proj.name} · ${boardOf(board).name}`);
+};
+
+// ------------------------------------------------------------------ the compiler (webcc.js in a worker)
+let cc = null, ccWaiting = null, ccQueue = Promise.resolve(), built = null;
+function compiler() {
+  if (!cc) {
+    cc = new Worker('../webcc.js');
+    cc.onmessage = ({ data }) => {
+      if (data.progress) status(data.progress);
+      else if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w(data); }
+    };
+    cc.onerror = (e) => { log('compiler: ' + (e.message || 'failed to start'), 'e'); if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w({ result: { ok: false, log: '' } }); } };
+  }
+  return (msg) => {
+    const p = ccQueue.then(() => new Promise((ok) => { ccWaiting = ok; cc.postMessage(msg); }));
+    ccQueue = p.catch(() => {});
+    return p;
+  };
+}
+const learned = new Set();
+async function learnHeaders(b) {
+  if (learned.has(b)) return;
+  learned.add(b);
+  const { cat } = await compiler()({ cat: { board: b, path: '/craftcore/common/craft.h' } });
+  if (cat) editor.learn(cat); else learned.delete(b);
+}
+// what is built: every .c and .h of the project, as the editor has them (changes not saved yet included)
+async function sources() {
+  keepView();
+  const out = {};
+  for (const p of listed) if (/\.(c|h)$/i.test(p)) out[p] = files.has(p) ? files.get(p).text : await proj.read(p);
+  for (const [p, f] of files) if (/\.(c|h)$/i.test(p)) out[p] = f.text;
+  return out;
+}
+function parseDiagnostics(text) {
+  const out = [];
+  for (const m of text.matchAll(/^(.+?):(\d+):(\d+): (error|warning|fatal error): (.*)$/gm)) {
+    out.push({ file: m[1], line: +m[2], col: +m[3], kind: m[4] === 'warning' ? 'warning' : 'error', message: m[5] });
+  }
+  return out;
+}
+function showMarks() { editor.marks(diagnostics.filter((d) => d.file === current).map((d) => ({ line: d.line, kind: d.kind }))); }
+async function buildNow() {
+  if (!proj) throw new Error('no project open');
+  $('build').disabled = $('buildwrite').disabled = true;
+  try {
+    status('building…');
+    const t0 = performance.now(), b = board;
+    const { result: r } = await compiler()({ build: { board: b, files: await sources() } });
+    learnHeaders(b);
+    diagnostics = parseDiagnostics(r.log || '');
+    showMarks();
+    for (const line of (r.log || '').trim().split('\n').filter(Boolean)) {
+      const d = parseDiagnostics(line)[0];
+      log(line, d ? (d.kind === 'warning' ? 'w' : 'e') : 'i', d ? () => openFile(d.file, { line: d.line, col: d.col }) : null);
+    }
+    if (!r.ok) { status(`did not build: ${diagnostics.filter((d) => d.kind === 'error').length || 'see the'} error(s) below`, 'virhe'); built = null; $('dl').hidden = true; return r; }
+    const s = ((performance.now() - t0) / 1000).toFixed(1);
+    const warn = diagnostics.length ? `, ${diagnostics.length} warning${diagnostics.length > 1 ? 's' : ''}` : '';
+    status(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
+    log(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
+    if ($('dl').href) URL.revokeObjectURL($('dl').href);
+    const [ext, data] = r.uf2 ? ['uf2', r.uf2] : ['bin', r.bin];
+    $('dl').href = URL.createObjectURL(new Blob([data])); $('dl').download = `${proj.name}-${b}.${ext}`; $('dl').textContent = '.' + ext; $('dl').hidden = false;
+    built = { ...r, board: b };
+    return built;
+  } finally { $('build').disabled = $('buildwrite').disabled = false; }
+}
+let busy = false;
+async function buildAndWrite() {
+  if (busy) throw new Error('the page is busy writing: try again in a moment');
+  const r = built && built.board === board ? built : await buildNow();
+  if (!r.ok) throw new Error('did not build');
+  busy = true;
+  try {
+    const ctx = {
+      log: (t, k) => log(t, k === 'e' ? 'e' : 'i'),
+      status: (t) => status(t),
+      progress,
+      choose: (label) => new Promise((ok) => {
+        const b = document.createElement('button'); b.textContent = label; b.className = 'paa';
+        b.onclick = () => { b.remove(); ok(true); };
+        $('status').replaceChildren(b);
+      }),
+      link: serialLink(),
+      target,
+      viaProbe: $('viaprobe').checked,
+    };
+    const ok = await install(ctx, r);
+    if (ok) status(`written onto the ${boardOf(board).name}`, 'ok');
+    return ok;
+  } finally { busy = false; }
+}
+$('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
+$('buildwrite').onclick = () => buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
+function updateMethod() {
+  const chip = boardOf(board).chip, m = method(chip, false);
+  $('viaprobelabel').hidden = !(target && m !== 'probe');
+  $('buildwrite').title = `Build, then write it onto the board: ${{ probe: 'through the debug probe', bootsel: 'the Pico restarts into BOOTSEL and its boot ROM writes it', dfu: 'the STM32 restarts into its ROM\'s DFU', 'serial dfu': 'the nRF52840 restarts into its bootloader' }[m]} (Ctrl+Enter)`;
+}
+
+// ------------------------------------------------------------------ the board's serial port
+let port = null, writer = null, reader = null, partial = '', waiters = [], craft = false, closing = false, hush = false;
+const history = JSON.parse(localStorage.getItem('craft-ide.history') || '[]');
+let back = history.length;
+function serialState(text, ok = false) {
+  $('serialtila').textContent = text; $('serialtila').className = ok ? 'ok' : '';
+  $('line').disabled = $('send').disabled = !writer;
+  $('serial').textContent = writer ? 'Close' : 'Serial port';
+  if (!writer) $('quick').replaceChildren();
+}
+function received(text) {
+  partial += text;
+  let at;
+  while ((at = partial.search(/\r?\n/)) >= 0) {
+    const line = partial.slice(0, at);
+    partial = partial.slice(partial[at] === '\r' ? at + 2 : at + 1);
+    for (const t of lineTaps) t.push(line);
+    const w = waiters.find((x) => x.match(line));
+    if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); }
+    if (!hush) serLog(line, /^error/.test(line) ? 'e' : '');
+  }
+}
+function ask(line, { wait: ms = 2000, match = () => true } = {}) {
+  return new Promise((ok) => {
+    const w = { match, ok };
+    w.timer = setTimeout(() => { waiters = waiters.filter((x) => x !== w); ok(null); }, ms);
+    waiters.push(w);
+    sendRaw(line).catch(() => {});
+  });
+}
+async function sendRaw(line) {
+  if (!writer) throw new Error('the serial port is not open: ask the user to press "Serial port" under the editor');
+  if (!hush) serLog('> ' + line, 's');
+  await writer.write(enc.encode(line + '\n'));
+}
+async function serialOpen(p, bare = false) {
+  await p.open({ baudRate: +$('baud').value, bufferSize: 65536 });
+  port = p; closing = false; partial = '';
+  writer = p.writable.getWriter();
+  reader = p.readable.getReader();
+  const info = p.getInfo();
+  localStorage.setItem('craft-ide.port', `${info.usbVendorId}:${info.usbProductId}`);
+  serialState(`open at ${$('baud').value} baud`, true);
+  const dec = new TextDecoder(), mine = reader;
+  (async () => {
+    try { for (;;) { const { value, done } = await mine.read(); if (done) break; received(dec.decode(value, { stream: true })); } }
+    catch (e) { if (!closing) serLog('serial: ' + e.message, 'e'); }
+    if (reader === mine && !closing) { await serialClose(); serLog('the serial port closed: the board went away', 'i'); }
+  })();
+  return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) }) : greet();
+}
+// a craftcore device answers ++id: then its ++help gives a button for each of its commands
+async function greet(id) {
+  id ??= await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) });
+  craft = !!id && /fw-/.test(id);
+  if (craft) {
+    serialState(id.split(',')[0], true);
+    const got = []; lineTaps.add(got); await sendRaw('++help'); await wait(600); lineTaps.delete(got);
+    const cmds = [...new Set(got.join(' ').match(/\+\+[a-z]+/g) || [])];
+    $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.title = 'Send it (double-click), or put it in the line'; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => sendRaw(c); return b; }));
+  }
+  return id;
+}
+// The browser tells a page nothing of a serial port but its USB vendor and product, the same for every J-Link. The
+// chip on the probe tells its serial number, and a craftcore program gives the same number in its ++id: the port
+// whose program answers with it is the chip's own. Only ports this page was allowed are tried; one that another
+// program holds open does not open, and nothing is sent to it.
+async function matchSerial() {
+  if (!target || port || !navigator.serial) return false;
+  const want = await (await import('../swd.js')).deviceSerial(target).catch(() => null);
+  if (!want) return false;
+  const vid = target.probe.device.vendorId;
+  const ports = (await navigator.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === vid);
+  for (const p of ports) {
+    hush = true;
+    let id = null;
+    try {
+      id = await serialOpen(p, true);
+    } catch { hush = false; continue; }
+    hush = false;
+    if (id && id.includes(`serial ${want}`)) {
+      log(`serial port: the one whose program gives this chip's serial number (${want})`, 'ok');
+      serLog(id);
+      return greet(id).then(() => true);
+    }
+    await serialClose();
+  }
+  log(`no serial port this page may use answers with this chip's serial number (${want}): press "Serial port" and choose the board's port once` +
+    (vid === 0x1366 ? ' (its name has the J-Link\'s serial number in it)' : ''), 'i');
+  return false;
+}
+async function serialClose() {
+  const p = port, r = reader, w = writer;
+  closing = true; port = null; writer = null; reader = null; craft = false;
+  for (const x of waiters) { clearTimeout(x.timer); x.ok(null); }
+  waiters = [];
+  try { await r?.cancel(); } catch {}
+  try { r?.releaseLock(); } catch {}
+  try { w?.releaseLock(); } catch {}
+  try { await p?.close(); } catch {}
+  serialState('closed');
+}
+// the link install.js uses: it closes the port to restart the board into its loader, and opens it again after
+function serialLink() {
+  if (!port) return null;
+  const p = port;
+  return {
+    port: p, craft, ask,
+    close: () => serialClose(),
+    reopen: async (ms) => {
+      for (const end = performance.now() + ms; performance.now() < end;) {
+        await wait(250);
+        const ports = await navigator.serial.getPorts(), again = ports.find((x) => x === p);
+        if (!again) continue;
+        try { await serialOpen(again); return true; } catch {}
+      }
+      return false;
+    },
+  };
+}
+$('serial').onclick = async () => {
+  if (writer) return serialClose();
+  if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  try {
+    // the port used last, if this page may still use it and it is plugged in; otherwise the browser asks
+    if (target && (await matchSerial())) return;
+    const last = localStorage.getItem('craft-ide.port');
+    const known = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return `${i.usbVendorId}:${i.usbProductId}` === last; });
+    const p = known.length === 1 && !port ? known[0] : await navigator.serial.requestPort();
+    await serialOpen(p);
+  } catch (e) { if (e.name !== 'NotFoundError') serLog('serial: ' + e.message, 'e'); }
+};
+$('baud').onchange = async () => { if (port) { const p = port; await serialClose(); await serialOpen(p).catch((e) => serLog('serial: ' + e.message, 'e')); } };
+$('lineform').onsubmit = (ev) => {
+  ev.preventDefault();
+  const v = $('line').value.trim();
+  if (!v) return;
+  history.push(v); if (history.length > 200) history.shift();
+  localStorage.setItem('craft-ide.history', JSON.stringify(history)); back = history.length;
+  sendRaw(v).then(() => ($('line').value = ''), (e) => serLog(e.message, 'e'));
+};
+$('line').onkeydown = (ev) => {
+  if (ev.key === 'ArrowUp' && back > 0) { $('line').value = history[--back]; ev.preventDefault(); }
+  else if (ev.key === 'ArrowDown') { back = Math.min(history.length, back + 1); $('line').value = history[back] || ''; ev.preventDefault(); }
+};
+serialState('closed');
+
+// ------------------------------------------------------------------ the debug probe
+// Listed by serial number (the browser's own chooser shows none), the one used last first.
+let target = null, probeList = [];
+const probeSerial = (d) => d.vendorId === 0x1366 ? String(d.serialNumber ?? '').replace(/^0+/, '') : d.serialNumber ?? '';
+const probeMods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js')]);
+async function probeRefresh() {
+  if (!navigator.usb) return;
+  const [jlink, dap] = await probeMods();
+  const filters = [...jlink.FILTERS, ...dap.FILTERS], last = localStorage.getItem('craftcore.probe');
+  probeList = (await navigator.usb.getDevices())
+    .filter((d) => filters.some((f) => d.vendorId === f.vendorId))
+    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|probe/i.test(d.productName ?? ''))
+    .sort((a, b) => (probeSerial(b) === last) - (probeSerial(a) === last));
+  const sel = $('probesel'), keep = sel.value;
+  sel.replaceChildren(...probeList.map((d, i) => new Option(`${d.productName || 'probe'} ${probeSerial(d)}`, String(i))),
+    new Option(probeList.length ? 'Another probe…' : 'Choose a probe…', ''));
+  if (keep !== '' && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+if (navigator.usb) {
+  probeRefresh();
+  navigator.usb.addEventListener('connect', probeRefresh);
+  navigator.usb.addEventListener('disconnect', (e) => {
+    if (target && target.probe.device === e.device) { target = null; $('preset').disabled = true; $('probetila').textContent = 'the probe went away'; $('probetila').className = 'virhe'; updateMethod(); }
+    probeRefresh();
+  });
+}
+async function probeConnect() {
+  if (!navigator.usb) throw new Error('This browser has no WebUSB: use Chrome or Edge on a computer.');
+  const [jlink, dap, swd] = await probeMods();
+  const pick = $('probesel').value;
+  let device = probeList[+pick];
+  if (pick === '' || !device) {
+    try { device = await navigator.usb.requestDevice({ filters: [...jlink.FILTERS, ...dap.FILTERS] }); } catch { return null; }
+  }
+  localStorage.setItem('craftcore.probe', probeSerial(device));
+  if (target) { await target.probe.close().catch(() => {}); target = null; $('preset').disabled = true; }
+  $('probetila').textContent = 'connecting…'; $('probetila').className = '';
+  const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
+  probe.device = device;
+  const { vtref } = await probe.state();
+  log(`probe: ${probe.name} ${probe.serial}${isNaN(vtref) ? '' : `, the board's supply ${vtref.toFixed(2)} V`}`, 'i');
+  if (vtref < 1.2) { $('probetila').textContent = 'no supply on the board'; $('probetila').className = 'virhe'; throw new Error('no supply on the board: is it powered, and the sense pin wired?'); }
+  await probe.speed(4000);
+  target = await swd.attach(probe);
+  const c = target.chip, info = `${c.name}, ${target.core}${c.flashSize ? `, ${c.flashSize / 1024} kB flash` : ''}`;
+  log(`probe: ${info}`, 'ok');
+  $('probetila').textContent = `${probe.serial} → ${c.name}`; $('probetila').className = 'ok';
+  $('preset').disabled = false;
+  updateMethod(); probeRefresh();
+  if (!port) matchSerial().catch(() => {});
+  return info;
+}
+$('probe').onclick = () => probeConnect().catch((e) => { log('probe: ' + e.message, 'e'); if (!target) { $('probetila').textContent = 'not connected'; $('probetila').className = 'virhe'; } });
+$('preset').onclick = async () => { try { await target.reset(); log('reset: the program runs', 'i'); } catch (e) { log('reset: ' + e.message, 'e'); } };
+
+// ------------------------------------------------------------------ the layout: output height, Claude's column
+{
+  const k = $('keski'), saved = localStorage.getItem('craft-ide.ala');
+  if (saved) k.style.setProperty('--ala', saved);
+  $('vali').onpointerdown = (ev) => {
+    ev.preventDefault();
+    const move = (e) => {
+      const r = k.getBoundingClientRect(), h = Math.max(96, Math.min(r.bottom - e.clientY, r.height - 120));
+      k.style.setProperty('--ala', h + 'px');
+    };
+    const up = () => { removeEventListener('pointermove', move); localStorage.setItem('craft-ide.ala', k.style.getPropertyValue('--ala')); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up, { once: true });
+  };
+  const showChat = (on) => { $('penkki').classList.toggle('ilman-chat', !on); localStorage.setItem('craft-ide.chat', on ? '1' : '0'); };
+  showChat(localStorage.getItem('craft-ide.chat') !== '0' && innerWidth > 1120);
+  $('chattoggle').onclick = () => showChat($('penkki').classList.contains('ilman-chat'));
+  $('chatclose').onclick = () => showChat(false);
+}
+
+// ------------------------------------------------------------------ Claude
+const none = { type: 'object', properties: {}, additionalProperties: false };
+const taking = async (set, f) => { const got = []; set.add(got); try { await f(); } finally { set.delete(got); } return got; };
+const diagText = () => diagnostics.map((d) => `${d.file}:${d.line}:${d.col}: ${d.kind}: ${d.message}`).join('\n');
+async function fileText(path) { return files.has(path) ? files.get(path).text : proj.read(path); }
+async function putText(path, text) {
+  // into the editor, not onto the disk: the user saves (Ctrl+S)
+  keepView();
+  if (!files.has(path)) {
+    let saved = null;
+    try { saved = await proj.read(path); } catch {}
+    files.set(path, { text, saved, sel: [0, 0], scroll: 0 });
+  } else files.get(path).text = text;
+  built = null;
+  await openFile(path);
+}
+const tools = [
+  { name: 'list_files', description: 'The project\'s files, with * after those changed in the editor and not saved yet.',
+    input_schema: none, run: async () => { if (!proj) throw new Error('no project open: ask the user to make or open one'); await drawTree(true); return [...new Set([...listed, ...files.keys()])].sort().map((p) => p + (files.has(p) && dirty(files.get(p)) ? ' *' : '')).join('\n') || '(empty)'; } },
+  { name: 'read_file', description: 'Read a file of the project, as the editor has it (changes not saved yet included). Line numbers are added when lines is true.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' }, lines: { type: 'boolean' } }, required: ['path'], additionalProperties: false },
+    run: async ({ path, lines }) => { const t = await fileText(path); return lines ? t.split('\n').map((l, i) => `${String(i + 1).padStart(4)}  ${l}`).join('\n') : t; } },
+  { name: 'write_file', description: 'Write a whole file of the project (a new one, or all of one): it opens in the editor, changed and not saved; the user saves it.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
+    run: async ({ path, content }) => { await putText(path, content); return `${path}: ${content.split('\n').length} lines in the editor (not saved yet)`; } },
+  { name: 'edit_file', description: 'Replace a piece of a file: old_text must occur exactly once (include enough of the lines around it). The change is in the editor, not saved yet.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['path', 'old_text', 'new_text'], additionalProperties: false },
+    run: async ({ path, old_text, new_text }) => {
+      const s = await fileText(path), n = s.split(old_text).length - 1;
+      if (n !== 1) throw new Error(n ? `old_text occurs ${n} times in ${path}: include more of the lines around it` : `old_text is not in ${path}: read it again`);
+      await putText(path, s.replace(old_text, () => new_text));
+      return `${path} changed (not saved yet)`;
+    } },
+  { name: 'build', description: 'Build the project for its board, here in the browser. Returns the result and every error and warning with file:line.',
+    input_schema: none, run: async () => { const r = await buildNow(); return r.ok ? `built: ${r.size} bytes${diagnostics.length ? '\n' + diagText() : ''}` : `did not build:\n${diagText() || r.log}`; } },
+  { name: 'build_and_write', description: 'Build, then write the program onto the board, the way its kind of board takes it. Returns what the page showed. If the user must press a button (choose a device), it says so.',
+    input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite())).join('\n') },
+  { name: 'send_line', description: 'Send a line to the board on its serial port and return the lines it answers within wait_ms (default 1500).',
+    input_schema: { type: 'object', properties: { line: { type: 'string' }, wait_ms: { type: 'integer' } }, required: ['line'], additionalProperties: false },
+    run: async ({ line, wait_ms = 1500 }) => (await taking(lineTaps, async () => { await sendRaw(line); await wait(Math.min(wait_ms, 15000)); })).join('\n') || '(nothing came back)' },
+  { name: 'read_lines', description: 'Wait ms milliseconds (default 2000) and return what the board sent by itself on its serial port.',
+    input_schema: { type: 'object', properties: { ms: { type: 'integer' } }, additionalProperties: false },
+    run: async ({ ms = 2000 }) => { if (!port) throw new Error('the serial port is not open'); return (await taking(lineTaps, () => wait(Math.min(ms, 15000)))).join('\n') || '(nothing)'; } },
+  { name: 'board', description: 'The project, its board and how it is written, whether the serial port is open (and what answered ++id), and the debug probe and its chip.',
+    input_schema: none, run: async () => JSON.stringify({
+      project: proj && { name: proj.name, where: proj.where }, board: boardOf(board), writes_by: method(boardOf(board).chip, $('viaprobe').checked),
+      serial: port ? { open: true, device: $('serialtila').textContent, craftcore: craft } : { open: false },
+      probe: target ? { chip: target.chip.name, core: target.core, flash: hex8(target.chip.flash ?? 0), flash_kb: (target.chip.flashSize || 0) / 1024 } : null }) },
+  { name: 'list_sdk', description: 'List a folder of what the project is built against for its board: /craftcore (craft.h in /craftcore/common, the board family\'s part), /deps (device headers, CMSIS, the SDK), /libc/include. Folders end in /.',
+    input_schema: { type: 'object', properties: { dir: { type: 'string' } }, required: ['dir'], additionalProperties: false },
+    run: async ({ dir }) => { const r = await compiler()({ ls: { board, dir } }); if (!r.ls) throw new Error(r.result ? r.result.log : `no folder ${dir}`); return r.ls.join('\n'); } },
+  { name: 'read_sdk', description: 'Read a header or other text file of what the project is built against, by its path from list_sdk.',
+    input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    run: async ({ path }) => { const r = await compiler()({ cat: { board, path } }); if (r.cat == null) throw new Error(r.result ? r.result.log : `no file ${path}`); return r.cat.length > 60000 ? r.cat.slice(0, 60000) + '\n… (cut at 60000 characters)' : r.cat; } },
+];
+const NOTES = {
+  rp2040: 'A Raspberry Pi Pico (RP2040, two Cortex-M0+ at 125 MHz, 264 kB RAM): the Pico SDK is there (hardware_gpio, hardware_adc, pico_stdlib …). Written through its boot ROM in BOOTSEL; the page restarts it there by itself when its serial port is open.',
+  rp2350: 'A Raspberry Pi Pico 2 (RP2350, Cortex-M33 at 150 MHz, 520 kB RAM): the Pico SDK is there. Written through its boot ROM in BOOTSEL.',
+  stm32: 'An STM32F0 (Cortex-M0 at 48 MHz): ST\'s CMSIS device headers, registers only (RCC, GPIOx, USART …), no HAL. Written through its ROM\'s DFU over USB.',
+  nrf52: 'An nRF52840 (Cortex-M4F at 64 MHz) on a Seeed XIAO: Nordic\'s device headers (NRF_GPIO, NRF_SAADC …). Written through its bootloader over its USB serial port.',
+  efr32: 'An EFR32MG22 (Cortex-M33 at 20 MHz, no floating point used, 512 kB flash): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (J-Link) over SWD.',
+};
+async function system() {
+  const b = boardOf(board);
+  const { cat: header } = await compiler()({ cat: { board, path: '/craftcore/common/craft.h' } });
+  const list = proj ? [...new Set([...listed, ...files.keys()])].sort().join('\n') : '(no project open)';
+  return `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board as a project of a few C files. The page builds every .c of the project with clang in the browser (the project's folder is on the include path), writes the program onto the board over USB, and talks to the board on its serial port.
+
+The board: ${b.name}. ${NOTES[b.chip]}
+
+craftcore is the program's base: one line protocol on the serial port (++ commands), the device's name and serial number, a watchdog. Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often: the watchdog restarts a chip that does not. Never block the loop for long: time things with craft_ms(), as the example does.
+
+How to work:
+- Read the files before changing them: the user edits them too. Small changes with edit_file; write_file for a new file or a new version of a small one.
+- Your changes go into the editor, not onto the disk: tell the user to save (Ctrl+S, or Save all) when they are good. The project may be a folder on their disk under git.
+- Build after each change and fix every error and warning before going on.
+- When the change is meant for the board, use build_and_write, then try it with send_line (read_lines for what it sends by itself) and say what you saw. Ask the board rather than guess readings.
+- If the serial port is not open or no probe is connected, ask the user to press the button under the editor.
+- For a register or function you are not sure of, read the headers with list_sdk and read_sdk rather than guessing.
+- Answer in the language the user writes in. Be brief: what you changed, and what the board answered.
+
+The project's files:
+${list}
+
+craft.h:
+\`\`\`c
+${header || ''}\`\`\`
+`;
+}
+$('aichat-open').onclick = async (ev) => {
+  ev.target.textContent = 'Loading…';
+  try {
+    const { chat } = await import('../chat.js');
+    chat($('aichat'), { system, tools, effort: 'medium', placeholder: 'What should the board do?',
+      intro: 'Ask: "add a command that reads the temperature", "split the sensor code into its own file", "why does it not build?"' }).focus();
+  } catch (e) { ev.target.textContent = 'The chat did not load: ' + e.message; }
+};
+
+// ------------------------------------------------------------------ start: the project open last time
+(async () => {
+  $('src').readOnly = true;
+  const all = await listProjects();
+  const last = localStorage.getItem('craft-ide.project'), p = all.find((x) => x.id === last);
+  if (!p) return;
+  if (p.where === 'browser') return useProject(await pfs.open(p.id)).catch((e) => log(e.message, 'e'));
+  // a folder on the disk: the browser gives leave to use it again only from a click
+  const r = $('reopen'), b = document.createElement('button');
+  b.className = 'paa'; b.textContent = `Open ${p.name} again`;
+  b.onclick = async () => { try { await useProject(await pfs.open(p.id)); } catch (e) { log(e.message, 'e'); } };
+  r.replaceChildren('Last time: the folder ', Object.assign(document.createElement('b'), { textContent: p.name }), ' on the disk. ', b);
+  r.hidden = false;
+})();
+</script>
+</body>
+</html>

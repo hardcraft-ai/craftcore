@@ -53,7 +53,10 @@ export async function open(device) {
     if (ein && eout) { itf = i.interfaceNumber; inEp = ein; outEp = eout; break; }
   }
   if (itf === undefined) throw new Error('no CMSIS-DAP v2 interface on this device (a v1 probe works over HID, which this page does not use)');
-  await device.claimInterface(itf);
+  // a USB interface goes to one page or program at a time: name the likely holder rather than the browser's words
+  await device.claimInterface(itf).catch((e) => {
+    throw new Error(`the probe is in use by another page or program (another tab with a console or IDE, or the probe maker's own tools): close it there, or unplug the probe and plug it in again (${e.message})`);
+  });
 
   let size = inEp.packetSize, count = 1;
   const pad = (bytes) => { const b = new Uint8Array(Math.max(bytes.length, 1)); b.set(bytes); return b; };

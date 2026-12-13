@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -494,96 +494,34 @@ async function reconnect(port, ms) {
   return true;
 }
 
-// ---------------------------------------------------------------- installing on a Pico in BOOTSEL
-// picoboot start: a Pico in BOOTSEL has, beside its drive, a USB interface of its boot ROM (PICOBOOT) that writes
-// flash. A .uf2 file's blocks are gathered into 4 kB sectors; each is erased, written and read back.
+// ---------------------------------------------------------------- writing a board (install.js)
 const PICO_VID = 0x2e8a, BOOT_PID = { 0x0003: 'rp2040', 0x000f: 'rp2350' }, STM_VID = 0x0483, NRF_VID = 0x1915;
-const FAMILY = { rp2040: [0xe48bff56], rp2350: [0xe48bff59, 0xe48bff5a, 0xe48bff5b] };   // RP2350: ARM secure, ARM non-secure, RISC-V
 
-function uf2Sectors(buf, chip) {
-  const sectors = new Map();
-  let other = 0;
-  for (let o = 0; o + 512 <= buf.length; o += 512) {
-    const v = new DataView(buf.buffer, buf.byteOffset + o, 512);
-    if (v.getUint32(0, true) !== 0x0A324655 || v.getUint32(4, true) !== 0x9E5D5157 || v.getUint32(508, true) !== 0x0AB16F30) continue;
-    const flags = v.getUint32(8, true), addr = v.getUint32(12, true), size = v.getUint32(16, true);
-    if (flags & 1) continue;                                          // not for the main flash
-    if ((flags & 0x2000) && !FAMILY[chip].includes(v.getUint32(28, true))) { other++; continue; }
-    if (addr < 0x10000000 || addr + size > 0x11000000) throw new Error(`a block at 0x${addr.toString(16)} is not in flash`);
-    const at = addr & ~0xfff;
-    if (!sectors.has(at)) sectors.set(at, new Uint8Array(4096).fill(0xff));
-    sectors.get(at).set(buf.subarray(o + 32, o + 32 + size), addr - at);
-  }
-  if (!sectors.size) throw new Error(other ? `this .uf2 is for another chip than this Pico's ${chip.toUpperCase()}` : 'not a .uf2 file');
-  return [...sectors].sort((a, b) => a[0] - b[0]);
-}
-
-async function picoboot(device) {
-  await device.open();
-  if (!device.configuration) await device.selectConfiguration(1);
-  const iface = device.configuration.interfaces.find((i) => i.alternates[0].interfaceClass === 0xff);
-  if (!iface) throw new Error('this Pico shows no PICOBOOT interface');
-  await device.claimInterface(iface.interfaceNumber);
-  const eps = iface.alternates[0].endpoints;
-  const epOut = eps.find((e) => e.direction === 'out').endpointNumber, epIn = eps.find((e) => e.direction === 'in').endpointNumber;
-  await device.controlTransferOut({ requestType: 'vendor', recipient: 'interface', request: 0x41, value: 0, index: iface.interfaceNumber });
-  let token = 1;
-  const u32 = (...xs) => { const b = new Uint8Array(4 * xs.length); const v = new DataView(b.buffer); xs.forEach((x, i) => v.setUint32(4 * i, x >>> 0, true)); return b; };
-  async function cmd(id, args, { out = null, inLen = 0 } = {}) {
-    const c = new Uint8Array(32), v = new DataView(c.buffer);
-    v.setUint32(0, 0x431fd10b, true); v.setUint32(4, token++, true);
-    v.setUint8(8, id); v.setUint8(9, args.length); v.setUint32(12, out ? out.length : inLen, true);
-    c.set(args, 16);
-    const ok = (r) => { if (r.status !== 'ok') throw new Error(`PICOBOOT command 0x${id.toString(16)}: ${r.status}`); return r; };
-    ok(await device.transferOut(epOut, c));
-    let data = null;
-    if (out) ok(await device.transferOut(epOut, out));
-    if (inLen) data = new Uint8Array(ok(await device.transferIn(epIn, inLen)).data.buffer);
-    if (inLen) ok(await device.transferOut(epOut, new Uint8Array(0))); else ok(await device.transferIn(epIn, 64));
-    return data;
-  }
+// install.js writes a program onto each kind of board; the console gives it its log, its bar and its link
+const installer = () => import('./install.js');
+async function writeUf2(...a) { return (await installer()).writeUf2(...a); }
+async function bootselDevice() { return (await installer()).bootselDevice(); }
+async function allowedBootsel() { return (await installer()).allowedBootsel(); }
+function installCtx() {
+  const bar = $('progress'), port = link && link.kind === 'usb' ? link.port : null;
   return {
-    exclusive: () => cmd(0x01, new Uint8Array([1])),
-    exitXip: () => cmd(0x06, new Uint8Array(0)),
-    erase: (addr, n) => cmd(0x03, u32(addr, n)),
-    write: (addr, data) => cmd(0x05, u32(addr, data.length), { out: data }),
-    read: (addr, n) => cmd(0x84, u32(addr, n), { inLen: n }),
-    // RP2040: REBOOT (pc 0 = from flash, stack, delay); RP2350: REBOOT2 (flags 0 = normal, delay)
-    reboot: (chip) => (chip === 'rp2040' ? cmd(0x02, u32(0, 0x20042000, 300)) : cmd(0x0a, u32(0, 300, 0, 0))).catch(() => {}),
-    close: () => device.close().catch(() => {}),
+    log,
+    status: (t) => { $('buildinfo').textContent = t; },
+    progress: (f) => { if (f == null) bar.style.display = 'none'; else { bar.style.display = 'block'; bar.value = f; } },
+    choose: (label) => new Promise((ok) => {
+      const b = document.createElement('button'); b.textContent = label; b.className = 'primary';
+      b.onclick = () => { b.remove(); ok(true); };
+      $('buildinfo').replaceChildren(b);
+    }),
+    link: port ? { port, craft, ask, close: () => disconnect(), reopen: async (ms) => { if (await reconnect(port, ms)) { await hello(); return true; } return false; } } : null,
+    target,
   };
 }
-
-// skipSame: a sector that already reads as wanted is left alone (a rebuilt program changes only some of them)
-async function writeUf2(device, chip, uf2, progress = () => {}, skipSame = false) {
-  const sectors = uf2Sectors(uf2, chip);
-  const pb = await picoboot(device);
-  try {
-    await pb.exclusive();
-    await pb.exitXip();
-    let n = 0, written = 0;
-    for (const [at, data] of sectors) {
-      if (skipSame) {
-        const now = await pb.read(at, 4096);
-        if (!now.some((x, i) => x !== data[i])) { progress(++n / sectors.length); continue; }
-      }
-      written++;
-      await pb.erase(at, 4096);
-      for (let i = 0; i < 4096; i += 256) await pb.write(at + i, data.subarray(i, i + 256));
-      const back = await pb.read(at, 4096);
-      if (back.some((x, i) => x !== data[i])) throw new Error(`flash at 0x${at.toString(16)} reads back otherwise than written`);
-      progress(++n / sectors.length);
-    }
-    await pb.reboot(chip);
-    return { kb: sectors.length * 4, written, sectors: sectors.length };
-  } finally { await pb.close(); }
-}
-// picoboot end
-
-async function bootselDevice() {
-  if (!navigator.usb) throw new Error('This browser has no WebUSB: use Chrome or Edge on a computer, or drop the file on the drive.');
-  const device = await navigator.usb.requestDevice({ filters: Object.keys(BOOT_PID).map((p) => ({ vendorId: PICO_VID, productId: +p })) });
-  return { device, chip: BOOT_PID[device.productId] };
+async function installBuilt(r) {
+  busy = true;
+  try { await (await installer()).install(installCtx(), r); }
+  catch (e) { log('install: ' + e.message, 'e'); }
+  finally { busy = false; }
 }
 
 async function install(device, chip, uf2, what) {
@@ -626,7 +564,7 @@ $('uf2file').onchange = async () => {
   const nrf = (await import('./nrfdfu.js')).fromUf2(bytes);
   if (nrf) {
     if (nrf.base !== 0x27000) return log(`${file.name}: an nRF52840 program for 0x${nrf.base.toString(16)}; this bootloader takes programs from 0x27000`, 'e');
-    return installNrf52({ bin: nrf.program });
+    return installBuilt({ ok: true, chip: 'nrf52', bin: nrf.program, base: nrf.base });
   }
   try { const { device, chip } = await bootselDevice(); await install(device, chip, bytes, file.name); }
   catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
@@ -780,7 +718,7 @@ function compiler() {
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
 // Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
-const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : 'pico');
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') ? 'efr32' : 'pico');
 const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
 let shownBoard = board();
 $('board').onchange = async () => {
@@ -839,12 +777,6 @@ async function buildNow() {
 }
 $('build').onclick = () => buildNow();
 
-// A Pico in BOOTSEL this page was allowed to use before
-async function allowedBootsel() {
-  if (!navigator.usb) return null;
-  const d = (await navigator.usb.getDevices()).find((x) => x.vendorId === PICO_VID && BOOT_PID[x.productId]);
-  return d ? { device: d, chip: BOOT_PID[d.productId] } : null;
-}
 $('buildinstall').onclick = async () => {
   if (busy) return;
   if (!navigator.usb) return log(`This browser has no WebUSB: use Chrome or Edge on a computer${family() === 'pico' ? ', or download the .uf2 and drop it on the drive' : ''}.`, 'e');
@@ -869,137 +801,8 @@ $('buildinstall').onclick = async () => {
   }
   const r = built && built.board === board() ? built : await buildNow();
   if (!r.ok) return;
-  if (r.chip === 'stm32') return installStm32(r);
-  if (r.chip === 'nrf52') return installNrf52(r);
-  busy = true;
-  const bar = $('progress');
-  try {
-    const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
-    let target = await allowedBootsel(), sent = false;
-    if (!target && link && link.kind === 'usb') {
-      $('buildinfo').textContent = 'restarting the Pico into BOOTSEL…'; sent = true;
-      await toBootsel(true);
-      for (let i = 0; i < 40 && !target; i++) { await new Promise((ok) => setTimeout(ok, 200)); target = await allowedBootsel(); }
-    }
-    if (!target) {
-      // The page could not reach the Pico in BOOTSEL by itself: say why, and what to do, step by step
-      const byHand = 'hold the BOOTSEL button on the Pico while you plug USB in, then let go';
-      const choose = 'click "Choose the Pico" below and pick "RP2 Boot" in the list';
-      if (sent) log(`The Pico is in BOOTSEL now. The browser asks once which device this page may write: ${choose}. From then on Build and install goes by itself.`, 'i');
-      else log(`The Pico is not connected. If it runs a craftcore program (hello, for one): click Connect USB, choose it, and Build and install again: it restarts into BOOTSEL by itself.\nA new Pico, or one with other firmware: ${byHand}. Then ${choose}.`, 'i');
-      target = await new Promise((ok) => {
-        const b = document.createElement('button'); b.textContent = 'Choose the Pico'; b.className = 'primary';
-        b.onclick = async () => { b.remove(); try { ok(await bootselDevice()); } catch { ok(null); } };
-        $('buildinfo').replaceChildren(b);
-      });
-      if (!target) { $('buildinfo').textContent = 'not installed'; return log('Nothing chosen, nothing written. If "RP2 Boot" was not in the list, the Pico is not in BOOTSEL: see above.', 'i'); }
-    }
-    if (target.chip !== r.chip) return log(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico or Pico W' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board above and build again`, 'e');
-    $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
-    const w = await writeUf2(target.device, target.chip, r.uf2, (f) => (bar.value = f), true);
-    const t1 = performance.now();
-    log(`installed: ${w.written} of ${w.sectors} flash sectors changed, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
-    $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
-    if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
-    else log('the Pico restarts with it. Connect USB to talk to it; from then on Build and install restarts it into BOOTSEL by itself', 'i');
-  } catch (e) { log('install: ' + e.message, 'e'); }
-  finally { busy = false; bar.style.display = 'none'; }
+  await installBuilt(r);
 };
-
-// An nRF52840 board with the Adafruit bootloader (a Seeed XIAO nRF52840, for one): a 1200 baud touch restarts it into
-// its bootloader, nrfdfu.js sends the program over the bootloader's serial port, the bootloader checks and starts it,
-// and the console connects to its serial port again. r.bin is the program from 0x27000.
-async function installNrf52(r) {
-  const nrf = await import('./nrfdfu.js');
-  const findBoot = async () => (await navigator.serial.getPorts()).find((p) => nrf.FILTERS.some((f) => p.getInfo().usbVendorId === f.usbVendorId));
-  const bar = $('progress');
-  busy = true;
-  try {
-    const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
-    let boot = await findBoot(), sent = false;
-    if (!boot && port) {
-      // The touch: the port opened at 1200 baud and closed. craftcore's programs and the Arduino ones both take it.
-      $('buildinfo').textContent = 'restarting the board into its bootloader…'; sent = true;
-      await disconnect();
-      try { await port.open({ baudRate: 1200 }); await port.close(); } catch {}
-      for (let i = 0; i < 40 && !boot; i++) { await new Promise((ok) => setTimeout(ok, 250)); boot = await findBoot(); }
-    }
-    if (!boot) {
-      // The page could not reach the bootloader by itself: say why, and what to do, step by step
-      const byHand = 'press the board\'s reset button twice, quickly: its LED pulses and a drive (XIAO-SENSE, for one) appears';
-      const choose = 'click "Choose the bootloader" below and pick the board in the list (on a XIAO: "XIAO nRF52840")';
-      if (sent) log(`The board is in its bootloader now. The browser asks once which port this page may use for it: ${choose}. From then on Build and install goes by itself.`, 'i');
-      else log(`The board is not connected. If it runs a craftcore or Arduino program: click Connect USB, choose it, and Build and install again: it restarts into its bootloader by itself.\nOtherwise ${byHand}. Then ${choose}.`, 'i');
-      boot = await new Promise((ok) => {
-        const b = document.createElement('button'); b.textContent = 'Choose the bootloader'; b.className = 'primary';
-        b.onclick = () => { b.remove(); navigator.serial.requestPort({ filters: nrf.FILTERS }).then(ok, () => ok(null)); };
-        $('buildinfo').replaceChildren(b);
-      });
-      if (!boot) { $('buildinfo').textContent = 'not installed'; return log('Nothing chosen, nothing written. If the board was not in the list, it is not in its bootloader: see above.', 'i'); }
-    }
-    $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
-    await boot.open({ baudRate: 115200 });
-    let w;
-    try { w = await nrf.install(boot, r.bin, { progress: (f) => (bar.value = f) }); }
-    finally { try { await boot.close(); } catch {} }
-    const t1 = performance.now();
-    log(`installed: ${w.kb} kB written and checked by the bootloader, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
-    $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
-    if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
-    else log('the board starts with it. Connect USB to talk to it; from then on Build and install restarts it into its bootloader by itself', 'i');
-  } catch (e) {
-    log('install: ' + e.message, 'e');
-  } finally { busy = false; bar.style.display = 'none'; }
-}
-
-// An STM32: ++dfu restarts it into its ROM's DFU bootloader, dfu.js writes the flash pages that changed and starts the
-// program, and the console connects to its serial port again
-async function installStm32(r) {
-  const dfu = await import('./dfu.js');
-  const findDfu = async () => (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId));
-  const bar = $('progress');
-  busy = true;
-  try {
-    const t0 = performance.now(), port = link && link.kind === 'usb' ? link.port : null;
-    let device = await findDfu(), sent = false;
-    const onUsb = link && link.kind === 'usb';
-    if (!device && onUsb && craft) {
-      $('buildinfo').textContent = 'restarting the board into DFU…'; sent = true;
-      await ask('++dfu', { wait: 800 });
-      await disconnect();
-      for (let i = 0; i < 40 && !device; i++) { await new Promise((ok) => setTimeout(ok, 200)); device = await findDfu(); }
-    }
-    if (!device) {
-      // The page could not reach the board in DFU by itself: say why, and what to do, step by step
-      const byHand = 'put it into DFU mode by hand: hold BOOT0 high (a button or jumper marked BOOT0 or BOOT) while you plug USB in or press RESET, then let go';
-      const choose = 'click "Choose the STM32" below and pick "STM32 BOOTLOADER" in the list';
-      if (sent) log(`The board is in its DFU mode now. The browser asks once which device this page may write: ${choose}. From then on Build and install goes by itself.`, 'i');
-      else if (onUsb) log(`The device on USB does not answer ++dfu (it runs other firmware), so ${byHand}. Then ${choose}.`, 'i');
-      else log(`The board is not connected. If it runs a craftcore program (hello, for one): click Connect USB, choose it, and Build and install again: it restarts into DFU by itself.\nA new board, or one with other firmware: ${byHand}. Then ${choose}.`, 'i');
-      device = await new Promise((ok) => {
-        const b = document.createElement('button'); b.textContent = 'Choose the STM32'; b.className = 'primary';
-        b.onclick = () => { b.remove(); navigator.usb.requestDevice({ filters: dfu.FILTERS }).then(ok, () => ok(null)); };
-        $('buildinfo').replaceChildren(b);
-      });
-      if (!device) {
-        $('buildinfo').textContent = 'not installed';
-        return log('Nothing chosen, nothing written. If "STM32 BOOTLOADER" was not in the list, the board is not in DFU mode: see above.' +
-          (/Windows/.test(navigator.userAgent) ? ' On Windows the DFU device also needs the WinUSB driver, once (Zadig installs it).' : ''), 'i');
-      }
-    }
-    const d = await dfu.open(device);
-    $('buildinfo').textContent = 'writing…'; bar.style.display = 'block'; bar.value = 0;
-    const w = await d.install([[r.base, r.bin]], { progress: (f) => (bar.value = f) });
-    await d.leave(r.base);
-    const t1 = performance.now();
-    log(`installed: ${w.written} of ${w.pages} flash pages changed, in ${((t1 - t0) / 1000).toFixed(1)} s`, 'i');
-    $('buildinfo').textContent = `installed in ${((t1 - t0) / 1000).toFixed(1)} s`;
-    if (port && (await reconnect(port, 8000))) { log(`running again after ${((performance.now() - t1) / 1000).toFixed(1)} s`, 'i'); await hello(); }
-    else log('the board starts with it. Connect USB to talk to it; from then on Build and install restarts it into DFU by itself', 'i');
-  } catch (e) {
-    log('install: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows the DFU interface needs the WinUSB driver)' : ''), 'e');
-  } finally { busy = false; bar.style.display = 'none'; }
-}
 
 // ---------------------------------------------------------------- AI: Claude writes, builds and installs it with you
 // chat.js talks to Claude on the visitor's own Anthropic key; the tools below are the page's own buttons and the

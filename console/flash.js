@@ -73,12 +73,14 @@ const stm32f0 = {
   },
 };
 
-// EFR32 Series 2: MSC (secure alias). Unlocked with its key, writing enabled; the address set once and each word
+// EFR32 Series 2: MSC (the 0x5… alias). Its bus clock is off after a reset on xG22 and later (CMU CLKEN1 bit 17,
+// set through the register's SET alias; xG21 has no such register and its MSC is always clocked). Unlocked with its key, writing enabled; the address set once and each word
 // put into WDATA, which counts the address on. A word that comes while the last is still being written is lost
 // (the bus does not wait for it), so each one is followed by clocks enough for a word's write.
-const MSC = 0x50030000;
+const MSC = 0x50030000, CMU = 0x50008000;
 const efr32s2 = {
   async start(t) {
+    await t.write32(CMU + 0x1000 + 0x068, 1 << 17).catch(() => {});   // CLKEN1_SET: MSC
     await t.write32(MSC + 0x3c, 0x1b71);                     // LOCK: unlock
     await t.write32(MSC + 0x0c, 1);                          // WRITECTRL: WREN
   },

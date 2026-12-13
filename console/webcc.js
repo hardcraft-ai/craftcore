@@ -4,7 +4,8 @@
 // the objects of the rest of the firmware, the libraries and the linker script. The user's main.c is compiled and
 // linked against them as the device's own build does, and the program is packed the way tools/fwimage.py packs it.
 //
-// To the page: postMessage({ build: { board, source } }) -> { progress: text } ..., then
+// To the page: postMessage({ build: { board, files } }) -> { progress: text } ..., then   (files: { 'main.c': text, … },
+//   or source: main.c's text alone)
 //   { result: { ok, log, times, size, fw, uf2, bin, base, chip } }  (fw, uf2 and bin are Uint8Arrays, missing when it
 //   failed; an STM32's is bin, for DFU at base, an EFR32's bin at base for a debug probe; an nRF52's bin at base and its uf2)
 //   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
@@ -316,24 +317,39 @@ async function pack(meta, fs, app, base) {
 }
 
 // ---------------------------------------------------------------- compile and link
-async function build(module, bundle, source, progress = () => {}) {
+// files: { 'main.c': text, 'lib/x.c': text, 'x.h': text, … } (or main.c's text alone). Every .c is compiled, each
+// header is there to include (the project's folder is on the include path), and the objects are linked together.
+async function build(module, bundle, files, progress = () => {}) {
   const { meta, fs } = bundle, times = {}, logs = [];
-  fs.put('/work/main.c', new TextEncoder().encode(source));
-  fs.files.delete('/work/main.o'); fs.files.delete('/work/out.elf');
+  if (typeof files === 'string') files = { 'main.c': files };
+  for (const p of [...fs.files.keys()]) if (p.startsWith('/work/')) fs.files.delete(p);
+  const enc = new TextEncoder(), objects = [];
+  fs.dirs.add('/work'); fs.dirs.add('/work/.o');
+  for (const [name, text] of Object.entries(files)) {
+    const path = normal('/work/' + name);
+    if (!path.startsWith('/work/')) return { ok: false, log: `${name}: not a path inside the project\n`, times };
+    fs.put(path, typeof text === 'string' ? enc.encode(text) : text);
+  }
+  const sources = Object.keys(files).filter((n) => /\.c$/i.test(n)).sort();
+  if (!sources.length) return { ok: false, log: 'no .c file to build\n', times };
   let t = performance.now();
-  progress('compiling main.c…');
-  const cc = await run(module, fs, ['clang', ...meta.cflags, '-c', '/work/main.c', '-o', '/work/main.o']);
+  for (const [i, name] of sources.entries()) {
+    progress(`compiling ${name}…`);
+    const obj = `/work/.o/${i}.o`;
+    const cc = await run(module, fs, ['clang', ...meta.cflags, '-I/work', '-c', normal('/work/' + name), '-o', obj]);
+    logs.push(cc.err.replaceAll('/work/', ''));
+    if (cc.code) { times.compile = performance.now() - t; return { ok: false, log: logs.join(''), times }; }
+    objects.push(obj);
+  }
   times.compile = performance.now() - t;
-  logs.push(cc.err.replaceAll('/work/', ''));
-  if (cc.code) return { ok: false, log: logs.join(''), times };
   t = performance.now();
   progress('linking…');
-  const ld = await run(module, fs, ['ld.lld', '-o', '/work/out.elf', ...meta.ldflags.map((x) => (x === '{main}' ? '/work/main.o' : x))]);
+  const ld = await run(module, fs, ['ld.lld', '-o', '/work/.o/out.elf', ...meta.ldflags.flatMap((x) => (x === '{main}' ? objects : [x]))]);
   times.link = performance.now() - t;
-  logs.push(ld.err);
+  logs.push(ld.err.replaceAll('/work/', ''));
   if (ld.code) return { ok: false, log: logs.join(''), times };
   t = performance.now();
-  const { base, bin } = elfToBin(fs.get('/work/out.elf'));
+  const { base, bin } = elfToBin(fs.get('/work/.o/out.elf'));
   const packed = await pack(meta, fs, bin, base);
   times.pack = performance.now() - t;
   return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ...packed };
@@ -383,7 +399,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
         postMessage({ cat: b ? new TextDecoder().decode(b) : null });
       } else if (data.build) {
         const bundle = await ready(data.build.board);
-        const r = await build(module, bundle, data.build.source, (text) => postMessage({ progress: text }));
+        const r = await build(module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }));
         postMessage({ result: r }, [r.fw, r.uf2, r.bin].filter(Boolean).map((b) => b.buffer));
       }
     } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }

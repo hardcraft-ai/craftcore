@@ -233,3 +233,18 @@ async function identify(t) {
   }
   return { family: null, name: 'unknown chip' };
 }
+
+// The serial number a craftcore program gives in its ++id, read from the chip itself: the same bytes as the
+// firmware's craft_platform_uid(), as hex. Lets a page tell which serial port belongs to the chip on the probe.
+// null for a chip whose number is not in its own memory (an RP2040's is in the flash chip).
+export async function deviceSerial(t) {
+  const c = t.chip, be = (w) => (w >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  const le = (w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 0xff).toString(16).toUpperCase().padStart(2, '0')).join('');
+  if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
+  if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
+  if (c.family === 'stm32f0') {                                                                         // UID, 96 bits as stored
+    const w = await t.read(/^STM32F1/.test(c.name) ? 0x1ffff7e8 : 0x1ffff7ac, 3);
+    return w.map(le).join('');
+  }
+  return null;
+}
