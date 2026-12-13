@@ -71,6 +71,15 @@ A pin is `part.NAME` or `part.NUMBER`. The net's colour comes from its name (`GN
 `*SDA*`, `*_TX`, `*_RX` ...) or from `kind = "..."`. Modules may sit `above` (the default) or `below` the controller;
 a net stays on one side of it.
 
+## In the browser
+
+`console/wiring.js` reads the same wiring.toml and draws the same map in the browser: the craftcore IDE
+(console/ide/) shows it in its Wiring tab and keeps `board_pins.h` in step with it. It also wires a module on by
+itself: it picks free controller pins so that the module's wires land side by side (ground on a ground pin, a small
+module powered from a GPIO pin, I2C on pins the processor's own I2C can drive when that costs nothing), and writes the
+part and its nets into wiring.toml as text, the file's comments kept. Modules come from ModuleCraft
+(`/modules/ID/module.json`), or from the project's own `modules/ID/module.toml`.
+
 ## In 3D
 
 `wiring.py` also writes `wiring.scene.json`: the boards on a table, each module above or below the controller over the

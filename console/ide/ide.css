@@ -142,3 +142,14 @@ dialog .rivi { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   .penkki, .penkki.ilman-chat { grid-template-columns: 12rem minmax(0, 1fr); }
   .chat { position: fixed; right: 0; top: 0; bottom: 0; width: min(26rem, 92vw); z-index: 5; box-shadow: -6px 0 24px rgba(0, 0, 0, .2); }
 }
+
+/* The wiring view: the drawing over the editor, on its own paper */
+#wview { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: var(--pinta); }
+#wview .wbar { gap: 8px; }
+#wtila.ok { color: var(--ok, #5fb878); } #wtila.varoitus { color: #d9a13a; } #wtila.virhe { color: var(--virhe); }
+#wsvg { flex: 1; overflow: auto; background: #f7f3ea; }
+#wsvg svg { display: block; width: 100%; height: auto; }
+#wsvg.koko svg { width: auto; max-width: none; }
+.wtyhja { padding: 6vh 8%; background: var(--pinta); color: var(--himmea); height: 100%; box-sizing: border-box; }
+.wtyhja .virhe { color: var(--virhe); font-family: var(--mono); }
+#tabs button.wtab { color: var(--korostus); font-weight: 600; }
