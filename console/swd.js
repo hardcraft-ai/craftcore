@@ -19,6 +19,8 @@ const DHCSR = 0xe000edf0, DCRSR = 0xe000edf4, DCRDR = 0xe000edf8, DEMCR = 0xe000
 const KEY = 0xa05f0000;
 const CORES = { 0xc20: 'Cortex-M0', 0xc60: 'Cortex-M0+', 0xc23: 'Cortex-M3', 0xc24: 'Cortex-M4', 0xc27: 'Cortex-M7',
   0xd20: 'Cortex-M23', 0xd21: 'Cortex-M33', 0xd22: 'Cortex-M55' };
+import { FAMILIES as STM32_FAMILIES, CHIPS as STM32_CHIPS } from './stm32.js';
+
 export const REGS = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r11', 'r12', 'sp', 'lr', 'pc', 'xpsr', 'msp', 'psp'];
 
 export class BusError extends Error {}
@@ -216,17 +218,24 @@ async function identify(t) {
       0x414: ['STM32F10x high-density', 2048], 0x418: ['STM32F105/F107', 2048], 0x420: ['STM32F100 value line', 1024] };
     if (reg === 0xe0042000 && sizeAt === 0x1fff7a22 && f1[dev]) {    // STM32F1: the flash size is at 0x1FFFF7E0
       const kb = ((await safe(0x1ffff7e0)) ?? 0) & 0xffff;
-      return { family: 'stm32f0', name: f1[dev][0], flash: 0x08000000, flashSize: kb * 1024, page: f1[dev][1] };
+      return { family: 'stm32f0', name: f1[dev][0], flash: 0x08000000, flashSize: kb * 1024, page: f1[dev][1], uid: 0x1ffff7e8 };
     }
     if (reg === 0x40015800 && f0[dev]) {
       const kb = ((await safe(sizeAt)) ?? 0) & 0xffff;
-      return { family: 'stm32f0', name: f0[dev], flash: 0x08000000, flashSize: kb * 1024, page: dev === 0x448 || dev === 0x442 ? 2048 : 1024 };
+      return { family: 'stm32f0', name: f0[dev], flash: 0x08000000, flashSize: kb * 1024, page: dev === 0x448 || dev === 0x442 ? 2048 : 1024, uid: 0x1ffff7ac };
     }
+  }
+  // Other STM32s, by the chip table (stm32.js): named, with their flash and unique id, but no flash driver here yet
+  for (const reg of new Set(Object.values(STM32_FAMILIES).map((f) => f.idcode).filter(Boolean))) {
+    const id = await safe(reg), c = id !== null && STM32_CHIPS[id & 0xfff];
+    if (!c || STM32_FAMILIES[c[0]].idcode !== reg) continue;
+    const fam = STM32_FAMILIES[c[0]], kb = ((await safe(fam.flashSize)) ?? 0) & 0xffff;
+    return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
   const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
   if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
     const num = efr & 0xffff, msize = await safe(0x0fe0800c);
-    const kind = ['FG', 'MG', 'BG'][(efr >>> 24) & 0x3f] ?? 'xG', series = (efr >>> 16) & 0x3f;
+    const kind = { 0: 'FG', 1: 'MG', 2: 'BG', 3: 'ZG', 5: 'PG' }[(efr >>> 24) & 0x3f] ?? 'xG', series = (efr >>> 16) & 0x3f;
     // xG21 and xG22 keep their flash at 0; the later ones (xG23, xG24 …) at 0x08000000
     return { family: 'efr32s2', name: `EFR32${kind}${series}${String.fromCharCode(65 + Math.floor(num / 1000))}${num % 1000}`,
       flash: series <= 22 ? 0 : 0x08000000, flashSize: (msize & 0xffff) * 1024, page: 8192 };
@@ -242,9 +251,22 @@ export async function deviceSerial(t) {
   const le = (w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 0xff).toString(16).toUpperCase().padStart(2, '0')).join('');
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
-  if (c.family === 'stm32f0') {                                                                         // UID, 96 bits as stored
-    const w = await t.read(/^STM32F1/.test(c.name) ? 0x1ffff7e8 : 0x1ffff7ac, 3);
-    return w.map(le).join('');
-  }
+  if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
+}
+
+// How the chip is now, read without stopping it: the core stopped by a debugger, its SysTick counting (a program
+// that runs), and whether the flash holds a program (a stack pointer and a reset vector, not erased flash).
+export async function look(t) {
+  const safe = (a) => t.read32(a).catch(() => null);
+  const dhcsr = await safe(0xe000edf0), a = await safe(0xe000e018), b = await safe(0xe000e018);
+  const words = await t.read(t.chip.flash ?? 0, 2).catch(() => null);
+  const empty = words && ((words[0] === 0xffffffff && words[1] === 0xffffffff) || (words[0] === 0 && words[1] === 0));
+  return { halted: dhcsr === null ? null : !!(dhcsr & 0x20000), ticking: a !== null && b !== null && a !== b, program: words ? !empty : null };
+}
+// The same in words, for a page to show
+export function lookText(s) {
+  if (s.halted) return 'the core is stopped';
+  if (s.program === false) return 'the flash is empty';
+  return s.ticking ? 'its program runs' : 'its program runs, or sleeps';
 }
