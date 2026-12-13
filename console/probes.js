@@ -40,6 +40,16 @@ export function kindOf(d) {
   return k ? k.kind : d.productName || 'CMSIS-DAP probe';
 }
 
+// What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
+// shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
+export const KIT_PROBE = { efr32mg22: 'J-Link OB' };
+export function chooserHint(board) {
+  const name = KIT_PROBE[board];
+  return name
+    ? `In the browser's list pick “${name}”: the kit's own probe. Other names there are other probes or boards.`
+    : `In the browser's list pick your probe: a J-Link, or a CMSIS-DAP probe (a Debug Probe, a Pico as a probe).`;
+}
+
 export function info(d) {
   const m = all()[keyOf(d)] || {};
   const serial = serialOf(d), kind = kindOf(d);

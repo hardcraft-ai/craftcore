@@ -8,15 +8,17 @@
 // AP read returns the previous AP read's value and RDBUFF the last one: transfer() gives the values in that form.
 // Commands go out up to the probe's packet count at a time, before their answers are read.
 
-// Probe makers whose CMSIS-DAP probes are common; any device with a CMSIS-DAP interface works once picked
+// Probe makers whose CMSIS-DAP probes are common. A CMSIS-DAP v2 probe talks over an interface of the vendor's own
+// class (0xff): asking for it keeps the makers' other devices (boards with only a serial port) out of the chooser.
+const VENDOR_CLASS = 0xff;
 export const FILTERS = [
-  { vendorId: 0x2e8a },   // Raspberry Pi (a Pico with a CMSIS-DAP firmware)
-  { vendorId: 0x0d28 },   // Arm (DAPLink)
-  { vendorId: 0xc251 },   // Keil
-  { vendorId: 0x1209 },   // pid.codes (open hardware)
-  { vendorId: 0x03eb },   // Microchip
-  { vendorId: 0x1fc9 },   // NXP
-];
+  0x2e8a,   // Raspberry Pi (a Pico with a CMSIS-DAP firmware, the Debug Probe)
+  0x0d28,   // Arm (DAPLink)
+  0xc251,   // Keil
+  0x1209,   // pid.codes (open hardware)
+  0x03eb,   // Microchip
+  0x1fc9,   // NXP
+].map((vendorId) => ({ vendorId, classCode: VENDOR_CLASS }));
 
 const CMD = { INFO: 0x00, HOST_STATUS: 0x01, CONNECT: 0x02, DISCONNECT: 0x03, TRANSFER_CONFIGURE: 0x04, TRANSFER: 0x05,
   WRITE_ABORT: 0x08, SWJ_PINS: 0x10, SWJ_CLOCK: 0x11, SWJ_SEQUENCE: 0x12, SWD_CONFIGURE: 0x13, SWD_SEQUENCE: 0x1d };

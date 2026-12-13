@@ -131,6 +131,7 @@ async function probeRefresh() {
   if (!navigator.usb) return;
   const probes = (await mods())[3];
   probeList = await probes.fill($('probesel'), { prefer: /^EFR32MG22/ });
+  if (!target && !probeList.length) tila($('probetila'), probes.chooserHint('efr32mg22'));
 }
 if (navigator.usb) {
   probeRefresh();
@@ -153,6 +154,7 @@ $('probe').onclick = () => quiet(doing('probe', async () => {
   const pick = $('probesel').value;
   let device = probeList[+pick];
   if (pick === '' || !device) {
+    tila($('probetila'), probes.chooserHint('efr32mg22'));
     try { device = await navigator.usb.requestDevice({ filters: probes.FILTERS }); }
     catch { return; }
   }

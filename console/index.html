@@ -628,6 +628,7 @@ $('probe').onclick = async () => {
   try {
     const [jlink, dap, swd, probes] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js'), probesMod()]);
     const pick = $('probesel').value;
+    if (pick === '' || !probeList[+pick]) log('probe: ' + probes.chooserHint(), 'i');
     const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await navigator.usb.requestDevice({ filters: probes.FILTERS });
     if (probes.info(device).hidden) return log(`probe: ${probes.info(device).label}: marked not to be used from these pages`, 'e');
     probes.used(device);
