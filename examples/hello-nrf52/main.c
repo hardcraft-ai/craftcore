@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// hello: an nRF52 board to try craftcore with (an nRF52840 board, or Nordic's nRF52 DK with its nRF52832).
+// hello: an nRF52 board to try craftcore with (an nRF52840 board, Nordic's nRF52 DK with its nRF52832, or the
+// application core of the nRF5340 DK, which has no temperature sensor of its own: ++watch gives the supply there).
 // Everything craftcore gives (++id, ++ver, ++led, and ++uf2 where the board has the bootloader), and a
 // few commands of its own that need nothing wired to the board:
 //
@@ -16,6 +17,9 @@
 
 #include "craft.h"
 #include "nrf.h"
+#ifdef NRF5340_XXAA_APPLICATION
+#include "nrfx_config.h"                // the plain peripheral names for the secure ones
+#endif
 #if CRAFT_BLE
 #include "nrf_sdm.h"
 #include "nrf_soc.h"
@@ -26,6 +30,8 @@ static craft_link_t watch_link;
 
 // Temperature in tenths of a degree: the TEMP peripheral measures in quarters. With Bluetooth on, the SoftDevice owns
 // TEMP and reads it for the program.
+#ifdef NRF_TEMP
+#define HAS_TEMP 1
 static int temp_tenths(void) {
 #if CRAFT_BLE
     uint8_t on = 0;
@@ -41,6 +47,9 @@ static int temp_tenths(void) {
     NRF_TEMP->TASKS_STOP = 1;
     return q * 10 / 4;
 }
+#else
+#define HAS_TEMP 0
+#endif
 
 // Supply in millivolts: the ADC reads VDD at a gain of 1/6 against its 0.6 V reference, so 3.6 V is full scale
 static int vdd_mv(void) {
@@ -69,7 +78,7 @@ static int vdd_mv(void) {
     return raw * 3600 / 4096;
 }
 
-static void reply_tenths(const char *prefix, int v, const char *unit, craft_link_t to) {
+static void __attribute__((unused)) reply_tenths(const char *prefix, int v, const char *unit, craft_link_t to) {
     char b[48];
     snprintf(b, sizeof b, "%s%s%d.%d%s\n", prefix, v < 0 ? "-" : "", abs(v) / 10, abs(v) % 10, unit);
     if (to) craft_send(to, b); else craft_reply(b);
@@ -123,7 +132,11 @@ static bool command(const char *line) {
         if (!blink_ms) craft_led(false);
         craft_reply_int((int)blink_ms);
     } else if (craft_is_cmd(line, "temp", &a)) {
+#if HAS_TEMP
         reply_tenths("", temp_tenths(), "", 0);
+#else
+        craft_reply("error: no temperature sensor on this core\n");
+#endif
     } else if (craft_is_cmd(line, "vdd", &a)) {
         int mv = vdd_mv();
         char b[24];
@@ -164,7 +177,14 @@ int main(void) {
             blink_at = now;
         }
         if (watch_ms && now - watch_at >= watch_ms) {
+#if HAS_TEMP
             reply_tenths("temp ", temp_tenths(), "", watch_link);
+#else
+            char b[24];
+            int mv = vdd_mv();
+            snprintf(b, sizeof b, "vdd %d.%03d\n", mv / 1000, mv % 1000);
+            craft_send(watch_link, b);
+#endif
             watch_at = now;
         }
     }

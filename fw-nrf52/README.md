@@ -39,6 +39,22 @@ board no bootloader:
   are the program's; P0.21 is reset;
 - the crystal is started at power-up, so the baud rate is right.
 
+## Nordic's nRF5340 DK
+
+`CRAFT_BOARD=nrf5340dk` builds for the application core of Nordic's nRF5340 DK (PCA10095: 1 MB flash, 512 kB RAM).
+The line protocol is on the chip's own USB, as on an nRF52840 board, but there is no bootloader:
+
+- plug a cable into the connector marked *nRF5340 USB* as well as the J-Link one: the first is the device's serial
+  port (USB ID 1915:520F), the second the debug probe the program is written through (`.bin` from 0 and `.hex`);
+- the network core, which has the radio, stays in reset: no `++radio` and no Bluetooth yet, and no `++temp` either,
+  as the temperature sensor is the network core's too (the example's `++watch` gives the supply instead);
+- the last 4 kB of RAM are left out: Nordic's start-up code copies the chip's FICR there;
+- the start-up code keeps the debug port open as the UICR's APPROTECT says. Write the program without erasing the
+  whole chip, so that the UICR keeps its "unprotected" value; a chip that has locked itself is opened again by a
+  full erase through the probe;
+- LED1 on P0.28 is the device's LED; LED2–LED4 (P0.29–P0.31) and buttons 1–4 (P0.23, P0.24, P0.08, P0.09) are the
+  program's.
+
 ## The radio as an nRF24L01+ talks
 
 Without Bluetooth (the DK, or a build with `CRAFT_BLE=OFF`) the radio is free, and `esb.h` sends and receives packets as an
@@ -71,7 +87,7 @@ craft_firmware(mydevice VERSION 0.1.0)
 
 | Option | |
 |---|---|
-| `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26), `nrf52840` (no LED) or `nrf52dk` (Nordic's nRF52 DK, above) |
+| `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26), `nrf52840` (no LED), `nrf52dk` or `nrf5340dk` (Nordic's DKs, above) |
 | `CRAFT_LED` | another LED pin: `P0.26`, or `P0.26-` for one that lights when the pin is low |
 | `CRAFT_BLE` | `ON` (the default) for Bluetooth LE through the SoftDevice, `OFF` for a device without it |
 
@@ -94,4 +110,5 @@ release and checked against its SHA-256; none of them is kept in this repository
 
 ## Not yet
 
-Pairing with a passkey (for a device with a display or keypad), an update bootloader of craftcore's own, other nRF52 chips.
+Pairing with a passkey (for a device with a display or keypad), an update bootloader of craftcore's own, other nRF52 chips,
+the nRF5340's network core (its radio).

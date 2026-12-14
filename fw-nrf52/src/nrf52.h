@@ -5,6 +5,14 @@
 #include <stdint.h>
 
 #include "nrf.h"
+#ifdef NRF5340_XXAA_APPLICATION
+#include "nrfx_config.h"                // the plain peripheral names (NRF_CLOCK, NRF_P0 ...) for the secure ones
+#define CRAFT_WDT NRF_WDT0
+#define CRAFT_DEVICEID NRF_FICR->INFO.DEVICEID
+#else
+#define CRAFT_WDT NRF_WDT
+#define CRAFT_DEVICEID NRF_FICR->DEVICEID
+#endif
 
 // GPREGRET values the Adafruit nRF52 bootloader reads at its start
 #define BOOT_UF2  0x57                  // stay in the bootloader, with its drive and serial port
