@@ -17,7 +17,7 @@ export const VERSION = '1';
 export const MODULECRAFT = (typeof localStorage !== 'undefined' && localStorage.getItem('craftcore.modulecraft')) || 'https://modulecraft.hardcraft.ai';
 
 // The controller module of each board the IDE builds for, where ModuleCraft has one
-export const CONTROLLER = { pico: 'raspberrypi-pico', pico_w: 'raspberrypi-pico-w' };
+export const CONTROLLER = { pico: 'raspberrypi-pico', pico_w: 'raspberrypi-pico-w', nrf52dk: 'nordic-nrf52-dk' };
 
 // Ready-made sets to start a project from: the controller, then the modules wired on one by one
 export const TEMPLATES = [
@@ -218,9 +218,11 @@ export async function resolve(text, { module = moduleFrom } = {}) {
 }
 
 // ------------------------------------------------------------------------------------------------ checks
-function voltsOf(net, ctrl) {
+// A net's voltage: the controller pin's own, or, for a pin driven high, the controller's logic level (cio). The kind
+// '3v3' is the controller's low supply, whatever its voltage (3.0 V on an nRF52 DK).
+function voltsOf(net, ctrl, cio = 3.3) {
   for (const [pid, q] of net.ends) if (pid === ctrl && q.volts) return q.volts;
-  return { '5v': 5.0, '3v3': 3.3 }[net.kind];
+  return { '5v': 5.0, '3v3': cio }[net.kind];
 }
 export function check({ parts, ctrl, nets }) {
   const errors = [], warnings = [], infos = [];
@@ -232,7 +234,7 @@ export function check({ parts, ctrl, nets }) {
   }
   const cm = parts[ctrl].m, ctrlIo = cm.io ?? 3.3, supplyOf = {};
   for (const net of nets) {
-    const v = voltsOf(net, ctrl);
+    const v = voltsOf(net, ctrl, ctrlIo);
     for (const [pid, q] of net.ends) {
       if (pid === ctrl) {
         if (net.fn && !(q.fn || []).includes(net.fn)) errors.push(`${net.name}: ${q.name} cannot be ${net.fn} (it can be ${(q.fn || []).join(', ') || 'nothing'})`);
@@ -584,10 +586,10 @@ export function header({ parts, ctrl, nets }, src = 'wiring.toml') {
   const o = ['// SPDX-License-Identifier: Apache-2.0',
     `// Made from ${src} by Hardcraft wiring ${VERSION}. Do not edit: change ${src}, and this file follows.`, '#pragma once', ''];
   for (const net of nets) for (const [pid, q] of net.ends) {
-    const g = pid === ctrl && /^GP(\d+)$/.exec(q.name);
+    const g = pid === ctrl && /^(?:GP|P0\.)(\d+)$/.exec(q.name);     // a Pico's GP26, an nRF52's P0.26
     if (!g) continue;
     const ends = net.ends.filter(([e]) => e !== ctrl).map(([e, qq]) => `${nameOf(parts[e])} ${qq.name}`).join(', ');
-    let line = `#define PIN_${cname(net.name).padEnd(14)} ${g[1].padStart(2)}   // pin ${q.n}, to ${ends}`;
+    let line = `#define PIN_${cname(net.name).padEnd(14)} ${String(+g[1]).padStart(2)}   // pin ${q.n}, to ${ends}`;   // no leading 0: C reads 08 as a bad octal
     if (net.kind === '3v3' && q.kind === 'io') line += ': drive it high to power the module';
     o.push(line);
   }
@@ -611,8 +613,8 @@ const PIN_NET = { clock: 'clock', data: 'data', out: 'rx', tx: 'rx', in: 'tx', r
 
 // Which controller pins a module pin may go to, best first: { pin, kind, cost }
 function choices(q, m, cm, taken) {
-  const [lo, hi] = m.supply || [3.3, 5], ma = m.supply_ma ?? 5;
-  const ok33 = lo <= 3.3 && 3.3 <= hi, ok5 = lo <= 5 && 5 <= hi;
+  const [lo, hi] = m.supply || [3.3, 5], ma = m.supply_ma ?? 5, cio = cm.io ?? 3.3;
+  const ok33 = lo <= cio && cio <= hi, ok5 = lo <= 5 && 5 <= hi;     // ok33: the controller's own logic level
   const out = [];
   for (const c of cm.connector || []) c.pins.forEach((p, i) => {
     if (taken.has(p.n)) return;
@@ -622,7 +624,7 @@ function choices(q, m, cm, taken) {
     if (q.kind === 'supply') {
       // a small module runs from a GPIO pin driven high; the regulator's pins stay for those that need more
       if (p.kind === 'io' && ok33 && ma <= 12) out.push({ ...at, kind: '3v3', cost: 0 });
-      else if (p.kind === 'supply-out' && p.volts === 3.3 && ok33) out.push({ ...at, kind: '3v3', cost: ma <= 12 ? 3 : 0 });
+      else if (p.kind === 'supply-out' && Math.abs(p.volts - cio) < 0.2 && ok33) out.push({ ...at, kind: '3v3', cost: ma <= 12 ? 3 : 0 });
       else if (p.kind === 'supply-out' && p.volts >= 5 && ok5) out.push({ ...at, kind: '5v', cost: ok33 ? 1 : 0 });
       return;
     }
