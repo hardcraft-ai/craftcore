@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// The nRF52840's part of craftcore (common/platform.h): time, the watchdog, the unique id, the LED, ++uf2 and ++fw,
-// and the USB serial port as a link of the line protocol.
+// The nRF52's part of craftcore (common/platform.h): time, the watchdog, the unique id, the LED, ++uf2 and ++fw,
+// and the USB serial port as a link of the line protocol. On a board without USB (CRAFT_UART: the nRF52832 of the
+// nRF52 DK) the link is a UART instead, and the program goes in through the debug port, so there is no ++uf2.
 //
-// The core runs at 64 MHz; USB takes its clock from the crystal, which TinyUSB starts. The watchdog runs from the
+// The core runs at 64 MHz; USB takes its clock from the crystal, which TinyUSB starts; with a UART the crystal is
+// started here, as the UART's baud rate wants it. The watchdog runs from the
 // start and is fed in craft_poll(), so a device that stops calling it restarts within five seconds.
 #include <string.h>
 
@@ -52,7 +54,11 @@ size_t craft_platform_uid(uint8_t *out, size_t max) {
 }
 
 static void __attribute__((noreturn)) restart(uint8_t boot) {
+#if CRAFT_UART
+    uart_flush();
+#else
     usb_disconnect();                   // the host sees the port go before the next device comes
+#endif
     wait_ms(50);
 #if CRAFT_BLE
     if (ble_enabled()) sd_softdevice_disable();     // POWER is the program's again
@@ -90,13 +96,18 @@ bool craft_led_state(void) { return false; }
 
 // ---- ++uf2: into the bootloader, with its drive
 
+#if !CRAFT_UART
 static void __attribute__((noreturn)) to_bootloader(void) {
     uint32_t t = ms;
     while (ms - t < 100) usb_poll();    // the reply leaves first
     restart(BOOT_UF2);
 }
+#endif
 
-const char craft_platform_help[] = "++uf2 (restart into the bootloader: its drive takes a .uf2)  "
+const char craft_platform_help[] =
+#if !CRAFT_UART
+                                   "++uf2 (restart into the bootloader: its drive takes a .uf2)  "
+#endif
 #if CRAFT_BLE
                                    "++ble [forget] (Bluetooth's state; forget the paired peers)  "
 #endif
@@ -104,11 +115,13 @@ const char craft_platform_help[] = "++uf2 (restart into the bootloader: its driv
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
+#if !CRAFT_UART
     if (craft_is_cmd(line, "uf2", &a)) {
         if (!trusted) { craft_reply("error: over USB only\n"); return true; }
         craft_reply("ok, the board's drive comes up in a moment\n");
         to_bootloader();
     }
+#endif
 #if CRAFT_BLE
     if (craft_is_cmd(line, "ble", &a)) {
         char s[160];
@@ -133,9 +146,36 @@ bool craft_platform_command(const char *line, bool trusted) {
 void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
     (void)args;
     (void)trusted;
+#if CRAFT_UART
+    reply("fw-nrf52 " CRAFT_VERSION " (" CRAFT_TARGET "), no update bootloader on this board: a program goes in through the debug port\n");
+#else
     reply("fw-nrf52 " CRAFT_VERSION " (" CRAFT_TARGET "), no update bootloader of craftcore's on this board: ++uf2, then the .uf2 onto its drive\n");
+#endif
 }
 
+#if CRAFT_UART
+// ---- the UART as a link
+
+static void uart_sink(const void *data, size_t n) { uart_write(data, (uint32_t)n); }
+
+void craft_init(const craft_device_t *device) {
+    craft_set_device(device);
+    NRF_CLOCK->EVENTS_HFCLKSTARTED = 0;  // the crystal: the UART's baud rate is only as good as its clock
+    NRF_CLOCK->TASKS_HFCLKSTART = 1;
+    for (uint32_t i = 0; i < 1000000 && !NRF_CLOCK->EVENTS_HFCLKSTARTED; i++) {}
+    clock_init();
+    watchdog_init();
+    uart_init();
+}
+
+void craft_poll(void) {
+    static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
+    uint8_t b[64];
+    watchdog_feed();
+    for (int n; (n = uart_read(b, sizeof b)) > 0;)
+        for (int i = 0; i < n; i++) craft_feed(&uart_in, b[i]);
+}
+#else
 // ---- the USB serial port as a link
 
 static void usb_sink(const void *data, size_t n) { usb_write(data, (uint32_t)n); }
@@ -164,3 +204,4 @@ void craft_poll(void) {
     for (int n; (n = usb_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&usb_in, b[i]);
 }
+#endif

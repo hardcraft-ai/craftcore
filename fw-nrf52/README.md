@@ -24,6 +24,20 @@ TIMER0, the clocks and POWER, and the interrupt priorities 0, 1 and 4; the progr
 [hello-nrf52](../examples/hello-nrf52) does). A start in which the SoftDevice hangs is followed by one without
 Bluetooth, which `++ble` reports; `++rst` tries again.
 
+## Nordic's nRF52 DK
+
+`CRAFT_BOARD=nrf52dk` builds for Nordic's nRF52 DK (PCA10040, an nRF52832: 512 kB flash, 64 kB RAM). The chip has no
+USB, and the board no bootloader:
+
+- the line protocol goes on UART0 at 115200 baud (P0.06 TX, P0.08 RX), which the DK wires to the serial port of its
+  own J-Link: the computer sees a USB serial port, and the console's *Connect over USB* opens it;
+- the program starts at address 0, without a SoftDevice, so no Bluetooth; it is written through the debug port with
+  the DK's own J-Link (the console's *Debug probe*, or the IDE's *Build and write*): the build writes a `.bin` from 0
+  and a `.hex`, no `.uf2`;
+- LED1 on P0.17 is the device's LED; LED2–LED4 (P0.18–P0.20) and buttons 1–4 (P0.13–P0.16, with the pin's pull-up)
+  are the program's; P0.21 is reset;
+- the crystal is started at power-up, so the baud rate is right.
+
 ## Building a device
 
 ```sh
@@ -41,7 +55,7 @@ craft_firmware(mydevice VERSION 0.1.0)
 
 | Option | |
 |---|---|
-| `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26) or `nrf52840` (no LED) |
+| `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26), `nrf52840` (no LED) or `nrf52dk` (Nordic's nRF52 DK, above) |
 | `CRAFT_LED` | another LED pin: `P0.26`, or `P0.26-` for one that lights when the pin is low |
 | `CRAFT_BLE` | `ON` (the default) for Bluetooth LE through the SoftDevice, `OFF` for a device without it |
 

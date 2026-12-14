@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// hello: an nRF52840 board to try craftcore with. Everything craftcore gives (++id, ++ver, ++led, ++uf2), and a
+// hello: an nRF52 board to try craftcore with (an nRF52840 board, or Nordic's nRF52 DK with its nRF52832).
+// Everything craftcore gives (++id, ++ver, ++led, and ++uf2 where the board has the bootloader), and a
 // few commands of its own that need nothing wired to the board:
 //
 //   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
@@ -55,6 +56,9 @@ static int vdd_mv(void) {
     NRF_SAADC->EVENTS_CALIBRATEDONE = 0;
     NRF_SAADC->TASKS_CALIBRATEOFFSET = 1;
     while (!NRF_SAADC->EVENTS_CALIBRATEDONE) {}
+    NRF_SAADC->EVENTS_STOPPED = 0;          // the calibration leaves the ADC busy until it is stopped (nRF52832)
+    NRF_SAADC->TASKS_STOP = 1;
+    while (!NRF_SAADC->EVENTS_STOPPED) {}
     NRF_SAADC->EVENTS_STARTED = NRF_SAADC->EVENTS_END = 0;
     NRF_SAADC->TASKS_START = 1;
     while (!NRF_SAADC->EVENTS_STARTED) {}
@@ -71,17 +75,26 @@ static void reply_tenths(const char *prefix, int v, const char *unit, craft_link
     if (to) craft_send(to, b); else craft_reply(b);
 }
 
-// ---- pins by name: P0.0..P0.31, P1.0..P1.15
+// ---- pins by name: P0.0..P0.31, and P1.0..P1.15 on a chip that has the second port (the nRF52840)
+
+#ifdef NRF_P1
+#define PORTS 2
+#define RESET_PIN 18                    // nRF52840
+#else
+#define PORTS 1
+#define NRF_P1 NRF_P0
+#define RESET_PIN 21                    // nRF52832
+#endif
 
 static bool pin(const char *a) {
     const char *usage = "error: ++pin P0.13 [0|1|in|up|down]\n";
-    if (!a || a[0] != 'P' || (a[1] != '0' && a[1] != '1') || a[2] != '.') { craft_reply(usage); return true; }
+    if (!a || a[0] != 'P' || a[1] < '0' || a[1] >= '0' + PORTS || a[2] != '.') { craft_reply(usage); return true; }
     int port = a[1] - '0';
     char *end;
     long n = strtol(a + 3, &end, 10);
     if (end == a + 3 || n < 0 || n > (port ? 15 : 31)) { craft_reply(usage); return true; }
     while (*end == ' ') end++;
-    if (port == 0 && n == 18 && *end) { craft_reply("error: P0.18 is the reset pin; read it only\n"); return true; }
+    if (port == 0 && n == RESET_PIN && *end) { craft_reply("error: that is the reset pin; read it only\n"); return true; }
     NRF_GPIO_Type *g = port ? NRF_P1 : NRF_P0;
     const uint32_t in = GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos | GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos;
     if (!strcmp(end, "1") || !strcmp(end, "0")) {
@@ -138,7 +151,7 @@ static void line(const char *data, size_t len) {
 
 int main(void) {
     static const craft_device_t device = {
-        .name = "hello", .title = "Hello", .what = "Hardcraft hello, an nRF52840 to try",
+        .name = "hello", .title = "Hello", .what = "Hardcraft hello, an nRF52 to try",
         .command = command, .line = line,
         .help = "++blink [ms]  ++temp  ++vdd  ++pin P0.13 [0|1|in|up|down]  ++watch [ms]\n",
     };

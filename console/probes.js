@@ -42,11 +42,14 @@ export function kindOf(d) {
 
 // What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
 // shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
-export const KIT_PROBE = { efr32mg22: 'J-Link OB' };
+export const KIT_PROBE = { efr32mg22: 'J-Link OB', nrf52dk: 'J-Link' };
+const KIT_MORE = {
+  nrf52dk: ' Other J-Links show as “J-Link” too: when there are several, pick one, and the page says which chip it found.',
+};
 export function chooserHint(board) {
   const name = KIT_PROBE[board];
   return name
-    ? `In the browser's list pick “${name}”: the kit's own probe. Other names there are other probes or boards.`
+    ? `In the browser's list pick “${name}”: the kit's own probe. Other names there are other probes or boards.${KIT_MORE[board] || ''}`
     : `In the browser's list pick your probe: a J-Link, or a CMSIS-DAP probe (a Debug Probe, a Pico as a probe).`;
 }
 
