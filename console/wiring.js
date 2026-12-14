@@ -451,7 +451,7 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
     const idx = nets.map((n, i) => i).filter((i) => nets[i].side === sd), bent = [];
     for (const i of idx) {
       const xs = nets[i].ends.map(([e, q]) => px.get(pk(e, q.n)));
-      nets[i].straight = xs.length === 2 && Math.abs(xs[0] - xs[1]) < 0.6;
+      nets[i].straight = !nets[i].cross && xs.length === 2 && Math.abs(xs[0] - xs[1]) < 0.6;
       if (!nets[i].straight) bent.push(i);
     }
     const cardEnd = (i) => {
