@@ -401,7 +401,15 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
   for (const net of nets) {
     const s = new Set([...net.ends.filter(([e]) => e !== ctrl).map(([e]) => side[e]),
       ...net.ends.filter(([e]) => e === ctrl).map(([, q]) => (topPins.has(q.n) ? 'above' : 'below'))]);
-    if (s.size > 1) throw new Error(`net ${net.name} has ends on both sides of the controller: give each side its own net`);
+    if (s.size > 1) {
+      // a supply or ground taken from the controller's other row: one module and one controller pin, drawn around
+      // the controller's right end
+      const mods = net.ends.filter(([e]) => e !== ctrl);
+      if (net.ends.length !== 2 || mods.length !== 1) throw new Error(`net ${net.name} has ends on both sides of the controller: give each side its own net`);
+      net.cross = true;
+      net.side = side[mods[0][0]];
+      continue;
+    }
     net.side = [...s][0] || 'above';
   }
   // Cards: each where most of its wires drop straight onto the controller pin they go to
@@ -459,14 +467,23 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
     left.forEach((i, k) => (laneOf[i] = k + (clash ? right.length : 0)));
     nLanes[sd] = Math.max(0, ...bent.map((i) => laneOf[i] + 1));
   }
+  // the wires around the controller: a lane of their own on the controller's other side, and a column to its right
+  const laneFar = {}, colOf = {};
+  nets.forEach((net, i) => {
+    if (!net.cross) return;
+    const far = net.side === 'above' ? 'below' : 'above';
+    laneFar[i] = nLanes[far]++;
+    colOf[i] = Object.keys(colOf).length;
+  });
+  const ctrlRight = ox + cm.size[0] * S + 24;      // just past the controller's right end
   const has = { above: Object.values(side).includes('above'), below: Object.values(side).includes('below') };
   const chan = { above: Math.max(64, 40 + nLanes.above * LANE), below: Math.max(64, 40 + nLanes.below * LANE) };
   let y = 110;
   const cardY = {};
-  if (has.above) { cardY.above = y; y += CARD_H + chan.above; }
+  if (has.above) { cardY.above = y; y += CARD_H + chan.above; } else if (nLanes.above) y += chan.above;
   const ctrlY = y;
   y += ch;
-  if (has.below) { y += chan.below; cardY.below = y; y += CARD_H; }
+  if (has.below) { y += chan.below; cardY.below = y; y += CARD_H; } else if (nLanes.below) y += chan.below;
   const bottom = y;
 
   const body = [], ctrlCol = {};
@@ -485,7 +502,14 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
     const col = WIRE[net.colour_name], cls = 'net n-' + net.name.replace(/[^A-Za-z0-9_-]/g, '_');
     const ends = [...net.ends].sort((a, b) => pos.get(pk(a[0], a[1].n))[0] - pos.get(pk(b[0], b[1].n))[0]);
     const pts = ends.map(([e, q]) => pos.get(pk(e, q.n)));
-    if (net.straight) lines.push(stroke(`M${f1(pts[0][0])},${f1(pts[0][1])} L${f1(pts[1][0])},${f1(pts[1][1])}`, col, PAPER, cls));
+    if (net.cross) {
+      const at = (want) => { const [e, q] = net.ends.find(([e_]) => (e_ === ctrl) === want); return pos.get(pk(e, q.n)); };
+      const pm = at(false), pc = at(true);
+      const far = net.side === 'above' ? 'below' : 'above', xr = ctrlRight + colOf[i] * LANE;
+      const ly = net.side === 'above' ? ctrlY - 22 - laneOf[i] * LANE : ctrlY + ch + 22 + laneOf[i] * LANE;
+      const lf = far === 'above' ? ctrlY - 22 - laneFar[i] * LANE : ctrlY + ch + 22 + laneFar[i] * LANE;
+      lines.push(stroke(rounded([pm, [pm[0], ly], [xr, ly], [xr, lf], [pc[0], lf], pc]), col, PAPER, cls));
+    } else if (net.straight) lines.push(stroke(`M${f1(pts[0][0])},${f1(pts[0][1])} L${f1(pts[1][0])},${f1(pts[1][1])}`, col, PAPER, cls));
     else {
       const ly = net.side === 'above' ? ctrlY - 22 - laneOf[i] * LANE : ctrlY + ch + 22 + laneOf[i] * LANE;
       lines.push(stroke(rounded([pts[0], [pts[0][0], ly], [pts.at(-1)[0], ly], pts.at(-1)]), col, PAPER, cls));
@@ -497,7 +521,7 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
     for (const p_ of pts) stations.push(station(p_[0], p_[1], col));
   });
   body.push(...lines, ...stations);
-  const right = Math.max(...[...pos.values()].map((v) => v[0]), ...Object.keys(cardX).map((p) => cardX[p] + ox + cardWidth(parts[p].m))) + 30;
+  const right = Math.max(...[...pos.values()].map((v) => v[0]), ctrlRight + Object.keys(colOf).length * LANE, ...Object.keys(cardX).map((p) => cardX[p] + ox + cardWidth(parts[p].m))) + 30;
 
   // The wiring list: module by module, wire by wire, in the order of the module's pins
   const ix = right + 60;
@@ -656,8 +680,15 @@ export function plan(w, m) {
         if (hit) { got.set(q, hit); used.add(p.n); cost += hit.cost; } else rest.push([q, s + j]);
       });
       for (const [q, at] of rest) {
-        const opts = choices(q, m, cm, used).filter((x) => x.conn === c.name);
-        if (!opts.length) { ok = false; break; }
+        const all = choices(q, m, cm, used), opts = all.filter((x) => x.conn === c.name);
+        if (!opts.length) {
+          // the supply and ground may come from another row when this one has none left (a longer wire)
+          const far = q.kind === 'supply' || q.kind === 'ground' ? all : [];
+          if (!far.length) { ok = false; break; }
+          const x = far.reduce((a, b) => (b.cost < a.cost ? b : a));
+          got.set(q, x); used.add(x.pin.n); cost += 30 + x.cost;    // a last resort: any wiring on one row is better
+          continue;
+        }
         const x = opts.reduce((a, b) => (Math.abs(b.i - at) + b.cost < Math.abs(a.i - at) + a.cost ? b : a));
         got.set(q, x); used.add(x.pin.n); cost += 2 + Math.abs(x.i - at) * 0.5 + x.cost;
       }
