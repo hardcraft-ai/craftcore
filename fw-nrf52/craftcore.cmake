@@ -10,7 +10,10 @@
 # program sits after the SoftDevice the bootloader keeps (S140 7.x, up to 0x27000) and does not use it yet. The build
 # writes <target>.uf2, <target>.bin (from 0x27000) and <target>.hex.
 #
-#   CRAFT_BOARD   xiao_nrf52840 (the default) or nrf52840 (no LED)
+#   CRAFT_BOARD   xiao_nrf52840 (the default), nrf52840 (no LED), or nrf52dk: Nordic's nRF52 DK (PCA10040, an
+#                 nRF52832), which has no USB of its own: the line protocol goes on its UART to the serial port of the
+#                 board's J-Link, the program from address 0 without a SoftDevice, written through the debug port
+#                 (the build writes <target>.bin from 0 and <target>.hex, no .uf2)
 #   CRAFT_LED     the LED's pin, e.g. P0.26, or P0.26- for one that lights when the pin is low; the board's by default
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, Nordic's nrfx (the
@@ -18,7 +21,7 @@
 
 set(CRAFTCORE_NRF52 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840 or nrf52840")
+set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840, nrf52840 or nrf52dk")
 set(CRAFT_LED "" CACHE STRING "LED pin (P0.26, or P0.26- when it lights low); empty: the board's")
 option(CRAFT_BLE "Bluetooth LE through the SoftDevice" ON)
 
@@ -27,12 +30,25 @@ set(CHIP_APP 0x27000)
 set(CHIP_APP_END 0xED000)
 set(CHIP_RAM 0x20006000)
 set(CHIP_RAM_END 0x20040000)
-if(CRAFT_BOARD STREQUAL "xiao_nrf52840")
+set(CHIP nrf52840)
+set(CRAFT_UART OFF)
+if(CRAFT_BOARD STREQUAL "nrf52dk")
+    # nRF52832: 512 kB flash and 64 kB RAM, all the program's; LED1 on P0.17 (lights low); UART on P0.06 (TX) and
+    # P0.08 (RX), as the DK wires them to its J-Link's serial port
+    set(CHIP nrf52832)
+    set(CHIP_APP 0)
+    set(CHIP_APP_END 0x80000)
+    set(CHIP_RAM 0x20000000)
+    set(CHIP_RAM_END 0x20010000)
+    set(BOARD_LED "P0.17-")
+    set(CRAFT_UART ON)
+    set(CRAFT_BLE OFF CACHE BOOL "" FORCE)   # no SoftDevice on the board
+elseif(CRAFT_BOARD STREQUAL "xiao_nrf52840")
     set(BOARD_LED "P0.26-")             # the red one of its three
 elseif(CRAFT_BOARD STREQUAL "nrf52840")
     set(BOARD_LED "")
 else()
-    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: xiao_nrf52840 or nrf52840")
+    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: xiao_nrf52840, nrf52840 or nrf52dk")
 endif()
 if(NOT CRAFT_LED)
     set(CRAFT_LED ${BOARD_LED})
@@ -82,10 +98,16 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_NRF52}/src/startup.c ${CRAFTCORE_NRF52}/src/nrf52.c ${CRAFTCORE_NRF52}/src/usb.c
-        ${NRFX}/mdk/system_nrf52840.c
-        ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
-        ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
+        ${CRAFTCORE_NRF52}/src/startup.c ${CRAFTCORE_NRF52}/src/nrf52.c)
+    if(CRAFT_UART)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/uart.c ${NRFX}/mdk/system_nrf52.c)
+        set(CHIP_DEFS NRF52832_XXAA CRAFT_UART=1 CRAFT_UART_TX=6 CRAFT_UART_RX=8)
+    else()
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/usb.c ${NRFX}/mdk/system_nrf52840.c
+            ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
+            ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
+        set(CHIP_DEFS NRF52840_XXAA CRAFT_UART=0 CFG_TUSB_MCU=OPT_MCU_NRF5X)
+    endif()
     set(BLE_SRC "")
     set(BLE_DEFS CRAFT_BLE=0)
     if(CRAFT_BLE)
@@ -102,7 +124,7 @@ function(craft_firmware TARGET)
         ${NRFX}/drivers/include ${NRFX}/drivers/src)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
-        NRF52840_XXAA CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CRAFT_DATA=${CHIP_APP_END} CFG_TUSB_MCU=OPT_MCU_NRF5X ${LED_DEFS} ${BLE_DEFS})
+        ${CHIP_DEFS} CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CRAFT_DATA=${CHIP_APP_END} ${LED_DEFS} ${BLE_DEFS})
     set(CPU -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
@@ -110,10 +132,14 @@ function(craft_firmware TARGET)
         -Wl,-Map=${TARGET}.map)
     set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(UF2_CMD "")                     # a .uf2 for the bootloader's drive, where the board has the bootloader
+    if(NOT CRAFT_UART)
+        set(UF2_CMD COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_NRF52}/tools/uf2.py ${TARGET}.bin ${CHIP_APP} ${TARGET}.uf2)
+    endif()
     add_custom_command(TARGET ${TARGET} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary ${TARGET}.elf ${TARGET}.bin
         COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex
-        COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_NRF52}/tools/uf2.py ${TARGET}.bin ${CHIP_APP} ${TARGET}.uf2
+        ${UF2_CMD}
         COMMAND ${CMAKE_SIZE} ${TARGET}.elf
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endfunction()

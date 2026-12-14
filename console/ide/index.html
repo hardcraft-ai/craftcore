@@ -75,7 +75,7 @@
           <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
           <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
             Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; an EFR32MG22 (such as the xG22 Explorer Kit) through a debug probe.
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; through a debug probe, an EFR32MG22 (such as the xG22 Explorer Kit) and Nordic's nRF52 DK (nRF52832), each with its own J-Link.
             Chrome or Edge on a computer (WebUSB and Web Serial).</li>
         </ul>
         <p id="reopen" hidden></p>
@@ -88,6 +88,7 @@
           <b>Serial</b>
           <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
           <button id="serial" title="Open the board's serial port">Serial port</button>
+          <button id="serialpick" title="Choose the port yourself from the browser's list of every serial port">…</button>
           <span id="serialtila">closed</span>
           <span class="kasva"></span>
           <span id="quick"></span>
@@ -165,6 +166,7 @@ const BOARDS = [
   { id: 'stm32f072', name: 'STM32F072', chip: 'stm32' },
   { id: 'stm32f042', name: 'STM32F042', chip: 'stm32' },
   { id: 'xiao_nrf52840', name: 'Seeed XIAO nRF52840', chip: 'nrf52' },
+  { id: 'nrf52dk', name: 'Nordic nRF52 DK (nRF52832)', chip: 'nrf52', probe: true },
   { id: 'efr32mg22', name: 'xG22 Explorer Kit (EFR32MG22)', chip: 'efr32' },
 ];
 const boardOf = (id) => BOARDS.find((b) => b.id === id) || BOARDS[1];
@@ -673,7 +675,7 @@ async function buildAndWrite() {
       }),
       link: serialLink(),
       target,
-      viaProbe: $('viaprobe').checked,
+      viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
     };
     const ok = await install(ctx, r);
     if (ok) status(`written onto the ${boardOf(board).name}`, 'ok');
@@ -683,7 +685,7 @@ async function buildAndWrite() {
 $('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
 $('buildwrite').onclick = () => buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
 function updateMethod() {
-  const chip = boardOf(board).chip, m = method(chip, false);
+  const chip = boardOf(board).chip, m = method(chip, !!boardOf(board).probe);
   $('viaprobelabel').hidden = !(target && m !== 'probe');
   $('buildwrite').title = `Build, then write it onto the board: ${{ probe: 'through the debug probe', bootsel: 'the Pico restarts into BOOTSEL and its boot ROM writes it', dfu: 'the STM32 restarts into its ROM\'s DFU', 'serial dfu': 'the nRF52840 restarts into its bootloader' }[m]} (Ctrl+Enter)`;
 }
@@ -755,8 +757,10 @@ async function greet(id) {
 // chip on the probe tells its serial number, and a craftcore program gives the same number in its ++id: the port
 // whose program answers with it is the chip's own. Only ports this page was allowed are tried; one that another
 // program holds open does not open, and nothing is sent to it.
+let serialMiss = null;      // the probe's target for which no port this page may use answered: the next press asks
 async function matchSerial() {
   if (!target || port || !navigator.serial) return false;
+  serialMiss = null;
   const want = await (await import('../swd.js')).deviceSerial(target).catch(() => null);
   if (!want) return false;
   const vid = target.probe.device.vendorId;
@@ -778,6 +782,7 @@ async function matchSerial() {
     }
     await serialClose();
   }
+  serialMiss = target;
   log(`no serial port this page may use answers with this chip's serial number (${want}): press "Serial port" and choose the board's port once` +
     (vid === 0x1366 ? ' (its name has the J-Link\'s serial number in it)' : ''), 'i');
   return false;
@@ -815,12 +820,30 @@ $('serial').onclick = async () => {
   if (writer) return serialClose();
   if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
   try {
-    // the port used last, if this page may still use it and it is plugged in; otherwise the browser asks
-    if (target && (await matchSerial())) return;
+    // with a probe: the port whose program gives the probe's chip; when none this page may use does, the browser
+    // asks at once, showing the ports of the probe's maker (a kit's probe carries the board's serial port)
+    if (target) {
+      if (serialMiss !== target && (await matchSerial())) return;
+      const vid = target.probe.device.vendorId;
+      await serialOpen(await navigator.serial.requestPort({ filters: [{ usbVendorId: vid }] }));
+      serialMiss = null;
+      return;
+    }
+    // without one: the port used last, if this page may still use it and it is plugged in; otherwise the browser asks
     const last = localStorage.getItem('craft-ide.port');
     const known = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return `${i.usbVendorId}:${i.usbProductId}` === last; });
     const p = known.length === 1 && !port ? known[0] : await navigator.serial.requestPort();
     await serialOpen(p);
+  } catch (e) { if (e.name !== 'NotFoundError') serLog('serial: ' + e.message, 'e'); }
+};
+// The browser's whole list, always: for when the page's own choice is not the one wanted
+$('serialpick').onclick = async () => {
+  if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  try {
+    const p = await navigator.serial.requestPort();
+    if (writer) await serialClose();
+    await serialOpen(p);
+    serialMiss = null;
   } catch (e) { if (e.name !== 'NotFoundError') serLog('serial: ' + e.message, 'e'); }
 };
 $('baud').onchange = async () => { if (port) { const p = port; await serialClose(); await serialOpen(p).catch((e) => serLog('serial: ' + e.message, 'e')); } };
@@ -844,7 +867,7 @@ serialState('closed');
 let target = null, probeList = [];
 const probeMods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js')]);
 const CHIPS = { rp2040: /^RP2040/, rp2350: /^RP2350/, stm32: null, nrf52: /^nRF52/, efr32: /^EFR32/ };
-const BOARD_CHIP = { stm32f072: /^STM32F07/, stm32f042: /^STM32F04/, efr32mg22: /^EFR32MG22/, xiao_nrf52840: /^nRF52840/ };
+const BOARD_CHIP = { stm32f072: /^STM32F07/, stm32f042: /^STM32F04/, efr32mg22: /^EFR32MG22/, xiao_nrf52840: /^nRF52840/, nrf52dk: /^nRF52832/ };
 const preferred = () => BOARD_CHIP[board] || CHIPS[boardOf(board).chip] || undefined;
 async function probeRefresh(reset = false) {
   if (!navigator.usb) return;
@@ -891,7 +914,12 @@ async function probeConnect() {
   log(`probe: ${probe.name} ${probe.serial}${isNaN(vtref) ? '' : `, the board's supply ${vtref.toFixed(2)} V`}`, 'i');
   if (vtref < 1.2) { $('probetila').textContent = 'no supply on the board'; $('probetila').className = 'virhe'; throw new Error('no supply on the board: is it powered, and the sense pin wired?'); }
   await probe.speed(4000);
-  target = await swd.attach(probe);
+  try { target = await swd.attach(probe); } catch (e) {
+    await probe.close().catch(() => {});
+    $('probetila').textContent = 'no chip answers'; $('probetila').className = 'virhe';
+    e.message += probes.notTheKit(board, device);
+    throw e;
+  }
   const c = target.chip, info = `${c.name}, ${target.core}${c.flashSize ? `, ${c.flashSize / 1024} kB flash` : ''}`;
   // as the board is now, read without stopping it
   const now = await swd.look(target).catch(() => null);
@@ -970,7 +998,7 @@ const tools = [
     run: async ({ ms = 2000 }) => { if (!port) throw new Error('the serial port is not open'); return (await taking(lineTaps, () => wait(Math.min(ms, 15000)))).join('\n') || '(nothing)'; } },
   { name: 'board', description: 'The project, its board and how it is written, whether the serial port is open (and what answered ++id), and the debug probe and its chip.',
     input_schema: none, run: async () => JSON.stringify({
-      project: proj && { name: proj.name, where: proj.where }, board: boardOf(board), writes_by: method(boardOf(board).chip, $('viaprobe').checked),
+      project: proj && { name: proj.name, where: proj.where }, board: boardOf(board), writes_by: method(boardOf(board).chip, $('viaprobe').checked || !!boardOf(board).probe),
       serial: port ? { open: true, device: $('serialtila').textContent, craftcore: craft } : { open: false },
       probe: target ? { chip: target.chip.name, core: target.core, flash: hex8(target.chip.flash ?? 0), flash_kb: (target.chip.flashSize || 0) / 1024 } : null }) },
   { name: 'wiring', description: 'How the modules are wired to the board (wiring.toml): every wire as a table, the checks, the pins as board_pins.h has them, and the modules ModuleCraft has that can be added (id, name, what).',
@@ -1010,6 +1038,7 @@ const NOTES = {
   rp2350: 'A Raspberry Pi Pico 2 (RP2350, Cortex-M33 at 150 MHz, 520 kB RAM): the Pico SDK is there. Written through its boot ROM in BOOTSEL.',
   stm32: 'An STM32F0 (Cortex-M0 at 48 MHz): ST\'s CMSIS device headers, registers only (RCC, GPIOx, USART …), no HAL. Written through its ROM\'s DFU over USB.',
   nrf52: 'An nRF52840 (Cortex-M4F at 64 MHz) on a Seeed XIAO: Nordic\'s device headers (NRF_GPIO, NRF_SAADC …). Written through its bootloader over its USB serial port.',
+  nrf52dk: 'An nRF52832 (Cortex-M4F at 64 MHz, 512 kB flash, 64 kB RAM) on Nordic\'s nRF52 DK (PCA10040): Nordic\'s device headers (NRF_GPIO, NRF_SAADC …), only port P0. No USB on the chip: the line protocol goes on UART0 (P0.06 TX, P0.08 RX) to the serial port of the DK\'s own J-Link, so do not use those pins, nor P0.05 and P0.07. No SoftDevice, no Bluetooth: the radio is not used. LED1–LED4 on P0.17–P0.20 and buttons 1–4 on P0.13–P0.16, all active low (a button wants the pin\'s pull-up); P0.21 is reset. The DK\'s Arduino-style headers bring out most of P0. Written through the DK\'s own J-Link over SWD, from address 0.',
   efr32: 'An EFR32MG22 (Cortex-M33 at 20 MHz, no floating point used, 512 kB flash): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (J-Link) over SWD.',
 };
 async function system() {
@@ -1023,7 +1052,7 @@ async function system() {
   }
   return `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board as a project of a few C files. The page builds every .c of the project with clang in the browser (the project's folder is on the include path), writes the program onto the board over USB, and talks to the board on its serial port.
 
-The board: ${b.name}. ${NOTES[b.chip]}
+The board: ${b.name}. ${NOTES[b.id] || NOTES[b.chip]}
 ${wired}
 craftcore is the program's base: one line protocol on the serial port (++ commands), the device's name and serial number, a watchdog. Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often: the watchdog restarts a chip that does not. Never block the loop for long: time things with craft_ms(), as the example does.
 

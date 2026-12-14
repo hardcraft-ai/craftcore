@@ -10,6 +10,12 @@
 #define BOOT_UF2  0x57                  // stay in the bootloader, with its drive and serial port
 #define BOOT_SKIP 0x6d                  // straight to the program
 
+// The UART of a board without USB (uart.c): the line protocol on UART0, pins CRAFT_UART_TX and CRAFT_UART_RX of P0
+void uart_init(void);
+void uart_write(const void *data, uint32_t n);
+int uart_read(uint8_t *buf, uint32_t max);
+void uart_flush(void);
+
 // The USB serial port (usb.c)
 void usb_init(void);
 void usb_poll(void);

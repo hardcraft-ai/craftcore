@@ -258,7 +258,8 @@ export function method(chip, viaProbe = false) {
 export async function install(ctx, r) {
   if (!r || !r.ok) throw new Error('nothing built to write');
   try {
-    switch (method(r.chip, ctx.viaProbe)) {
+    // an nRF52 program from address 0 has no bootloader before it (the nRF52 DK): only a probe writes it
+    switch (method(r.chip, ctx.viaProbe || (r.chip === 'nrf52' && r.base === 0))) {
       case 'probe': return await installProbe(ctx, r);
       case 'bootsel': return await installPico(ctx, r);
       case 'dfu': return await installStm32(ctx, r);
