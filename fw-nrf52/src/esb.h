@@ -26,6 +26,8 @@ typedef struct {
     uint8_t retries;        // 0..15 more tries when no acknowledgement comes
     uint16_t retry_us;      // how long to wait for an acknowledgement, 250..4000 µs
     int8_t power_dbm;       // 4, 3, 0, -4, -8, -12, -16, -20 or -40
+    bool datasheet_noack;   // the no-acknowledge bit as the nRF24L01+'s data sheet has it (1: no acknowledgement), as
+                            // some copies of the chip send and read it; the nRF24L01+ itself does the opposite
     uint8_t rx_addr[5];     // the address to listen on
 } esb_config_t;
 

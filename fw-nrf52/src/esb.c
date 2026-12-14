@@ -8,7 +8,7 @@
 // The packet in RAM, with the dynamic length: a byte of length (6 bits on air), a byte of S1 (3 bits on air: the
 // packet id in the upper two, the acknowledge flag in the lowest), the payload. The nRF24L01+'s data sheet calls that
 // bit NO_ACK, but the chip sends it the other way round: 1 asks for an acknowledgement, 0 for none. Some copies of
-// the chip follow the data sheet instead; this follows the chip. With ENDIAN big these go on air
+// the chip follow the data sheet instead: datasheet_noack talks to those. With ENDIAN big these go on air
 // most significant bit first, as an nRF24 sends them. With a fixed length the RAM holds the payload alone.
 #include <string.h>
 
@@ -180,7 +180,7 @@ void RADIO_IRQHandler(void) {
             len = rxbuf[0] & 0x3f;
             if (len > ESB_MAX_PAYLOAD) len = ESB_MAX_PAYLOAD;
             pid = (rxbuf[1] >> 1) & 3;
-            noack = !(rxbuf[1] & 1);
+            noack = (rxbuf[1] & 1) == cfg.datasheet_noack;
             d = rxbuf + 2;
         } else len = cfg.fixed_len;
         uint32_t crc = NRF_RADIO->RXCRC;
@@ -203,7 +203,7 @@ void RADIO_IRQHandler(void) {
         }
         if (cfg.dynamic && cfg.ack && !noack) {
             ackbuf[0] = 0;
-            ackbuf[1] = (uint8_t)(pid << 1);
+            ackbuf[1] = (uint8_t)(pid << 1 | cfg.datasheet_noack);   // the acknowledgement asks for none
             NRF_RADIO->PACKETPTR = (uint32_t)ackbuf;
             state = ACK_TX;
             NRF_RADIO->TASKS_TXEN = 1;
@@ -249,7 +249,7 @@ int esb_send(const uint8_t *addr, const void *data, uint8_t len, bool ack) {
     if (cfg.dynamic) {
         tx_pid = (uint8_t)((tx_pid + 1) & 3);
         txbuf[0] = len;
-        txbuf[1] = (uint8_t)(tx_pid << 1 | (want ? 1 : 0));
+        txbuf[1] = (uint8_t)(tx_pid << 1 | (want != cfg.datasheet_noack));
         pl = txbuf + 2;
     } else memset(txbuf, 0, sizeof txbuf);  // a fixed length: the rest is zeros
     memcpy(pl, data, len);
@@ -367,7 +367,9 @@ static void status(void) {
     }
     o = put(o, ", ");
     o = put_int(o, cfg.power_dbm);
-    o = put(o, " dBm; listening ");
+    o = put(o, " dBm");
+    if (cfg.datasheet_noack) o = put(o, ", no-acknowledge bit as copies of the chip have it");
+    o = put(o, "; listening ");
     o = put(o, listening ? "yes" : "no");
     o = put(o, "; sent ");
     o = put_int(o, (int)counts.sent);
@@ -388,7 +390,7 @@ static void status(void) {
 
 static const char help[] =
     "++radio (its settings and counts)  ++radio set ch=0..125 rate=250|1000|2000 addr=HEX crc=1|2 dynamic=0|1 len=1..32 "
-    "ack=0|1 retries=0..15 wait=250..4000 power=dBm  ++radio listen on|off (packets come as rx lines)  "
+    "ack=0|1 retries=0..15 wait=250..4000 power=dBm clone=0|1 (the no-acknowledge bit as copies of the chip have it)  ++radio listen on|off (packets come as rx lines)  "
     "++radio send ADDR HEX [noack]  ++radio carrier [ms] (the bare carrier on the channel, for a test)  (addresses least significant byte first, as an nRF24's registers take them)\n";
 
 static bool num(const char **s, int *v) {
@@ -438,6 +440,7 @@ static void set_command(const char *a) {
             else if (KEY("retries")) c.retries = (uint8_t)n;
             else if (KEY("wait")) c.retry_us = (uint16_t)n;
             else if (KEY("power")) c.power_dbm = (int8_t)n;
+            else if (KEY("clone")) c.datasheet_noack = n != 0;
             else ok = false;
         }
 #undef KEY
