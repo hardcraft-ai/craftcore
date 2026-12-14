@@ -55,6 +55,9 @@ bool esb_listening(void);
 // The next packet received, if any.
 bool esb_receive(esb_packet_t *p);
 
+// The bare carrier on the channel for `ms` milliseconds, at the set power: for a test with a receiver's signal meter.
+void esb_carrier(uint32_t ms);
+
 typedef struct { uint32_t sent, acked, failed, received, dropped, bad_crc; } esb_counts_t;
 const esb_counts_t *esb_counts(void);
 

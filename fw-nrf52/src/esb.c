@@ -287,6 +287,21 @@ int esb_send(const uint8_t *addr, const void *data, uint8_t len, bool ack) {
     return result;
 }
 
+// ---- a plain carrier: the radio, ready to send, sends the bare carrier until told to stop
+
+void esb_carrier(uint32_t ms) {
+    ensure();
+    bool was = listening;
+    if (was) rx_stop();
+    NRF_RADIO->SHORTS = 0;
+    NRF_RADIO->EVENTS_READY = 0;
+    NRF_RADIO->TASKS_TXEN = 1;
+    uint32_t t0 = now_us();
+    while (now_us() - t0 < ms * 1000) NRF_WDT->RR[0] = WDT_RR_RR_Reload;
+    radio_off();
+    if (was) rx_start();
+}
+
 // ---- the line command
 
 static craft_link_t rx_link;
@@ -374,7 +389,7 @@ static void status(void) {
 static const char help[] =
     "++radio (its settings and counts)  ++radio set ch=0..125 rate=250|1000|2000 addr=HEX crc=1|2 dynamic=0|1 len=1..32 "
     "ack=0|1 retries=0..15 wait=250..4000 power=dBm  ++radio listen on|off (packets come as rx lines)  "
-    "++radio send ADDR HEX [noack]  (addresses least significant byte first, as an nRF24's registers take them)\n";
+    "++radio send ADDR HEX [noack]  ++radio carrier [ms] (the bare carrier on the channel, for a test)  (addresses least significant byte first, as an nRF24's registers take them)\n";
 
 static bool num(const char **s, int *v) {
     const char *p = *s;
@@ -464,6 +479,14 @@ void esb_command(const char *a) {
         o = put(o, "\n");
         *o = 0;
         craft_reply(s);
+        return;
+    }
+    if (word(&a, "carrier")) {
+        skip(&a);
+        int ms = 1000;
+        if (*a && (!num(&a, &ms) || ms < 1 || ms > 4000)) { craft_reply("error: 1..4000 ms\n"); return; }
+        esb_carrier((uint32_t)ms);
+        craft_reply("ok, the carrier was on\n");
         return;
     }
     craft_reply(help);
