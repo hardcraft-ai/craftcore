@@ -37,13 +37,14 @@ set(CHIP nrf52840)
 set(CRAFT_UART OFF)
 set(CRAFT_UF2 ON)
 if(CRAFT_BOARD STREQUAL "nrf5340dk")
-    # nRF5340 application core: 1 MB flash, all the program's, and 512 kB RAM but its last 4 kB, where Nordic's
-    # SystemInit() copies the FICR for non-secure code to read. LED1 on P0.28 (lights low)
+    # nRF5340 application core: 1 MB flash, all the program's, and 512 kB RAM but its last 16 kB: 8 kB shared with
+    # the network core (src/netcore.h), and the 4 kB where Nordic's SystemInit() copies the FICR for non-secure code
+    # to read. LED1 on P0.28 (lights low)
     set(CHIP nrf5340)
     set(CHIP_APP 0)
     set(CHIP_APP_END 0x100000)
     set(CHIP_RAM 0x20000000)
-    set(CHIP_RAM_END 0x2007F000)
+    set(CHIP_RAM_END 0x2007C000)
     set(BOARD_LED "P0.28-")
     set(CRAFT_UF2 OFF)
     set(CRAFT_BLE OFF CACHE BOOL "" FORCE)
@@ -92,6 +93,33 @@ FetchContent_Declare(micro_ecc
     URL_HASH SHA256=0e39fba553f6ae1870c3033201d3eaa61a59bf4aa3bdbabed7a26e1bb5b7e890 SOURCE_SUBDIR none)
 FetchContent_MakeAvailable(cmsis_core nrfx tinyusb nrf52_bootloader micro_ecc)
 
+# The network core's program of an nRF5340: 256 kB flash at 0x01000000 and 64 kB RAM at 0x21000000, a Cortex-M33
+# without an FPU
+function(craft_netcore APP)
+    set(NET ${APP}_net)
+    set(NRFX ${nrfx_SOURCE_DIR})
+    set(CHIP_APP 0x01000000)
+    set(CHIP_APP_END 0x01040000)
+    set(CHIP_RAM 0x21000000)
+    set(CHIP_RAM_END 0x21010000)
+    configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_net_link.ld @ONLY)
+    add_executable(${NET} ${CRAFTCORE_NRF52}/net/main.c ${NRFX}/mdk/system_nrf5340_network.c)
+    target_include_directories(${NET} PRIVATE ${CRAFTCORE_NRF52}/src ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include
+        ${NRFX}/mdk)
+    target_compile_definitions(${NET} PRIVATE NRF5340_XXAA_NETWORK)
+    set(CPU -mcpu=cortex-m33+nodsp -mthumb -mfloat-abi=soft)
+    target_compile_options(${NET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
+    target_link_options(${NET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
+        -T${CMAKE_CURRENT_BINARY_DIR}/craft_net_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments
+        -Wl,--print-memory-usage)
+    set_target_properties(${NET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_net_link.ld)
+    add_custom_command(TARGET ${NET} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O ihex ${NET}.elf ${NET}.hex
+        COMMAND ${CMAKE_SIZE} ${NET}.elf
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_dependencies(${APP} ${NET})
+endfunction()
+
 function(craft_firmware TARGET)
     cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
     if(NOT CF_VERSION)
@@ -135,8 +163,11 @@ function(craft_firmware TARGET)
     set(BLE_SRC ${CRAFTCORE_NRF52}/src/esb.c)   # without the SoftDevice the radio is free for ShockBurst
     set(BLE_DEFS CRAFT_BLE=0 CRAFT_ESB=1)
     if(CHIP STREQUAL "nrf5340")
-        set(BLE_SRC "")                 # the radio is the network core's
-        set(BLE_DEFS CRAFT_BLE=0 CRAFT_ESB=0)
+        # The radio is the network core's: IEEE 802.15.4 there (net/main.c), as a program of its own written to the
+        # chip with this one, <target>_net.hex
+        set(BLE_SRC ${CRAFTCORE_NRF52}/src/radio154.c)
+        set(BLE_DEFS CRAFT_BLE=0 CRAFT_ESB=0 CRAFT_154=1)
+        craft_netcore(${TARGET})
     endif()
     if(CRAFT_BLE)
         set(SD_API ${nrf52_bootloader_SOURCE_DIR}/lib/softdevice/s140_nrf52_7.3.0/s140_nrf52_7.3.0_API/include)

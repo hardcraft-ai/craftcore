@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // hello: an nRF52 board to try craftcore with (an nRF52840 board, Nordic's nRF52 DK with its nRF52832, or the
-// application core of the nRF5340 DK, which has no temperature sensor of its own: ++watch gives the supply there).
+// application core of the nRF5340 DK, whose network core reads the temperature for it).
 // Everything craftcore gives (++id, ++ver, ++led, and ++uf2 where the board has the bootloader), and a
 // few commands of its own that need nothing wired to the board:
 //
@@ -45,6 +45,15 @@ static int temp_tenths(void) {
     NRF_TEMP->EVENTS_DATARDY = 0;
     int32_t q = (int32_t)NRF_TEMP->TEMP;
     NRF_TEMP->TASKS_STOP = 1;
+    return q * 10 / 4;
+}
+#elif CRAFT_154
+// The nRF5340's sensor is on the network core, which reads it when asked
+#include "radio154.h"
+#define HAS_TEMP 1
+static int temp_tenths(void) {
+    int q = 0;
+    radio154_temp(&q);
     return q * 10 / 4;
 }
 #else

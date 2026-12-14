@@ -21,6 +21,9 @@
 #if CRAFT_ESB
 #include "esb.h"
 #endif
+#if CRAFT_154
+#include "radio154.h"
+#endif
 
 static volatile uint32_t ms;
 void SysTick_Handler(void) { ms++; }
@@ -120,6 +123,9 @@ const char craft_platform_help[] =
 #if CRAFT_BLE
                                    "++ble [forget] (Bluetooth's state; forget the paired peers)  "
 #endif
+#if CRAFT_154
+                                   "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  "
+#endif
 #if CRAFT_ESB
                                    "++radio [help|set|listen|send] (packets as an nRF24L01+ sends them)  "
 #endif
@@ -150,6 +156,12 @@ bool craft_platform_command(const char *line, bool trusted) {
 #if CRAFT_ESB
     if (craft_is_cmd(line, "radio", &a)) {
         esb_command(a);
+        return true;
+    }
+#endif
+#if CRAFT_154
+    if (craft_is_cmd(line, "radio", &a)) {
+        radio154_command(a);
         return true;
     }
 #endif
@@ -208,6 +220,9 @@ void craft_init(const craft_device_t *device) {
 #if CRAFT_BLE
     ble_init();                         // before USB: from here on the SoftDevice owns the clocks and POWER
 #endif
+#if CRAFT_154
+    radio154_init();
+#endif
     usb_init();
 }
 
@@ -223,6 +238,9 @@ void craft_poll(void) {
 #endif
 #if CRAFT_ESB
     esb_poll();
+#endif
+#if CRAFT_154
+    radio154_poll();
 #endif
 #if CRAFT_UF2
     if (usb_touch_1200) to_bootloader();   // a host's 1200 baud touch, as the Arduino tools and the console send it
