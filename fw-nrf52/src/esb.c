@@ -150,15 +150,16 @@ bool esb_configure(const esb_config_t *c) {
     return true;
 }
 
-const esb_config_t *esb_config(void) { return &cfg; }
-const esb_counts_t *esb_counts(void) { return &counts; }
-
 static void ensure(void) {
     if (configured) return;
     esb_config_t c;
     esb_defaults(&c);
     esb_configure(&c);
 }
+
+// The settings in use: the defaults until the program sets its own, so a copy of them is always a valid start
+const esb_config_t *esb_config(void) { ensure(); return &cfg; }
+const esb_counts_t *esb_counts(void) { return &counts; }
 
 // ---- receiving
 
