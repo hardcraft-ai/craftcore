@@ -115,10 +115,12 @@ def resolve(build, dirs):
 
 # ---------------------------------------------------------------------------------------------------- checks
 def volts_of(net, parts, ctrl):
+    """A net's voltage: the controller pin's own, or, for a pin driven high, the controller's logic level. The kind
+    "3v3" is the controller's low supply, whatever its voltage (3.0 V on an nRF52 DK)."""
     for pid, q in net["ends"]:
         if pid == ctrl and q.get("volts"):
             return q["volts"]
-    return {"5v": 5.0, "3v3": 3.3}.get(net["kind"])
+    return {"5v": 5.0, "3v3": parts[ctrl]["m"].get("io", 3.3)}.get(net["kind"])
 
 
 def check(parts, ctrl, nets):
@@ -364,7 +366,14 @@ def draw(build, parts, ctrl, nets, checks, src):
         sides = {side[e] for e, _ in net["ends"] if e != ctrl}
         cs = {"above" if q["n"] in top_pins else "below" for e, q in net["ends"] if e == ctrl}
         if len(sides | cs) > 1:
-            raise Fail(f"net {net['name']} has ends on both sides of the controller: give each side its own net")
+            # a supply or ground from the controller's other row: one module and one controller pin, drawn around
+            # the controller's right end
+            mods = [e for e, _ in net["ends"] if e != ctrl]
+            if len(net["ends"]) != 2 or len(mods) != 1:
+                raise Fail(f"net {net['name']} has ends on both sides of the controller: give each side its own net")
+            net["cross"] = True
+            net["side"] = side[mods[0]]
+            continue
         net["side"] = (sides | cs).pop()
 
     # Cards: each where most of its wires drop straight onto the controller pin they go to
@@ -413,7 +422,7 @@ def draw(build, parts, ctrl, nets, checks, src):
         bent = []
         for i in idx:
             xs = [px[(e, q["n"])] for e, q in nets[i]["ends"]]
-            nets[i]["straight"] = len(xs) == 2 and abs(xs[0] - xs[1]) < 0.6
+            nets[i]["straight"] = not nets[i].get("cross") and len(xs) == 2 and abs(xs[0] - xs[1]) < 0.6
             if not nets[i]["straight"]:
                 bent.append(i)
         # Ribbons: a wire running right takes a lane further from the controller the further right it starts, a wire
@@ -432,6 +441,15 @@ def draw(build, parts, ctrl, nets, checks, src):
             lane_of[i] = k_ + (len(right_) if clash else 0)
         k = max([lane_of[i] + 1 for i in bent], default=0)
         n_lanes[sd] = k
+    # the wires around the controller: a lane of their own on the controller's other side, and a column to its right
+    lane_far, col_of = {}, {}
+    for i, net in enumerate(nets):
+        if net.get("cross"):
+            far = "below" if net["side"] == "above" else "above"
+            lane_far[i] = n_lanes[far]
+            n_lanes[far] += 1
+            col_of[i] = len(col_of)
+    ctrl_right = ox + cw + 24
     has = {sd: any(side[p] == sd for p in side) for sd in ("above", "below")}
     chan = {sd: max(64, 40 + n_lanes[sd] * LANE) for sd in ("above", "below")}
     y = 110
@@ -439,12 +457,16 @@ def draw(build, parts, ctrl, nets, checks, src):
     if has["above"]:
         card_y["above"] = y
         y += CARD_H + chan["above"]
+    elif n_lanes["above"]:
+        y += chan["above"]
     ctrl_y = y
     y += ch
     if has["below"]:
         y += chan["below"]
         card_y["below"] = y
         y += CARD_H
+    elif n_lanes["below"]:
+        y += chan["below"]
     bottom = y
 
     body = []
@@ -467,7 +489,14 @@ def draw(build, parts, ctrl, nets, checks, src):
         col = WIRE[net["colour_name"]]
         ends = sorted(net["ends"], key=lambda e: pos[(e[0], e[1]["n"])][0])
         pts = [pos[(e, q["n"])] for e, q in ends]
-        if net["straight"]:
+        if net.get("cross"):
+            pm = next(pos[(e, q["n"])] for e, q in net["ends"] if e != ctrl)
+            pc = next(pos[(e, q["n"])] for e, q in net["ends"] if e == ctrl)
+            near = ctrl_y - 22 - lane_of[i] * LANE if net["side"] == "above" else ctrl_y + ch + 22 + lane_of[i] * LANE
+            far = ctrl_y + ch + 22 + lane_far[i] * LANE if net["side"] == "above" else ctrl_y - 22 - lane_far[i] * LANE
+            xr = ctrl_right + col_of[i] * LANE
+            lines.append(stroke(rounded([pm, (pm[0], near), (xr, near), (xr, far), (pc[0], far), pc]), col))
+        elif net["straight"]:
             lines.append(stroke(f"M{pts[0][0]:.1f},{pts[0][1]:.1f} L{pts[1][0]:.1f},{pts[1][1]:.1f}", col))
         else:
             sd = net["side"]
@@ -482,7 +511,7 @@ def draw(build, parts, ctrl, nets, checks, src):
         for p_ in pts:
             stations.append(station(p_[0], p_[1], col))
     body += lines + stations
-    right = max([v[0] for v in pos.values()] + [card_x[p] + ox + card_width(parts[p]["m"]) for p in card_x]) + 30
+    right = max([v[0] for v in pos.values()] + [ctrl_right + len(col_of) * LANE] + [card_x[p] + ox + card_width(parts[p]["m"]) for p in card_x]) + 30
 
     # The wiring list: module by module, wire by wire, in the order of the module's pins
     ix = right + 60
@@ -592,10 +621,13 @@ def pins_header(build, parts, ctrl, nets, src):
          "#pragma once", ""]
     for net in nets:
         for pid, q in net["ends"]:
-            m = re.fullmatch(r"GP(\d+)", q["name"]) if pid == ctrl else None
+            m = re.fullmatch(r"(?:GP|P0\.)(\d+)", q["name"]) if pid == ctrl else None    # a Pico's GP26, an nRF52's P0.26
             if m:
                 ends = ", ".join(f"{parts[e].get('label', parts[e]['m']['name'])} {qq['name']}" for e, qq in net["ends"] if e != ctrl)
-                o.append(f"#define PIN_{re.sub(r'[^A-Z0-9]', '_', net['name'].upper()):<14} {int(m.group(1)):>2}   // pin {q['n']}, to {ends}")
+                line = f"#define PIN_{re.sub(r'[^A-Z0-9]', '_', net['name'].upper()):<14} {int(m.group(1)):>2}   // pin {q['n']}, to {ends}"
+                if net["kind"] == "3v3" and q.get("kind") == "io":
+                    line += ": drive it high to power the module"
+                o.append(line)
     return "\n".join(o) + "\n"
 
 
