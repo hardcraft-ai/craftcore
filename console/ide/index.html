@@ -892,7 +892,12 @@ async function probeConnect() {
   log(`probe: ${probe.name} ${probe.serial}${isNaN(vtref) ? '' : `, the board's supply ${vtref.toFixed(2)} V`}`, 'i');
   if (vtref < 1.2) { $('probetila').textContent = 'no supply on the board'; $('probetila').className = 'virhe'; throw new Error('no supply on the board: is it powered, and the sense pin wired?'); }
   await probe.speed(4000);
-  target = await swd.attach(probe);
+  try { target = await swd.attach(probe); } catch (e) {
+    await probe.close().catch(() => {});
+    $('probetila').textContent = 'no chip answers'; $('probetila').className = 'virhe';
+    e.message += probes.notTheKit(board, device);
+    throw e;
+  }
   const c = target.chip, info = `${c.name}, ${target.core}${c.flashSize ? `, ${c.flashSize / 1024} kB flash` : ''}`;
   // as the board is now, read without stopping it
   const now = await swd.look(target).catch(() => null);
