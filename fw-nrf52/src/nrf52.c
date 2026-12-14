@@ -15,6 +15,8 @@
 #if CRAFT_BLE
 #include "craft_ble.h"
 #include "nrf_sdm.h"
+#else
+#include "esb.h"
 #endif
 
 static volatile uint32_t ms;
@@ -110,6 +112,8 @@ const char craft_platform_help[] =
 #endif
 #if CRAFT_BLE
                                    "++ble [forget] (Bluetooth's state; forget the paired peers)  "
+#else
+                                   "++radio [help|set|listen|send] (packets as an nRF24L01+ sends them)  "
 #endif
                                    "";
 
@@ -132,6 +136,12 @@ bool craft_platform_command(const char *line, bool trusted) {
         }
         ble_status(s, sizeof s);
         craft_reply(s);
+        return true;
+    }
+#endif
+#if !CRAFT_BLE
+    if (craft_is_cmd(line, "radio", &a)) {
+        esb_command(a);
         return true;
     }
 #endif
@@ -172,6 +182,7 @@ void craft_poll(void) {
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     uint8_t b[64];
     watchdog_feed();
+    esb_poll();
     for (int n; (n = uart_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&uart_in, b[i]);
 }
@@ -199,6 +210,9 @@ void craft_poll(void) {
     ble_poll();
     static bool started;
     if (!started && craft_ms() > 3000) { started = true; ble_started(); }
+#endif
+#if !CRAFT_BLE
+    esb_poll();
 #endif
     if (usb_touch_1200) to_bootloader();   // a host's 1200 baud touch, as the Arduino tools and the console send it
     for (int n; (n = usb_read(b, sizeof b)) > 0;)
