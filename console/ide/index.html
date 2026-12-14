@@ -407,7 +407,7 @@ async function wiringDraw() {
       const b = document.createElement('button'); b.className = 'paa'; b.textContent = 'Start the wiring';
       b.onclick = async () => { await setText(WIRING, wiring.start(ctrl, { title: proj.name })); await wiringRefresh(); };
       d.append(b);
-    } else d.innerHTML = `<p>ModuleCraft has no description of the ${boardOf(board).name} yet, and wiring needs one: for now a Raspberry Pi Pico or Pico W.</p>`;
+    } else d.innerHTML = `<p>ModuleCraft has no description of the ${boardOf(board).name} yet, and wiring needs one: for now a Raspberry Pi Pico, a Pico W or a Nordic nRF52 DK.</p>`;
     box.append(d);
     tila.textContent = ''; $('wadd').disabled = $('wremove').disabled = true;
     return;
@@ -437,8 +437,13 @@ async function wiringDraw() {
   const now = await fileText(hp).catch(() => null);
   if (now !== wstate.header) { await setText(hp, wstate.header); log(`${hp} follows ${WIRING} (in the editor, not saved yet)`, 'i'); }
 }
-async function fillCatalogue() {
+let catalogueFill = null;    // one fill at a time: a click raises both pointerdown and focus
+function fillCatalogue() {
   if ($('wadd').options.length > 1) return;
+  catalogueFill ||= fillCatalogueNow().finally(() => { catalogueFill = null; });
+  return catalogueFill;
+}
+async function fillCatalogueNow() {
   try {
     const all = await wiring.catalogue(), groups = new Map();
     for (const m of all.filter((x) => !x.controller)) {
