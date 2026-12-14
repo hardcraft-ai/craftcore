@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The nRF52's part of craftcore (common/platform.h): time, the watchdog, the unique id, the LED, ++uf2 and ++fw,
 // and the USB serial port as a link of the line protocol. On a board without USB (CRAFT_UART: the nRF52832 of the
-// nRF52 DK) the link is a UART instead, and the program goes in through the debug port, so there is no ++uf2.
+// nRF52 DK) the link is a UART instead, and the program goes in through the debug port, so there is no ++uf2. The
+// application core of an nRF5340 (the nRF5340 DK) has USB but no bootloader (CRAFT_UF2 0), and no radio of its
+// own: that is on the network core.
 //
 // The core runs at 64 MHz; USB takes its clock from the crystal, which TinyUSB starts; with a UART the crystal is
 // started here, as the UART's baud rate wants it. The watchdog runs from the
@@ -15,7 +17,8 @@
 #if CRAFT_BLE
 #include "craft_ble.h"
 #include "nrf_sdm.h"
-#else
+#endif
+#if CRAFT_ESB
 #include "esb.h"
 #endif
 
@@ -38,16 +41,16 @@ static void clock_init(void) {
 // The watchdog counts on the 32.768 kHz clock, which it starts by itself. It keeps running while the core sleeps and
 // pauses while a debugger halts it. Once started only a reset stops it.
 static void watchdog_init(void) {
-    if (NRF_WDT->RUNSTATUS) return;     // still running from before a soft restart: it keeps its settings
-    NRF_WDT->CONFIG = WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos | WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos;
-    NRF_WDT->CRV = 5 * 32768;           // 5 s
-    NRF_WDT->RREN = WDT_RREN_RR0_Msk;
-    NRF_WDT->TASKS_START = 1;
+    if (CRAFT_WDT->RUNSTATUS) return;   // still running from before a soft restart: it keeps its settings
+    CRAFT_WDT->CONFIG = WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos | WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos;
+    CRAFT_WDT->CRV = 5 * 32768;         // 5 s
+    CRAFT_WDT->RREN = WDT_RREN_RR0_Msk;
+    CRAFT_WDT->TASKS_START = 1;
 }
-static inline void watchdog_feed(void) { NRF_WDT->RR[0] = WDT_RR_RR_Reload; }
+static inline void watchdog_feed(void) { CRAFT_WDT->RR[0] = WDT_RR_RR_Reload; }
 
 size_t craft_platform_uid(uint8_t *out, size_t max) {
-    uint32_t id[2] = { NRF_FICR->DEVICEID[1], NRF_FICR->DEVICEID[0] };
+    uint32_t id[2] = { CRAFT_DEVICEID[1], CRAFT_DEVICEID[0] };
     uint8_t b[8];
     for (int i = 0; i < 8; i++) b[i] = (uint8_t)(id[i / 4] >> (24 - 8 * (i % 4)));
     size_t n = max < 8 ? max : 8;
@@ -65,7 +68,11 @@ static void __attribute__((noreturn)) restart(uint8_t boot) {
 #if CRAFT_BLE
     if (ble_enabled()) sd_softdevice_disable();     // POWER is the program's again
 #endif
+#if CRAFT_UF2
     NRF_POWER->GPREGRET = boot;
+#else
+    (void)boot;
+#endif
     NVIC_SystemReset();
 }
 
@@ -98,7 +105,7 @@ bool craft_led_state(void) { return false; }
 
 // ---- ++uf2: into the bootloader, with its drive
 
-#if !CRAFT_UART
+#if CRAFT_UF2
 static void __attribute__((noreturn)) to_bootloader(void) {
     uint32_t t = ms;
     while (ms - t < 100) usb_poll();    // the reply leaves first
@@ -107,19 +114,20 @@ static void __attribute__((noreturn)) to_bootloader(void) {
 #endif
 
 const char craft_platform_help[] =
-#if !CRAFT_UART
+#if CRAFT_UF2
                                    "++uf2 (restart into the bootloader: its drive takes a .uf2)  "
 #endif
 #if CRAFT_BLE
                                    "++ble [forget] (Bluetooth's state; forget the paired peers)  "
-#else
+#endif
+#if CRAFT_ESB
                                    "++radio [help|set|listen|send] (packets as an nRF24L01+ sends them)  "
 #endif
                                    "";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-#if !CRAFT_UART
+#if CRAFT_UF2
     if (craft_is_cmd(line, "uf2", &a)) {
         if (!trusted) { craft_reply("error: over USB only\n"); return true; }
         craft_reply("ok, the board's drive comes up in a moment\n");
@@ -139,7 +147,7 @@ bool craft_platform_command(const char *line, bool trusted) {
         return true;
     }
 #endif
-#if !CRAFT_BLE
+#if CRAFT_ESB
     if (craft_is_cmd(line, "radio", &a)) {
         esb_command(a);
         return true;
@@ -156,7 +164,7 @@ bool craft_platform_command(const char *line, bool trusted) {
 void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
     (void)args;
     (void)trusted;
-#if CRAFT_UART
+#if !CRAFT_UF2
     reply("fw-nrf52 " CRAFT_VERSION " (" CRAFT_TARGET "), no update bootloader on this board: a program goes in through the debug port\n");
 #else
     reply("fw-nrf52 " CRAFT_VERSION " (" CRAFT_TARGET "), no update bootloader of craftcore's on this board: ++uf2, then the .uf2 onto its drive\n");
@@ -182,7 +190,9 @@ void craft_poll(void) {
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     uint8_t b[64];
     watchdog_feed();
+#if CRAFT_ESB
     esb_poll();
+#endif
     for (int n; (n = uart_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&uart_in, b[i]);
 }
@@ -211,10 +221,12 @@ void craft_poll(void) {
     static bool started;
     if (!started && craft_ms() > 3000) { started = true; ble_started(); }
 #endif
-#if !CRAFT_BLE
+#if CRAFT_ESB
     esb_poll();
 #endif
+#if CRAFT_UF2
     if (usb_touch_1200) to_bootloader();   // a host's 1200 baud touch, as the Arduino tools and the console send it
+#endif
     for (int n; (n = usb_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&usb_in, b[i]);
 }

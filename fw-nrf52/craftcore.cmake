@@ -13,7 +13,10 @@
 #   CRAFT_BOARD   xiao_nrf52840 (the default), nrf52840 (no LED), or nrf52dk: Nordic's nRF52 DK (PCA10040, an
 #                 nRF52832), which has no USB of its own: the line protocol goes on its UART to the serial port of the
 #                 board's J-Link, the program from address 0 without a SoftDevice, written through the debug port
-#                 (the build writes <target>.bin from 0 and <target>.hex, no .uf2)
+#                 (the build writes <target>.bin from 0 and <target>.hex, no .uf2); or nrf5340dk: Nordic's nRF5340
+#                 DK (PCA10095), the program on the application core with the line protocol on the chip's own USB
+#                 (the nRF5340 USB connector of the board), from address 0, written through the debug port as on the
+#                 nRF52 DK. The network core, which has the radio, is left in reset
 #   CRAFT_LED     the LED's pin, e.g. P0.26, or P0.26- for one that lights when the pin is low; the board's by default
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, Nordic's nrfx (the
@@ -21,7 +24,7 @@
 
 set(CRAFTCORE_NRF52 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840, nrf52840 or nrf52dk")
+set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840, nrf52840, nrf52dk or nrf5340dk")
 set(CRAFT_LED "" CACHE STRING "LED pin (P0.26, or P0.26- when it lights low); empty: the board's")
 option(CRAFT_BLE "Bluetooth LE through the SoftDevice" ON)
 
@@ -32,7 +35,19 @@ set(CHIP_RAM 0x20006000)
 set(CHIP_RAM_END 0x20040000)
 set(CHIP nrf52840)
 set(CRAFT_UART OFF)
-if(CRAFT_BOARD STREQUAL "nrf52dk")
+set(CRAFT_UF2 ON)
+if(CRAFT_BOARD STREQUAL "nrf5340dk")
+    # nRF5340 application core: 1 MB flash, all the program's, and 512 kB RAM but its last 4 kB, where Nordic's
+    # SystemInit() copies the FICR for non-secure code to read. LED1 on P0.28 (lights low)
+    set(CHIP nrf5340)
+    set(CHIP_APP 0)
+    set(CHIP_APP_END 0x100000)
+    set(CHIP_RAM 0x20000000)
+    set(CHIP_RAM_END 0x2007F000)
+    set(BOARD_LED "P0.28-")
+    set(CRAFT_UF2 OFF)
+    set(CRAFT_BLE OFF CACHE BOOL "" FORCE)
+elseif(CRAFT_BOARD STREQUAL "nrf52dk")
     # nRF52832: 512 kB flash, all the program's, and the lower 32 kB of its RAM: the early chips of the preview kit
     # (PCA10036) take writes there only, and 32 kB is plenty. LED1 on P0.17 (lights low); UART on P0.06 (TX) and
     # P0.08 (RX), as the DK wires them to its J-Link's serial port
@@ -43,13 +58,14 @@ if(CRAFT_BOARD STREQUAL "nrf52dk")
     set(CHIP_RAM_END 0x20008000)
     set(BOARD_LED "P0.17-")
     set(CRAFT_UART ON)
+    set(CRAFT_UF2 OFF)
     set(CRAFT_BLE OFF CACHE BOOL "" FORCE)   # no SoftDevice on the board
 elseif(CRAFT_BOARD STREQUAL "xiao_nrf52840")
     set(BOARD_LED "P0.26-")             # the red one of its three
 elseif(CRAFT_BOARD STREQUAL "nrf52840")
     set(BOARD_LED "")
 else()
-    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: xiao_nrf52840, nrf52840 or nrf52dk")
+    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: xiao_nrf52840, nrf52840, nrf52dk or nrf5340dk")
 endif()
 if(NOT CRAFT_LED)
     set(CRAFT_LED ${BOARD_LED})
@@ -98,35 +114,47 @@ function(craft_firmware TARGET)
     set(NRFX ${nrfx_SOURCE_DIR})
     configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_NRF52}/src/startup.c ${CRAFTCORE_NRF52}/src/nrf52.c)
-    if(CRAFT_UART)
-        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/uart.c ${NRFX}/mdk/system_nrf52.c)
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_NRF52}/src/nrf52.c)
+    set(USB_SRC ${CRAFTCORE_NRF52}/src/usb.c
+        ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
+        ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
+    set(CPU -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16)
+    if(CHIP STREQUAL "nrf5340")
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/startup_nrf5340.c
+            ${NRFX}/mdk/system_nrf5340_application.c ${USB_SRC})
+        set(CHIP_DEFS NRF5340_XXAA_APPLICATION CRAFT_UART=0 CFG_TUSB_MCU=OPT_MCU_NRF5X)
+        set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16)
+    elseif(CRAFT_UART)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/startup.c ${CRAFTCORE_NRF52}/src/uart.c
+            ${NRFX}/mdk/system_nrf52.c)
         set(CHIP_DEFS NRF52832_XXAA CRAFT_UART=1 CRAFT_UART_TX=6 CRAFT_UART_RX=8)
     else()
-        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/usb.c ${NRFX}/mdk/system_nrf52840.c
-            ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
-            ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_NRF52}/src/startup.c ${NRFX}/mdk/system_nrf52840.c ${USB_SRC})
         set(CHIP_DEFS NRF52840_XXAA CRAFT_UART=0 CFG_TUSB_MCU=OPT_MCU_NRF5X)
     endif()
     set(BLE_SRC ${CRAFTCORE_NRF52}/src/esb.c)   # without the SoftDevice the radio is free for ShockBurst
-    set(BLE_DEFS CRAFT_BLE=0)
+    set(BLE_DEFS CRAFT_BLE=0 CRAFT_ESB=1)
+    if(CHIP STREQUAL "nrf5340")
+        set(BLE_SRC "")                 # the radio is the network core's
+        set(BLE_DEFS CRAFT_BLE=0 CRAFT_ESB=0)
+    endif()
     if(CRAFT_BLE)
         set(SD_API ${nrf52_bootloader_SOURCE_DIR}/lib/softdevice/s140_nrf52_7.3.0/s140_nrf52_7.3.0_API/include)
         target_include_directories(${TARGET} PRIVATE ${SD_API} ${SD_API}/nrf52 ${micro_ecc_SOURCE_DIR})
         set(BLE_SRC ${CRAFTCORE_NRF52}/src/ble.c ${CRAFTCORE_NRF52}/src/bonds.c ${micro_ecc_SOURCE_DIR}/uECC.c)
         set_source_files_properties(${micro_ecc_SOURCE_DIR}/uECC.c PROPERTIES COMPILE_OPTIONS "-w")
-        set(BLE_DEFS CRAFT_BLE=1 SOFTDEVICE_PRESENT S140 NRF_SD_BLE_API_VERSION=7 uECC_SUPPORTS_secp160r1=0
+        set(BLE_DEFS CRAFT_BLE=1 CRAFT_ESB=0 SOFTDEVICE_PRESENT S140 NRF_SD_BLE_API_VERSION=7 uECC_SUPPORTS_secp160r1=0
             uECC_SUPPORTS_secp192r1=0 uECC_SUPPORTS_secp224r1=0 uECC_SUPPORTS_secp256k1=0 uECC_SUPPORT_COMPRESSED_POINT=0)
     endif()
-    target_sources(${TARGET} PRIVATE ${BLE_SRC})
+    if(BLE_SRC)
+        target_sources(${TARGET} PRIVATE ${BLE_SRC})
+    endif()
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_NRF52}/src ${TUSB}
         ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include ${NRFX} ${NRFX}/mdk ${NRFX}/hal ${NRFX}/templates
         ${NRFX}/drivers/include ${NRFX}/drivers/src)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
-        ${CHIP_DEFS} CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CRAFT_DATA=${CHIP_APP_END} ${LED_DEFS} ${BLE_DEFS})
-    set(CPU -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16)
+        ${CHIP_DEFS} CRAFT_UF2=$<BOOL:${CRAFT_UF2}> CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CRAFT_DATA=${CHIP_APP_END} ${LED_DEFS} ${BLE_DEFS})
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
@@ -134,7 +162,7 @@ function(craft_firmware TARGET)
     set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(UF2_CMD "")                     # a .uf2 for the bootloader's drive, where the board has the bootloader
-    if(NOT CRAFT_UART)
+    if(CRAFT_UF2)
         set(UF2_CMD COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_NRF52}/tools/uf2.py ${TARGET}.bin ${CHIP_APP} ${TARGET}.uf2)
     endif()
     add_custom_command(TARGET ${TARGET} POST_BUILD

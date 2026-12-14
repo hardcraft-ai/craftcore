@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The USB serial port of an nRF52840 through TinyUSB: one CDC interface, the descriptors, the USB power events, and
+// The USB serial port of an nRF52840 or nRF5340 through TinyUSB: one CDC interface, the descriptors, the USB power events, and
 // the calls nrf52.c makes.
 //
 // USB ID 1915:520F, the one Nordic's own examples give a CDC serial port; the product name is "Hardcraft <device>"
@@ -19,13 +19,29 @@ volatile bool usb_touch_1200;
 void USBD_IRQHandler(void) { tud_int_handler(0); }
 uint32_t tusb_time_millis_api(void) { return craft_ms(); }
 
-// TinyUSB's driver is told of the USB supply by these calls; the POWER peripheral raises them as events
+// TinyUSB's driver is told of the USB supply by these calls; the POWER peripheral raises them as events (on the
+// nRF5340 the USB regulator, a peripheral and an interrupt of its own)
 void tusb_hal_nrf_power_event(uint32_t event);
 enum { USB_DETECTED, USB_REMOVED, USB_READY };
-void POWER_CLOCK_IRQHandler(void) {
-    if (NRF_POWER->EVENTS_USBDETECTED) { NRF_POWER->EVENTS_USBDETECTED = 0; tusb_hal_nrf_power_event(USB_DETECTED); }
-    if (NRF_POWER->EVENTS_USBREMOVED) { NRF_POWER->EVENTS_USBREMOVED = 0; tusb_hal_nrf_power_event(USB_REMOVED); }
-    if (NRF_POWER->EVENTS_USBPWRRDY) { NRF_POWER->EVENTS_USBPWRRDY = 0; tusb_hal_nrf_power_event(USB_READY); }
+#ifdef NRF5340_XXAA_APPLICATION
+#define USB_SUPPLY NRF_USBREGULATOR
+#define USB_SUPPLY_IRQn USBREGULATOR_IRQn
+#define USB_SUPPLY_IRQHandler USBREGULATOR_IRQHandler
+#define USB_INTENSET (USBREG_INTENSET_USBDETECTED_Msk | USBREG_INTENSET_USBREMOVED_Msk | USBREG_INTENSET_USBPWRRDY_Msk)
+#define USB_VBUS USBREG_USBREGSTATUS_VBUSDETECT_Msk
+#define USB_OUTRDY USBREG_USBREGSTATUS_OUTPUTRDY_Msk
+#else
+#define USB_SUPPLY NRF_POWER
+#define USB_SUPPLY_IRQn POWER_CLOCK_IRQn
+#define USB_SUPPLY_IRQHandler POWER_CLOCK_IRQHandler
+#define USB_INTENSET (POWER_INTENSET_USBDETECTED_Msk | POWER_INTENSET_USBREMOVED_Msk | POWER_INTENSET_USBPWRRDY_Msk)
+#define USB_VBUS POWER_USBREGSTATUS_VBUSDETECT_Msk
+#define USB_OUTRDY POWER_USBREGSTATUS_OUTPUTRDY_Msk
+#endif
+void USB_SUPPLY_IRQHandler(void) {
+    if (USB_SUPPLY->EVENTS_USBDETECTED) { USB_SUPPLY->EVENTS_USBDETECTED = 0; tusb_hal_nrf_power_event(USB_DETECTED); }
+    if (USB_SUPPLY->EVENTS_USBREMOVED) { USB_SUPPLY->EVENTS_USBREMOVED = 0; tusb_hal_nrf_power_event(USB_REMOVED); }
+    if (USB_SUPPLY->EVENTS_USBPWRRDY) { USB_SUPPLY->EVENTS_USBPWRRDY = 0; tusb_hal_nrf_power_event(USB_READY); }
 }
 
 static const tusb_desc_device_t device_desc = {
@@ -98,14 +114,14 @@ void usb_init(void) {
     } else
 #endif
     {
-        NRF_POWER->INTENSET = POWER_INTENSET_USBDETECTED_Msk | POWER_INTENSET_USBREMOVED_Msk | POWER_INTENSET_USBPWRRDY_Msk;
-        NVIC_SetPriority(POWER_CLOCK_IRQn, 7);
-        NVIC_EnableIRQ(POWER_CLOCK_IRQn);
-        s = NRF_POWER->USBREGSTATUS;
+        USB_SUPPLY->INTENSET = USB_INTENSET;
+        NVIC_SetPriority(USB_SUPPLY_IRQn, 7);
+        NVIC_EnableIRQ(USB_SUPPLY_IRQn);
+        s = USB_SUPPLY->USBREGSTATUS;
     }
     // The supply is usually there already, from before the program started: no event comes for it, so tell now
-    if (s & POWER_USBREGSTATUS_VBUSDETECT_Msk) tusb_hal_nrf_power_event(USB_DETECTED);
-    if (s & POWER_USBREGSTATUS_OUTPUTRDY_Msk) tusb_hal_nrf_power_event(USB_READY);
+    if (s & USB_VBUS) tusb_hal_nrf_power_event(USB_DETECTED);
+    if (s & USB_OUTRDY) tusb_hal_nrf_power_event(USB_READY);
 }
 
 void usb_poll(void) { tud_task(); }
