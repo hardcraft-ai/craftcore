@@ -26,8 +26,9 @@ Bluetooth, which `++ble` reports; `++rst` tries again.
 
 ## Nordic's nRF52 DK
 
-`CRAFT_BOARD=nrf52dk` builds for Nordic's nRF52 DK (PCA10040, an nRF52832: 512 kB flash, 64 kB RAM). The chip has no
-USB, and the board no bootloader:
+`CRAFT_BOARD=nrf52dk` builds for Nordic's nRF52 DK (PCA10040, an nRF52832: 512 kB flash, 64 kB RAM; the program
+keeps to the lower 32 kB, which the early chips of the preview kit PCA10036 take writes in). The chip has no USB, and the
+board no bootloader:
 
 - the line protocol goes on UART0 at 115200 baud (P0.06 TX, P0.08 RX), which the DK wires to the serial port of its
   own J-Link: the computer sees a USB serial port, and the console's *Connect over USB* opens it;
@@ -37,6 +38,21 @@ USB, and the board no bootloader:
 - LED1 on P0.17 is the device's LED; LED2–LED4 (P0.18–P0.20) and buttons 1–4 (P0.13–P0.16, with the pin's pull-up)
   are the program's; P0.21 is reset;
 - the crystal is started at power-up, so the baud rate is right.
+
+## The radio as an nRF24L01+ talks
+
+Without Bluetooth (the DK, or a build with `CRAFT_BLE=OFF`) the radio is free, and `esb.h` sends and receives packets as an
+nRF24L01+ does: Enhanced ShockBurst with the dynamic length, acknowledgements and retries, or the fixed-length ShockBurst.
+Channel, rate (250, 1000, 2000 kbit/s), address (3–5 bytes, given as the nRF24's address registers take them: the least
+significant byte first), CRC (1 or 2 bytes) and power are settings. On the line:
+
+- `++radio` shows the settings and counts; `++radio set ch=78 rate=250 addr=e7e7e7e7e7 ...` changes them;
+- `++radio listen on` prints each packet heard as `rx HEX rssi -NN pid N`; `++radio send ADDR HEX [noack]` sends one;
+- `++radio carrier [ms]` sends the bare carrier at the channel's centre, for a frequency or power check with a receiver.
+
+The nRF24L01+ sends the no-acknowledge bit the other way round from its data sheet (1 asks for an acknowledgement).
+Some copies of the chip follow the data sheet: with those, `clone=1`, or they take each request for an acknowledgement
+as none and never answer.
 
 ## Building a device
 

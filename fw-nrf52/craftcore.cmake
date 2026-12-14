@@ -33,13 +33,14 @@ set(CHIP_RAM_END 0x20040000)
 set(CHIP nrf52840)
 set(CRAFT_UART OFF)
 if(CRAFT_BOARD STREQUAL "nrf52dk")
-    # nRF52832: 512 kB flash and 64 kB RAM, all the program's; LED1 on P0.17 (lights low); UART on P0.06 (TX) and
+    # nRF52832: 512 kB flash, all the program's, and the lower 32 kB of its RAM: the early chips of the preview kit
+    # (PCA10036) take writes there only, and 32 kB is plenty. LED1 on P0.17 (lights low); UART on P0.06 (TX) and
     # P0.08 (RX), as the DK wires them to its J-Link's serial port
     set(CHIP nrf52832)
     set(CHIP_APP 0)
     set(CHIP_APP_END 0x80000)
     set(CHIP_RAM 0x20000000)
-    set(CHIP_RAM_END 0x20010000)
+    set(CHIP_RAM_END 0x20008000)
     set(BOARD_LED "P0.17-")
     set(CRAFT_UART ON)
     set(CRAFT_BLE OFF CACHE BOOL "" FORCE)   # no SoftDevice on the board
@@ -108,7 +109,7 @@ function(craft_firmware TARGET)
             ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
         set(CHIP_DEFS NRF52840_XXAA CRAFT_UART=0 CFG_TUSB_MCU=OPT_MCU_NRF5X)
     endif()
-    set(BLE_SRC "")
+    set(BLE_SRC ${CRAFTCORE_NRF52}/src/esb.c)   # without the SoftDevice the radio is free for ShockBurst
     set(BLE_DEFS CRAFT_BLE=0)
     if(CRAFT_BLE)
         set(SD_API ${nrf52_bootloader_SOURCE_DIR}/lib/softdevice/s140_nrf52_7.3.0/s140_nrf52_7.3.0_API/include)
