@@ -88,6 +88,7 @@
           <b>Serial</b>
           <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
           <button id="serial" title="Open the board's serial port">Serial port</button>
+          <button id="serialpick" title="Choose the port yourself from the browser's list of every serial port">…</button>
           <span id="serialtila">closed</span>
           <span class="kasva"></span>
           <span id="quick"></span>
@@ -833,6 +834,16 @@ $('serial').onclick = async () => {
     const known = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return `${i.usbVendorId}:${i.usbProductId}` === last; });
     const p = known.length === 1 && !port ? known[0] : await navigator.serial.requestPort();
     await serialOpen(p);
+  } catch (e) { if (e.name !== 'NotFoundError') serLog('serial: ' + e.message, 'e'); }
+};
+// The browser's whole list, always: for when the page's own choice is not the one wanted
+$('serialpick').onclick = async () => {
+  if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  try {
+    const p = await navigator.serial.requestPort();
+    if (writer) await serialClose();
+    await serialOpen(p);
+    serialMiss = null;
   } catch (e) { if (e.name !== 'NotFoundError') serLog('serial: ' + e.message, 'e'); }
 };
 $('baud').onchange = async () => { if (port) { const p = port; await serialClose(); await serialOpen(p).catch((e) => serLog('serial: ' + e.message, 'e')); } };
