@@ -756,8 +756,10 @@ async function greet(id) {
 // chip on the probe tells its serial number, and a craftcore program gives the same number in its ++id: the port
 // whose program answers with it is the chip's own. Only ports this page was allowed are tried; one that another
 // program holds open does not open, and nothing is sent to it.
+let serialMiss = null;      // the probe's target for which no port this page may use answered: the next press asks
 async function matchSerial() {
   if (!target || port || !navigator.serial) return false;
+  serialMiss = null;
   const want = await (await import('../swd.js')).deviceSerial(target).catch(() => null);
   if (!want) return false;
   const vid = target.probe.device.vendorId;
@@ -779,6 +781,7 @@ async function matchSerial() {
     }
     await serialClose();
   }
+  serialMiss = target;
   log(`no serial port this page may use answers with this chip's serial number (${want}): press "Serial port" and choose the board's port once` +
     (vid === 0x1366 ? ' (its name has the J-Link\'s serial number in it)' : ''), 'i');
   return false;
@@ -816,8 +819,16 @@ $('serial').onclick = async () => {
   if (writer) return serialClose();
   if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
   try {
-    // the port used last, if this page may still use it and it is plugged in; otherwise the browser asks
-    if (target && (await matchSerial())) return;
+    // with a probe: the port whose program gives the probe's chip; when none this page may use does, the browser
+    // asks at once, showing the ports of the probe's maker (a kit's probe carries the board's serial port)
+    if (target) {
+      if (serialMiss !== target && (await matchSerial())) return;
+      const vid = target.probe.device.vendorId;
+      await serialOpen(await navigator.serial.requestPort({ filters: [{ usbVendorId: vid }] }));
+      serialMiss = null;
+      return;
+    }
+    // without one: the port used last, if this page may still use it and it is plugged in; otherwise the browser asks
     const last = localStorage.getItem('craft-ide.port');
     const known = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return `${i.usbVendorId}:${i.usbProductId}` === last; });
     const p = known.length === 1 && !port ? known[0] : await navigator.serial.requestPort();
