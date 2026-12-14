@@ -287,18 +287,22 @@ int esb_send(const uint8_t *addr, const void *data, uint8_t len, bool ack) {
     return result;
 }
 
-// ---- a plain carrier: the radio, ready to send, sends the bare carrier until told to stop
+// ---- a plain carrier: the radio, ready to send, sends the bare carrier until told to stop. Idle it would send the
+// tone of a 1 (the centre plus the deviation); set to the centre, the carrier shows the radio's own frequency error.
 
 void esb_carrier(uint32_t ms) {
     ensure();
     bool was = listening;
     if (was) rx_stop();
     NRF_RADIO->SHORTS = 0;
+    uint32_t modecnf = NRF_RADIO->MODECNF0;
+    NRF_RADIO->MODECNF0 = (modecnf & ~RADIO_MODECNF0_DTX_Msk) | RADIO_MODECNF0_DTX_Center << RADIO_MODECNF0_DTX_Pos;
     NRF_RADIO->EVENTS_READY = 0;
     NRF_RADIO->TASKS_TXEN = 1;
     uint32_t t0 = now_us();
     while (now_us() - t0 < ms * 1000) NRF_WDT->RR[0] = WDT_RR_RR_Reload;
     radio_off();
+    NRF_RADIO->MODECNF0 = modecnf;
     if (was) rx_start();
 }
 
