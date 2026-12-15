@@ -204,7 +204,57 @@ const efr32s3 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, efr32s2, efr32s3, cc26x2 };
+// Analog Devices MAX32657: FLC. Pages of 8 kB erased one by one, the program written 16 bytes at a time: the address,
+// four words, and the write asked for. Its clock is 1 MHz, divided from the core's, which the last program may have
+// changed. What is read afterwards may come from the cache or the flash's line buffer: both are emptied.
+// The flash keeps error correction bits beside each 16 bytes, and an erased 16 does not match its own: it reads as ones
+// but for one bit, 0xFD in the last byte. Writing ones there would make it read as ones, and use it up: nothing can be
+// added to it before the next erase. So only the program's own bytes are written, its 0xFF too, and the rest stays blank.
+const FLC = 0x50029000, GCR = 0x50000000;
+const BLANK16 = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfd];
+const max32657 = {
+  blank: BLANK16,                                            // what 16 erased bytes read as
+  async start(t) {
+    const clk = await t.read32(GCR + 0x08), hz = { 0: 50e6, 2: 32e6, 5: 7372800 }[(clk >>> 9) & 7];
+    if (!hz) throw new Error('the chip runs from a clock too slow to write its flash');
+    await until(t, FLC + 0x08, 7, 0, 'start');
+    await t.write32(FLC + 0x04, Math.max(1, Math.floor(hz / 2 ** ((clk >>> 6) & 7) / 1e6)));
+    await t.write32(FLC + 0x24, 0);                          // INTR: the flags cleared
+    const ctrl = ((await t.read32(FLC + 0x08)) & 0x02000000) | 0x20000000;   // CTRL: unlocked, the low voltage bit as it was
+    await t.write32(FLC + 0x08, ctrl);                       // before a write is asked for, not with it
+    return ctrl;
+  },
+  async end(t, what, addr) {
+    await until(t, FLC + 0x08, 7, 0, what);
+    const flags = await t.read32(FLC + 0x24), ctrl = await t.read32(FLC + 0x08);
+    await t.write32(FLC + 0x24, 0);
+    await t.write32(FLC + 0x08, ((ctrl & 0x02000000) | 0x30000000) >>> 0);   // locked
+    if (flags & 2) throw new Error(`flash write protected at 0x${addr.toString(16)}`);
+    await t.write32(GCR, ((await t.read32(GCR)) | 0x40) >>> 0);              // SYSCTRL: ICC_FLUSH
+    await until(t, GCR, 0x40, 0, 'cache');
+    for (const page of [0, 1]) await t.read32(t.chip.flash + page * t.chip.page);
+  },
+  async erase(t, page) {
+    const ctrl = await this.start(t);
+    await t.write32(FLC, page - t.chip.flash);
+    await t.write32(FLC + 0x08, ctrl | 0x5500);              // the page erase code
+    await t.write32(FLC + 0x08, ctrl | 0x5504);
+    await this.end(t, 'erase', page);
+  },
+  async write(t, addr, data) {
+    const ctrl = await this.start(t), w = words(data), list = [];
+    for (let i = 0; i < w.length; i += 4) {
+      const four = w.slice(i, i + 4);
+      if ((four[0] & four[1] & four[2]) === -1 && four[3] === 0xfdffffff) continue;       // blank
+      // The write takes some microseconds: idle clocks for it, and the next one's registers are written after that
+      list.push([FLC + 0x30, four], [FLC, [addr - t.chip.flash + i * 4]], [FLC + 0x08, [ctrl | 1], 500]);
+    }
+    if (list.length) await t.writes(list);
+    await this.end(t, 'write', addr);
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, efr32s2, efr32s3, cc26x2, max32657 };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;
@@ -214,7 +264,7 @@ export async function erasePages(t, from, to) {
 }
 
 // pieces: [[address, bytes], ...] (a .hex may have several). The flash is written page by page: a page's bytes
-// outside the pieces become 0xFF, and a page that already holds what it should is left alone.
+// outside the pieces become 0xFF (or stay blank, where the chip tells that apart), and a page that already holds what it should is left alone.
 export async function program(t, pieces, { progress = () => {} } = {}) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;
   if (!d) throw new Error(`no flash writing for ${t.chip.name} yet`);
@@ -223,7 +273,12 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
     if (at < t.chip.flash || at + bytes.length > t.chip.flash + t.chip.flashSize) throw new Error(`0x${at.toString(16)}: not in the flash`);
     for (let i = 0; i < bytes.length;) {
       const a = at + i, p0 = a - (a % page), n = Math.min(bytes.length - i, p0 + page - a);
-      if (!pages.has(p0)) pages.set(p0, new Uint8Array(page).fill(0xff));
+      if (!pages.has(p0)) pages.set(p0, new Uint8Array(page).map((_, k) => (d.blank ? d.blank[k % d.blank.length] : 0xff)));
+      if (d.blank) {
+        // The units the piece touches are the program's: ones where it leaves them open
+        const m = d.blank.length, buf = pages.get(p0);
+        for (let u = Math.floor((a - p0) / m) * m; u < a - p0 + n; u += m) if (d.blank.every((v, k) => buf[u + k] === v)) buf.fill(0xff, u, u + m);
+      }
       pages.get(p0).set(bytes.subarray(i, i + n), a - p0);
       i += n;
     }
@@ -242,7 +297,7 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
         await d.erase(t, p0);
         // Only up to the last byte that is not 0xFF: an erased flash holds 0xFF already
         let end = want.length;
-        while (end > 0 && want[end - 1] === 0xffffffff) end--;
+        while (!d.blank && end > 0 && want[end - 1] === 0xffffffff) end--;
         for (let c = 0; c < end * 4; c += chunk) await d.write(t, p0 + c, pages.get(p0).subarray(c, Math.min(c + chunk, end * 4)));
         const back = await t.read(p0, page / 4);
         const bad = want.findIndex((w, i) => w !== back[i]);

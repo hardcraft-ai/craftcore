@@ -42,6 +42,9 @@ sniffer (`++radio`).
 For TI's CC2652R, as on the CC26x2R LaunchPad (`fw-cc26x2/`, [its README](fw-cc26x2/README.md)): the same on a UART,
 the serial port of the LaunchPad's own XDS110, through which the console also installs programs, over JTAG.
 
+For Analog Devices' MAX32657, as on the MAX32657EVKIT (`fw-max32/`, [its README](fw-max32/README.md)): the same on a
+UART, the serial port of the kit's own J-Link, which installs programs too.
+
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
 try a Pico in a minute.
