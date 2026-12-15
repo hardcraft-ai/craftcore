@@ -23,6 +23,7 @@
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
   <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Build and write</button>
+  <button id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
   <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
   <progress id="progress" max="1" value="0" hidden></progress>
   <span id="status">the compiler loads on the first build</span>
@@ -638,13 +639,13 @@ function parseDiagnostics(text) {
   return out;
 }
 function showMarks() { editor.marks(diagnostics.filter((d) => d.file === current).map((d) => ({ line: d.line, kind: d.kind }))); }
-async function buildNow() {
+async function buildNow(ram = false) {
   if (!proj) throw new Error('no project open');
-  $('build').disabled = $('buildwrite').disabled = true;
+  $('build').disabled = $('buildwrite').disabled = $('buildram').disabled = true;
   try {
     status('building…');
     const t0 = performance.now(), b = board;
-    const { result: r } = await compiler()({ build: { board: b, files: await sources() } });
+    const { result: r } = await compiler()({ build: { board: b, files: await sources(), ram } });
     learnHeaders(b);
     diagnostics = parseDiagnostics(r.log || '');
     showMarks();
@@ -657,17 +658,18 @@ async function buildNow() {
     const warn = diagnostics.length ? `, ${diagnostics.length} warning${diagnostics.length > 1 ? 's' : ''}` : '';
     status(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
     log(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
+    if (ram) { $('dl').hidden = true; built = null; return { ...r, board: b }; }      // nothing to keep: it is only for now
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
     const [ext, data] = r.uf2 ? ['uf2', r.uf2] : r.hex ? ['hex', r.hex] : ['bin', r.bin];
     $('dl').href = URL.createObjectURL(new Blob([data])); $('dl').download = `${proj.name}-${b}.${ext}`; $('dl').textContent = '.' + ext; $('dl').hidden = false;
     built = { ...r, board: b };
     return built;
-  } finally { $('build').disabled = $('buildwrite').disabled = false; }
+  } finally { $('build').disabled = $('buildwrite').disabled = $('buildram').disabled = false; }
 }
 let busy = false;
-async function buildAndWrite() {
+async function buildAndWrite(ram = false) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
-  const r = built && built.board === board ? built : await buildNow();
+  const r = !ram && built && built.board === board ? built : await buildNow(ram);
   if (!r.ok) throw new Error('did not build');
   busy = true;
   try {
@@ -685,14 +687,16 @@ async function buildAndWrite() {
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
     };
     const ok = await install(ctx, r);
-    if (ok) status(`written onto the ${boardOf(board).name}`, 'ok');
+    if (ok) status(ram ? `running in the RAM of the ${boardOf(board).name}` : `written onto the ${boardOf(board).name}`, 'ok');
     return ok;
   } finally { busy = false; }
 }
 $('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
 $('buildwrite').onclick = () => buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
+$('buildram').onclick = () => buildAndWrite(true).catch((e) => { log('run in RAM: ' + e.message, 'e'); status('not started', 'virhe'); });
 function updateMethod() {
   const chip = boardOf(board).chip, m = method(chip, !!boardOf(board).probe);
+  $('buildram').hidden = m !== 'probe';
   $('viaprobelabel').hidden = !(target && m !== 'probe');
   $('buildwrite').title = `Build, then write it onto the board: ${{ probe: 'through the debug probe', bootsel: 'the Pico restarts into BOOTSEL and its boot ROM writes it', dfu: 'the STM32 restarts into its ROM\'s DFU', 'serial dfu': 'the nRF52840 restarts into its bootloader' }[m]} (Ctrl+Enter)`;
 }
@@ -997,6 +1001,8 @@ const tools = [
     input_schema: none, run: async () => { const r = await buildNow(); return r.ok ? `built: ${r.size} bytes${diagnostics.length ? '\n' + diagText() : ''}` : `did not build:\n${diagText() || r.log}`; } },
   { name: 'build_and_write', description: 'Build, then write the program onto the board, the way its kind of board takes it. Returns what the page showed. If the user must press a button (choose a device), it says so.',
     input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite())).join('\n') },
+  { name: 'run_in_ram', description: 'Build the project to run from RAM, load it through the debug probe and start it. The flash is not touched, so this is the way to try changes on a board with a debug probe (quicker, and it wears nothing); a restart (++rst, the watchdog) goes back to the program in the flash. Not for a Pico, an STM32 or the XIAO.',
+    input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite(true))).join('\n') },
   { name: 'send_line', description: 'Send a line to the board on its serial port and return the lines it answers within wait_ms (default 1500).',
     input_schema: { type: 'object', properties: { line: { type: 'string' }, wait_ms: { type: 'integer' } }, required: ['line'], additionalProperties: false },
     run: async ({ line, wait_ms = 1500 }) => (await taking(lineTaps, async () => { await sendRaw(line); await wait(Math.min(wait_ms, 15000)); })).join('\n') || '(nothing came back)' },
@@ -1069,6 +1075,7 @@ How to work:
 - Read the files before changing them: the user edits them too. Small changes with edit_file; write_file for a new file or a new version of a small one.
 - Your changes go into the editor, not onto the disk: tell the user to save (Ctrl+S, or Save all) when they are good. The project may be a folder on their disk under git.
 - Build after each change and fix every error and warning before going on.
+- On a board with a debug probe try changes with run_in_ram, and use build_and_write when the user wants the program to stay.
 - When the change is meant for the board, use build_and_write, then try it with send_line (read_lines for what it sends by itself) and say what you saw. Ask the board rather than guess readings.
 - If the serial port is not open or no probe is connected, ask the user to press the button under the editor.
 - For a register or function you are not sure of, read the headers with list_sdk and read_sdk rather than guessing.

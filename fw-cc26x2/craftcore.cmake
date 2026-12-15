@@ -25,6 +25,7 @@ set(CRAFT_UART "DIO3,DIO2" CACHE STRING "UART TX,RX pins")
 set(CHIP_FLASH 352K)
 set(CHIP_RAM 80K)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -140,6 +141,7 @@ function(craft_firmware TARGET)
     list(APPEND PIN_DEFS CRAFT_TX_PIN=${CMAKE_MATCH_1} CRAFT_RX_PIN=${CMAKE_MATCH_2})
 
     configure_file(${CRAFTCORE_CC26X2}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
+    craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/ieee154.c
         ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_CC26X2}/src/radio154.c
@@ -156,6 +158,7 @@ function(craft_firmware TARGET)
         -Wl,-Map=${TARGET}.map)
     set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     add_custom_command(TARGET ${TARGET} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O binary -R .ccfg ${TARGET}.elf ${TARGET}.bin    # for CRAFT_RAM_RUN: the CCFG stays the flash's own
         COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex
         COMMAND ${CMAKE_SIZE} ${TARGET}.elf
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})

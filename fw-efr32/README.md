@@ -23,7 +23,7 @@ The chip runs from its own oscillators as a restart leaves them (the core on the
 - **The serial port's speed.** The kit's J-Link runs the chip's side of its serial port at a speed stored in the kit
   (Silicon Labs' VCOM setting), whatever the computer asks for: 115200 baud as documented, 1 Mbaud on the kit tested.
   The firmware finds which of the two it is from what comes in: after power-up the first line sent may be lost, and
-  from then on, over restarts too, it answers.
+  from then on, over restarts and other programs of craftcore, it answers (kept in the last word of the backup RAM).
 - **Writing the flash.** The flash is a chip of its own in the package, encrypted, and written only by the chip's
   Secure Engine, which erases a code region as a whole: the first, 32 kB, or the second, 1984 kB. A program that fits
   in the first leaves the second as it is. By Silicon Labs' documentation every erase of a region takes one of some
@@ -51,6 +51,10 @@ SiMG301 they are the SixG301 Explorer Kit's: LED0 on PD3, the serial port on PB2
 The build fetches Arm's CMSIS core headers and Silicon Labs' device headers for the chip's family (one folder of their
 Simplicity SDK, file by file, each checked against its SHA-256); see NOTICE.
 
+With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM, to try a change without writing the flash: a debug
+probe loads it and starts it ([common/ramrun.cmake](../common/ramrun.cmake); the IDE's **Run in RAM** does all of it).
+A restart goes back to the program in the flash.
+
 ## Tested
 
 On an xG22 Explorer Kit (EFR32MG22E224F512IM40): installed with the console's debug probe code through the kit's
@@ -58,5 +62,5 @@ J-Link (8 kB in 0.8 s), `++ver`, `++id`, `++temp`, `++pin`, `++watch`, `++led` a
 port, and the watchdog restarting a core left in a loop.
 
 On a SixG301 Explorer Kit (SiMG301M104LIL): the same commands and the watchdog, the program written through the kit's
-J-Link (12 kB in 0.8 s, left alone in 0.2 s when unchanged), the serial port at 1 Mbaud found by itself. Not tested at
+J-Link (12 kB in 0.8 s, left alone in 0.2 s when unchanged; 8.5 kB into RAM and started in 0.3 s), the serial port at 1 Mbaud found by itself. Not tested at
 115200 baud, as that kit's J-Link does not run at it.

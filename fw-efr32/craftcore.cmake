@@ -55,6 +55,7 @@ else()
     set(CRAFT_BOARD_NAME ${CRAFT_BOARD})
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -225,6 +226,7 @@ function(craft_firmware TARGET)
     list(APPEND PIN_DEFS CRAFT_TX_PORT=${TX_PORT} CRAFT_TX_PIN=${CMAKE_MATCH_2} CRAFT_RX_PORT=${RX_PORT} CRAFT_RX_PIN=${CMAKE_MATCH_4})
 
     configure_file(${CRAFTCORE_EFR32}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
+    craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
         ${CRAFTCORE_EFR32}/src/startup.c ${CRAFTCORE_EFR32}/src/efr32.c)

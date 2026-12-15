@@ -6,6 +6,7 @@
 //   const t = await attach(probe)      → { dpidr, core, chip, ... }
 //   await t.read32(a), t.write32(a, v), t.read(a, words), t.write(a, words)
 //   await t.halt(), t.run(), t.resetHalt(), t.reset(), t.regs()
+//   await t.runFromRam(base, bytes)         a program linked for RAM: loaded and started, the flash untouched
 //   await t.program(base, bytes, progress)   erases and writes, for the chips flash.js knows
 //
 // The probe sends lists of DP and AP transactions. Overrun detection is on, so after a WAIT or FAULT the target
@@ -186,6 +187,23 @@ export async function attach(probe, { ap = 0 } = {}) {
       await write32(AIRCR, 0x05fa0004).catch(() => {});
       await sleep(20);
       await write32(DHCSR, KEY).catch(() => {});                // debug off: the program runs as without a probe
+    },
+    // A program linked to run from RAM (its vector table first, at base): loaded and started, the flash untouched.
+    // From a fresh reset, so that the peripherals are as a program expects them; the debugger lets go at the end. The
+    // next restart, the program's own or the watchdog's, starts the program in the flash again.
+    async runFromRam(base, bytes) {
+      const all = new Uint8Array((bytes.length + 3) & ~3);
+      all.set(bytes);
+      const w = Array.from(new Uint32Array(all.buffer));
+      await t.resetHalt();
+      for (let i = 0; i < w.length; i += 1024) await t.write(base + i * 4, w.slice(i, i + 1024));
+      const back = await t.read(base, w.length), bad = w.findIndex((x, i) => x !== back[i]);
+      if (bad >= 0) throw new Error(`the RAM does not hold what was written at ${hex(base + bad * 4)}`);
+      await write32(0xe000ed08, base);                          // VTOR
+      await t.setReg(17, w[0]);                                 // MSP
+      await t.setReg(16, 0x01000000);
+      await t.setReg(15, w[1] & ~1);
+      await write32(DHCSR, KEY);
     },
     async reg(i) {
       await write32(DCRSR, i);

@@ -231,6 +231,16 @@ async function installNrf52(ctx, r) {
   return true;
 }
 
+async function runRam(ctx, r) {
+  const t = ctx.target;
+  if (!t) throw new Error('connect the board\'s debug probe first: it puts the program into the RAM');
+  const t0 = performance.now();
+  ctx.status('loading into RAM…');
+  await t.runFromRam(r.base, r.bin);
+  ctx.log(`${r.bin.length} bytes in the RAM in ${secs(t0)} s; the program runs. The flash was not touched: a restart brings its program back`, 'i');
+  return true;
+}
+
 async function installProbe(ctx, r) {
   const t = ctx.target;
   if (!t) throw new Error('connect the board\'s debug probe first');
@@ -259,6 +269,7 @@ export function method(chip, viaProbe = false) {
 export async function install(ctx, r) {
   if (!r || !r.ok) throw new Error('nothing built to write');
   try {
+    if (r.ram) return await runRam(ctx, r);
     // an nRF52 program from address 0 has no bootloader before it (the nRF52 DK): only a probe writes it
     switch (method(r.chip, ctx.viaProbe || (r.chip === 'nrf52' && r.base === 0))) {
       case 'probe': return await installProbe(ctx, r);

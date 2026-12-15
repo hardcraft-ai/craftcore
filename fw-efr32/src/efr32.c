@@ -37,7 +37,7 @@ static void wait_ms(uint32_t n) {
 
 static void clock_init(void) {
 #ifdef CRAFT_SERIES3
-    CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO;
+    CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO | CMU_CLKEN0_BURAM;
     CMU->CLKEN1_SET = CMU_CLKEN1_EUSART0;
 #else
     CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_EUART0 | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO;
@@ -122,8 +122,9 @@ void CRAFT_UART_IRQHandler(void) {
 // A Series 3 kit's J-Link runs the chip's side of its serial port at a speed of the kit's own setting, whatever the
 // computer asks for: 115200 baud on one kit, 1 Mbaud on another. So the speed is found from what comes in: a burst
 // that ends without a line end and has bytes no text has, or broken frames, came at the other speed. The line that
-// told it is lost. The speed found is kept over a restart, so that this happens once after power-up.
-static uint32_t baud_now __attribute__((section(".noinit")));
+// told it is lost. The speed found is kept in the chip's backup RAM (its last word), which outlives a
+// restart and another program, so that this happens once after power-up.
+#define baud_now (BURAM->RET[31].REG)
 
 static bool baud_check(uint8_t c, bool got) {
     static uint32_t last, n;
