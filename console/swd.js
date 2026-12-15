@@ -36,7 +36,9 @@ export async function attach(probe, { ap = 0 } = {}) {
   // to go on from there; SELECT and CSW are sent again, as the list may have stopped before them.
   // Idle clocks after each transaction give the access port time to finish on the target's bus; a WAIT doubles them
   let stuck = 0, idle = 8;
+  let away = null;                              // a target let go by its reset: how to find it again, when next asked for
   async function run(list) {
+    if (away) { const back = away; away = null; await back(); }
     const r = await probe.transfer(list.map((t) => (t.idle ? t : { ...t, idle })));
     if (r.ack === 1) { stuck = 0; return r; }
     if (r.ack === 2) idle = Math.min(idle * 2, 512);
@@ -224,7 +226,8 @@ export async function attach(probe, { ap = 0 } = {}) {
   t.chip = await identify(t);
   if (t.chip.family === 'cc26x2') {
     // With JTAG powered the boot ROM waits for the debugger after a reset from the core, and no program starts. The
-    // reset pin takes JTAG down too: the program starts as without a probe, and the debug port is looked up again.
+    // reset pin takes JTAG down too, and the program starts as without a probe. JTAG is left off until something is
+    // next asked of the chip, so that the program's own restarts (and its watchdog's) work too.
     const again = async () => {
       if (await find() === undefined) throw new Error('the chip does not answer after its reset');
       await powerUp();
@@ -232,7 +235,7 @@ export async function attach(probe, { ap = 0 } = {}) {
     t.reset = async () => {
       await probe.reset(true); await sleep(50); await probe.reset(false);
       await sleep(200);
-      await again();
+      select = -1; csw = -1; away = again;
     };
     // The ROM's wait is the place to stop: from there to the program's first instruction, by its vector table
     t.resetHalt = async () => {
