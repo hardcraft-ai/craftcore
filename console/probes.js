@@ -36,6 +36,7 @@ export const KINDS = [
   { vid: 0x0d28, kind: 'DAPLink probe' },
   { vid: 0x03eb, kind: 'Microchip probe' },
   { vid: 0x1fc9, kind: 'NXP probe' },
+  { vid: 0x0451, kind: 'XDS110 on a LaunchPad' },
   { vid: 0x1209, kind: 'open-hardware probe' },
 ];
 export function kindOf(d) {
@@ -83,7 +84,7 @@ export async function list({ prefer } = {}) {
   const score = (d) => { const i = info(d); return (i.hidden ? -4 : 0) + (prefer && i.chip && prefer.test(i.chip) ? 2 : 0) + (i.serial === last ? 1 : 0); };
   return (await navigator.usb.getDevices())
     .filter((d) => FILTERS.some((f) => d.vendorId === f.vendorId))
-    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|probe/i.test(d.productName ?? ''))   // not a Pico board
+    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|XDS110|probe/i.test(d.productName ?? ''))   // not a Pico board
     .sort((a, b) => score(b) - score(a));
 }
 

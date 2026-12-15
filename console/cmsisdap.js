@@ -6,7 +6,10 @@
 // CMSIS-DAP works on whole transactions: the probe sends them, retries a WAIT itself, and collects the value of
 // each posted AP read for the host. swd.js is written for a probe that hands back what the line carried, where an
 // AP read returns the previous AP read's value and RDBUFF the last one: transfer() gives the values in that form.
+// probe.jtag() moves a probe that has JTAG over to it, for a chip that has no SWD (TI's CC13x2 and CC26x2).
 // Commands go out up to the probe's packet count at a time, before their answers are read.
+
+import { jtag, icepick } from './icepick.js';
 
 // Probe makers whose CMSIS-DAP probes are common. A CMSIS-DAP v2 probe talks over an interface of the vendor's own
 // class (0xff): asking for it keeps the makers' other devices (boards with only a serial port) out of the chooser.
@@ -18,10 +21,12 @@ export const FILTERS = [
   0x1209,   // pid.codes (open hardware)
   0x03eb,   // Microchip
   0x1fc9,   // NXP
+  0x0451,   // Texas Instruments (XDS110, on the LaunchPads)
 ].map((vendorId) => ({ vendorId, classCode: VENDOR_CLASS }));
 
 const CMD = { INFO: 0x00, HOST_STATUS: 0x01, CONNECT: 0x02, DISCONNECT: 0x03, TRANSFER_CONFIGURE: 0x04, TRANSFER: 0x05,
-  WRITE_ABORT: 0x08, SWJ_PINS: 0x10, SWJ_CLOCK: 0x11, SWJ_SEQUENCE: 0x12, SWD_CONFIGURE: 0x13, SWD_SEQUENCE: 0x1d };
+  WRITE_ABORT: 0x08, SWJ_PINS: 0x10, SWJ_CLOCK: 0x11, SWJ_SEQUENCE: 0x12, SWD_CONFIGURE: 0x13, JTAG_SEQUENCE: 0x14,
+  JTAG_CONFIGURE: 0x15, JTAG_IDCODE: 0x16, SWD_SEQUENCE: 0x1d };
 const INFO = { VENDOR: 0x01, PRODUCT: 0x02, SERIAL: 0x03, PROTOCOL: 0x04, FIRMWARE: 0x09, CAPS: 0xf0, COUNT: 0xfb, SIZE: 0xff };
 
 const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
@@ -121,6 +126,38 @@ export async function open(device) {
     }
   }
 
+  // JTAG clocks: [{ n, tms, tdi, capture }], n up to 32 → the bits captured, one number for each capture
+  async function sequenceJtag(list) {
+    const out = [];
+    for (let i = 0; i < list.length;) {
+      const req = [CMD.JTAG_SEQUENCE, 0], got = [];
+      for (; i < list.length && req[1] < 255 && req.length + 5 <= size; i++, req[1]++) {
+        const s = list[i], bytes = (s.n + 7) >> 3;
+        req.push(s.n | (s.tms ? 0x40 : 0) | (s.capture ? 0x80 : 0), ...le32(s.tdi >>> 0).slice(0, bytes));
+        if (s.capture) got.push(s.n);
+      }
+      const r = await cmd(req);
+      if (r[1] !== 0) throw new Error('CMSIS-DAP: the probe does not clock JTAG');
+      let at = 2;
+      for (const n of got) {
+        let v = 0;
+        for (let k = 0; k < (n + 7) >> 3; k++) v |= r[at++] << (8 * k);
+        out.push((n < 32 ? v & ((1 << n) - 1) : v) >>> 0);
+      }
+    }
+    return out;
+  }
+  // On JTAG the debug port differs from SWD's: its errors are cleared by writing their bits to CTRL/STAT and not
+  // through ABORT, overrun detection stays off (the probe repeats what met a WAIT), and RDBUFF reads as zero
+  let onJtag = false;
+  const DP_ERRORS = 0x32;
+  const forJtag = (t) => {
+    if (t.ap || t.read) return t;
+    if ((t.addr & 0xc) === 0) return { ...t, addr: 4, value: 0x50000000 | DP_ERRORS };
+    if ((t.addr & 0xc) === 4) return { ...t, value: (t.value & ~1) >>> 0 };
+    return t;
+  };
+
   // The values as a line-level probe would give them: an AP read carries the previous AP read's value
   let lastAp = 0;
   const ACK_OK = 1;
@@ -144,7 +181,30 @@ export async function open(device) {
       const p = id.toString(2).split('').filter((c) => c === '1').length & 1;
       await cmd([CMD.SWD_SEQUENCE, 3, 8, 0x99, 0x80 | 5, 33, ...le32(id), p]);
     },
+    // JTAG, for a chip behind an ICEPick: the debug port's identity, or undefined when none answers
+    async jtag() {
+      if (!(caps & 2)) return undefined;
+      await cmd([CMD.DISCONNECT]);
+      let id;
+      if ((await cmd([CMD.CONNECT, 2]))[1] === 2 && await icepick(jtag(sequenceJtag))) {
+        await cmd([CMD.JTAG_CONFIGURE, 2, 4, 6]);
+        const r = await cmd([CMD.JTAG_IDCODE, 0]);
+        if (r[1] === 0) id = u32(r, 2);
+      }
+      onJtag = !!id && id !== 0xffffffff;
+      if (onJtag) return id;
+      await cmd([CMD.DISCONNECT]);
+      await cmd([CMD.CONNECT, 1]);
+    },
     async transfer(list) {
+      if (!onJtag) return probe.lines(list);
+      const r = await probe.lines(list.map(forJtag));
+      if (r.ack !== ACK_OK || !list.some((t) => t.ap)) return r;
+      // JTAG has no FAULT answer: what the bus refused shows in CTRL/STAT
+      const st = await probe.lines([{ ap: false, read: true, addr: 4 }]);
+      return st.ack === ACK_OK && st.values[0] & 0x20 ? { done: 0, values: [], ack: 4 } : r;
+    },
+    async lines(list) {
       // Groups of the same idle, each split into commands that fit a packet both ways
       const values = [];
       let done = 0;
@@ -177,7 +237,7 @@ export async function open(device) {
             const t = list[at];
             if (!t.read) continue;
             const value = u32(r, v); v += 4;
-            if (t.ap) { values.push(lastAp); lastAp = value; } else values.push(value);
+            if (t.ap) { values.push(lastAp); lastAp = value; } else values.push(onJtag && (t.addr & 0xc) === 0xc ? lastAp : value);
           }
           if (ack !== ACK_OK || ok !== spans[c]) {
             return { done: at, values, ack: ack & 0x08 ? 'parity' : ack & 7 };

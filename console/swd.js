@@ -83,6 +83,8 @@ export async function attach(probe, { ap = 0 } = {}) {
       const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
       if (r.ack === 1) return r.values[0];
     }
+    // A chip with JTAG only (TI's CC13x2 and CC26x2)
+    if (probe.jtag) { const id = await probe.jtag(); if (id !== undefined) return id; }
     // Multi-drop SWD (several debug ports on one line, as on the RP2040): nothing answers until one is selected
     if (probe.targetsel) {
       for (const id of MULTIDROP) {
@@ -185,6 +187,28 @@ export async function attach(probe, { ap = 0 } = {}) {
       for (let k = 0; k < 50 && !((await read32(DHCSR)) & 0x10000); k++);
       return read32(DCRDR);
     },
+    async setReg(i, v) {
+      await write32(DCRDR, v);
+      await write32(DCRSR, 0x10000 | i);
+      for (let k = 0; k < 50 && !((await read32(DHCSR)) & 0x10000); k++);
+    },
+    // Calls a function in the halted chip (one in its ROM), interrupts held off: up to four arguments, a stack that
+    // ends at sp, a word of RAM at trap where it returns to → r0. What the registers held is lost.
+    async call(fn, args, { sp, trap, ms = 2000 }) {
+      await write32(trap, 0xbe00be00);                          // BKPT
+      for (let i = 0; i < args.length; i++) await t.setReg(i, args[i] >>> 0);
+      await t.setReg(13, sp);
+      await t.setReg(14, trap | 1);
+      await t.setReg(15, fn & ~1);
+      await t.setReg(16, 0x01000000);
+      await write32(DHCSR, KEY | 0xb);
+      await write32(DHCSR, KEY | 0x9);
+      const back = await waitHalted(ms);
+      await write32(DHCSR, KEY | 3);
+      const pc = await t.reg(15);
+      if (!back || pc !== trap) throw new Error(`the call to ${hex(fn)} did not return (pc ${hex(pc)})`);
+      return t.reg(0);
+    },
     async regs() {
       const out = {};
       for (let i = 0; i < REGS.length; i++) out[REGS[i]] = await t.reg(i);
@@ -232,6 +256,12 @@ async function identify(t) {
     const fam = STM32_FAMILIES[c[0]], kb = ((await safe(fam.flashSize)) ?? 0) & 0xffff;
     return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
+  const ti = await safe(0x50001318);                           // CC13x2, CC26x2: FCFG1 ICEPICK_DEVICE_ID, USER_ID
+  if (ti !== null && (ti & 0x0fffffff) === 0x0bb4102f) {
+    const user = (await safe(0x50001294)) ?? 0, pa = user & 0x02000000 ? 'P' : 'R', protocol = (user >>> 12) & 15;
+    const name = protocol === 15 ? `CC${user & 0x00800000 ? '1352' : '2652'}${pa}` : protocol === 9 ? 'CC2642R' : protocol === 8 ? 'CC1312R' : 'CC13x2/CC26x2';
+    return { family: 'cc26x2', name, flash: 0, flashSize: 0x58000, page: 8192 };
+  }
   const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
   if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
     const num = efr & 0xffff, msize = await safe(0x0fe0800c);
@@ -251,6 +281,7 @@ export async function deviceSerial(t) {
   const le = (w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 0xff).toString(16).toUpperCase().padStart(2, '0')).join('');
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
+  if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
 }

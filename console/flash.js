@@ -107,7 +107,36 @@ const efr32s2 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, efr32s2 };
+// CC13x2 and CC26x2: the flash is written by functions in the chip's ROM, called with the core halted. The cache is
+// off meanwhile, so that what is read back comes from the flash. The last 88 bytes of the flash are the chip's
+// configuration (CCFG): a wrong one closes the debug port at the next reset, so a sector that holds it is written
+// only with one that keeps the core's debug port open.
+const VIMS = 0x40034000, TI_RAM = { trap: 0x20000000, sp: 0x20001000, data: 0x20001000 };
+const cc26x2 = {
+  chunk: 4096,
+  check(t, pages) {
+    const last = t.chip.flash + t.chip.flashSize - t.chip.page, p = pages.get(last);
+    if (p && p[0x1fe4 + 2] !== 0xc5) throw new Error('the program has no chip configuration (CCFG) that keeps the debug port open: not written');
+  },
+  async rom(t, index, args) {
+    await t.write32(VIMS + 4, ((await t.read32(VIMS + 4)) | 3) >>> 0);       // CTL: MODE off
+    await until(t, VIMS, 0xb, 3, 'cache off');
+    const table = await t.read32(0x10000180 + 10 * 4);
+    return t.call(await t.read32(table + index * 4), args, TI_RAM);
+  },
+  async erase(t, page) {
+    const r = await this.rom(t, 5, [page]);
+    if (r) throw new Error(`the flash was not erased at 0x${page.toString(16)} (${r})`);
+  },
+  async write(t, addr, data) {
+    const w = words(data);
+    await t.write(TI_RAM.data, w);
+    const r = await this.rom(t, 6, [TI_RAM.data, addr, w.length * 4]);
+    if (r) throw new Error(`flash write error ${r} at 0x${addr.toString(16)}`);
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, efr32s2, cc26x2 };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;
@@ -130,6 +159,8 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
       i += n;
     }
   }
+  d.check?.(t, pages);
+  const chunk = d.chunk ?? 1024;
   await t.halt();
   const t0 = Date.now(), order = [...pages.keys()].sort((a, b) => a - b);
   let written = 0, done = 0, erased = false;
@@ -142,7 +173,7 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
         // Only up to the last byte that is not 0xFF: an erased flash holds 0xFF already
         let end = want.length;
         while (end > 0 && want[end - 1] === 0xffffffff) end--;
-        for (let c = 0; c < end * 4; c += 1024) await d.write(t, p0 + c, pages.get(p0).subarray(c, Math.min(c + 1024, end * 4)));
+        for (let c = 0; c < end * 4; c += chunk) await d.write(t, p0 + c, pages.get(p0).subarray(c, Math.min(c + chunk, end * 4)));
         const back = await t.read(p0, page / 4);
         const bad = want.findIndex((w, i) => w !== back[i]);
         if (bad >= 0) throw new Error(`not what was written at 0x${(p0 + bad * 4).toString(16)}`);
