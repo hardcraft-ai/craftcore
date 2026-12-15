@@ -29,6 +29,10 @@ The chip runs from its own oscillators as a restart leaves them (the core on the
   in the first leaves the second as it is. By Silicon Labs' documentation every erase of a region takes one of some
   65 000 one-time counters of the chip: plenty for work by hand, not for a test that installs in a loop. A program
   the chip already holds is not written again. The regions are left open, as closing one takes a counter too.
+- **Code runs from RAM.** The flash keeps the program, and the start copies code, constants and the vector table into
+  the 512 kB RAM (`CRAFT_CODE_IN_RAM`, on by default here). Measured on the kit: a small loop takes the same cycles
+  either way, as it fits in the cache; 100 kB of straight code runs 8 times faster from RAM (35 800 cycles against
+  286 900 from the flash).
 - What the kit came with is overwritten, its first region at least: read it out first if you want it back.
 
 ## Building
@@ -43,6 +47,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_CHIP` | `efr32mg22e224f512im40` | the part; for the SixG301 Explorer Kit `simg301m104lil` |
 | `CRAFT_LED` | `PA4` | the LED's pin, `PA4-` for one that lights low, empty for none |
 | `CRAFT_UART` | `PA5,PA6` | TX and RX pins of the UART |
+| `CRAFT_CODE_IN_RAM` | `OFF`, on a SiMG301 `ON` | copy the program into RAM at the start and run it there |
 | `CRAFT_BOARD` | `efr32mg22` | the board's name in `++fw` and `++id` |
 
 The defaults are the xG22 Explorer Kit's: LED0 on PA4, the J-Link's serial port on PA5 (TX) and PA6 (RX). With a

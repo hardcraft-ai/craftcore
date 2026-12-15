@@ -15,6 +15,7 @@
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default: the chip's family, efr32mg22 or simg301)
 #   CRAFT_LED     the LED's pin, e.g. PA4, or PA4- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PA5,PA6 (the xG22 Explorer Kit's serial port through its J-Link)
+#   CRAFT_CODE_IN_RAM  the program is kept in the flash and copied into RAM to run; on by default on a SiMG301
 #                 The LED and the UART default to the chip's Explorer Kit.
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers and Silicon Labs' device
@@ -44,6 +45,12 @@ elseif(CRAFT_CHIP MATCHES "^simg301m")
     set(KIT_UART PB2,PB0)
 else()
     message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: an EFR32MG22 part, e.g. efr32mg22e224f512im40, or a SiMG301 part, e.g. simg301m104lil")
+endif()
+option(CRAFT_CODE_IN_RAM "copy the code into RAM at the start and run it there" ${CRAFT_SERIES3})
+if(CRAFT_CODE_IN_RAM)
+    set(CODE_IN "> RAM AT > FLASH")
+else()
+    set(CODE_IN "> FLASH")
 endif()
 set(CRAFT_LED "${KIT_LED}" CACHE STRING "LED pin (PA4, or PA4- when it lights low); empty for none")
 set(CRAFT_UART "${KIT_UART}" CACHE STRING "UART TX,RX pins")
@@ -234,7 +241,7 @@ function(craft_firmware TARGET)
         ${SILABS_INCLUDE} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-efr32" CRAFT_TARGET="${CRAFT_BOARD_NAME}" CRAFT_RADIO=0
-        ${CHIP_DEFINE}=1 $<$<BOOL:${CRAFT_SERIES3}>:SL_TRUSTZONE_SECURE=1> CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS})
+        ${CHIP_DEFINE}=1 $<$<BOOL:${CRAFT_SERIES3}>:SL_TRUSTZONE_SECURE=1> $<$<BOOL:${CRAFT_CODE_IN_RAM}>:CRAFT_CODE_IN_RAM=1> CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS})
     set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=soft)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* craftcore for EFR32: the program from the start of flash, the vector table first; RAM for data, bss and the stack
+/* craftcore for EFR32: the program from the start of flash, the vector table first, its code read
+   there or copied into RAM at the start (CRAFT_CODE_IN_RAM); RAM for data, bss and the stack
    from its top. Filled in by craftcore.cmake for the chip. */
 MEMORY
 {
@@ -11,12 +12,16 @@ _estack = ORIGIN(RAM) + LENGTH(RAM);
 
 SECTIONS
 {
-    .vectors : { KEEP(*(.vectors)) } > FLASH
+    .vectors : { _svectors = .; KEEP(*(.vectors)) } > FLASH
+    .startup : { *(.startup .startup.*) . = ALIGN(4); } > FLASH
     .text : {
+        _stext = .;
         *(.text .text.*)
         *(.rodata .rodata.*)
         . = ALIGN(4);
-    } > FLASH
+        _etext = .;
+    } @CODE_IN@
+    _sitext = LOADADDR(.text);
     .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > FLASH
     _sidata = LOADADDR(.data);
     .data : {

@@ -4,12 +4,34 @@
 
 #include "efr32.h"
 
+#ifdef CRAFT_CODE_IN_RAM
+extern uint32_t _sitext, _stext, _etext;
+#endif
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 extern int main(void);
 
-void __attribute__((noreturn)) Reset_Handler(void) {
+#ifdef CRAFT_CODE_IN_RAM
+// The program's code and constants run from RAM: the flash, a chip of its own behind a cache and decryption, is only
+// read here, once. The vector table goes along, so that no interrupt goes to the flash either. This function stays
+// in the flash, and calls nothing until the code is in its place (the loops must not become a memcpy()).
+static uint32_t ram_vectors[16 + EXT_IRQ_COUNT] __attribute__((aligned(512)));
+extern const uint32_t _svectors[];
+__attribute__((noreturn, section(".startup"), optimize("no-tree-loop-distribute-patterns")))
+#else
+__attribute__((noreturn))
+#endif
+void Reset_Handler(void) {
+#ifdef CRAFT_CODE_IN_RAM
+    for (uint32_t *s = &_sitext, *d = &_stext; d < &_etext;) *d++ = *s++;
+#endif
     for (uint32_t *s = &_sidata, *d = &_sdata; d < &_edata;) *d++ = *s++;
     for (uint32_t *d = &_sbss; d < &_ebss;) *d++ = 0;
+#ifdef CRAFT_CODE_IN_RAM
+    for (unsigned i = 0; i < 16 + EXT_IRQ_COUNT; i++) ram_vectors[i] = _svectors[i];
+    SCB->VTOR = (uint32_t)ram_vectors;
+    __DSB();
+    __ISB();
+#endif
     main();
     for (;;) {}
 }
