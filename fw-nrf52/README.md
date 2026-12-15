@@ -4,6 +4,8 @@ The same device interface as on a Pico ([common/craft.h](../common/craft.h)), on
 Adafruit nRF52 UF2 bootloader: the Seeed XIAO nRF52840 (and its Sense), Adafruit's Feather nRF52840 and others
 like them. A device gets:
 
+Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
+
 - the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`;
 - `++uf2`, or a 1200 baud touch on its port, to restart into the board's bootloader: its drive takes a `.uf2`, and
   the [console](../console) installs over the bootloader's serial port from the browser;

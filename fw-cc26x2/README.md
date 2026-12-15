@@ -2,6 +2,8 @@
 
 craftcore for Texas Instruments' CC26x2 chips: the CC2652R so far, as on the CC26x2R LaunchPad.
 
+Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
+
 ## What a device gets
 
 - The line protocol on a UART (UART0, 115200 baud, 8N1). On a LaunchPad that is the first of the two serial ports of

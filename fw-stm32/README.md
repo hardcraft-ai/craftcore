@@ -3,6 +3,8 @@
 The same device interface as on a Pico ([common/craft.h](../common/craft.h)), on STM32F0 chips with USB: the
 STM32F042 (32 kB flash, 6 kB RAM) and the STM32F072 (128 kB, 16 kB). A device gets:
 
+Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
+
 - the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`;
 - `++dfu`: a restart into the chip's own USB DFU bootloader in ROM, through which the next program is installed
   (the [console](../console) does it from the browser, or `dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D x.bin`);

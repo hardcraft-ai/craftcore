@@ -3,6 +3,8 @@
 craftcore for Silicon Labs chips: the EFR32MG22 (Series 2), as on the xG22 Explorer Kit, and the SiMG301 (Series 3),
 as on the SixG301 Explorer Kit.
 
+Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
+
 ## What a device gets
 
 - The line protocol on a UART (EUART0, on a SiMG301 EUSART0; 115200 baud, 8N1). On a Silicon Labs kit that is the serial port of the kit's

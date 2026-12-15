@@ -2,6 +2,8 @@
 
 craftcore for Analog Devices' MAX32657, as on the MAX32657EVKIT.
 
+Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
+
 ## What a device gets
 
 - The line protocol on the chip's UART (115200 baud, 8N1). On the kit that is the serial port of its own J-Link: the
