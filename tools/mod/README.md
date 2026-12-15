@@ -15,7 +15,7 @@ python3 tools/mod/insmod.py PORT -r adxl367                          # error: ad
 - **Functions are found by name** when the module is loaded: craftcore's, part of the C library, and those other modules
   export. A name nobody has is refused by that name. Functions only, not variables.
 - **Dependencies are the calls.** A module whose functions another one calls stays until that one is gone.
-- **The hardware is the same everywhere**: pins, their edges, I2C and SPI by [common/hal.h](../../common/hal.h), on every
+- **The hardware is the same everywhere**: pins, their edges, timers, I2C, SPI, a UART, analog inputs and PWM by [common/hal.h](../../common/hal.h), on every
   chip craftcore runs on. Two drivers that name the same two pins share the I2C bus. What a module took (pins, buses,
   interrupts) is free again when it is taken out.
 - **Neither the board nor the chip is in the module.** Pins and addresses are arguments, so one file serves every chip with
@@ -37,7 +37,8 @@ loader fills in.
 ## What it does not do yet
 
 - Interrupts of its own, other than a pin's edges: a module works from `poll`, its commands and `craft_pin_watch()`.
-- The chip's own I2C and SPI parts: both are made of pins, at some 100 kHz and a few hundred kHz. No ADC, PWM or UART yet.
+- The chip's own I2C part: I2C is made of pins, at some 100 kHz. Which pins have an analog input, PWM, the UART and the
+  fast SPI on each chip: the `NOTES.md` of its `fw-*` folder.
 - Keeping modules in the flash, and starting them from there.
 - Signatures. Modules are taken only from a trusted link (USB, the probe's serial port), not over the network; the
   CRC finds damage, not intent. A module can do anything the program can: there is no protection between them.

@@ -34,12 +34,13 @@ function(craft_firmware TARGET)
     endif()
 
     # The line protocol, the commands and the identity are common/ (shared with fw-stm32); the rest is the Pico's
-    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_FW}/src/hal.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
+    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_FW}/src/hal.c ${CRAFTCORE_FW}/src/periph.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_FW}/src ${CRAFTCORE_FW}/boot ${CRAFTCORE_FW}/config)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}"
         CRAFT_FW="fw-pico"
         CRAFT_HAL_WAIT_US=1
+        CRAFT_UARTS=2
         CRAFT_TARGET="${PICO_BOARD}"
         CRAFT_RADIO=${RADIO}
         CRAFT_BOOTLOADER=${BOOTLOADER}
@@ -54,7 +55,8 @@ function(craft_firmware TARGET)
         set_target_properties(${TARGET} PROPERTIES CRAFT_CPU
             "-mcpu=cortex-m33;-mthumb;-march=armv8-m.main+fp+dsp;-mfloat-abi=softfp")
     endif()
-    target_link_libraries(${TARGET} pico_stdlib pico_flash pico_unique_id hardware_watchdog)
+    target_link_libraries(${TARGET} pico_stdlib pico_flash pico_unique_id hardware_watchdog
+        hardware_adc hardware_pwm hardware_spi hardware_uart hardware_timer hardware_irq hardware_clocks)
     if(RADIO)
         # The console, served by the device itself at http://NAME.local/ (src/web.c): gzipped into a header
         find_package(Python3 REQUIRED COMPONENTS Interpreter)

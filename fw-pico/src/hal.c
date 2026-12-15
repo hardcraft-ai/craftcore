@@ -24,6 +24,7 @@ void craft_pin_mode(int pin, int mode) {
 void craft_pin_write(int pin, bool high) { gpio_put((uint)pin, high); }
 bool craft_pin_read(int pin) { return gpio_get((uint)pin); }
 void craft_wait_us(uint32_t us) { busy_wait_us(us); }
+uint32_t craft_us(void) { return time_us_32(); }
 
 static void edge(uint pin, uint32_t events) { (void)events; craft_hal_edge((int)pin); }
 

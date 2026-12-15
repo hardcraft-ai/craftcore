@@ -118,7 +118,7 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
-        ${CRAFTCORE_NRF52}/src/nrf52.c ${CRAFTCORE_NRF52}/src/hal.c)
+        ${CRAFTCORE_NRF52}/src/nrf52.c ${CRAFTCORE_NRF52}/src/hal.c ${CRAFTCORE_NRF52}/src/periph.c)
     set(USB_SRC ${CRAFTCORE_NRF52}/src/usb.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)

@@ -1,17 +1,45 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "craft.h"
 #include "hal.h"
 
 #define PROGRAM 1           // in owner[]: 0 free, 1 the program, 2 and up the modules
 #define WATCHES 8
 #define BUSES   4
 #define DEVICES 6
+#define TIMERS  4
+#ifndef CRAFT_UARTS
+#define CRAFT_UARTS 1
+#endif
+#define RING    128         // of a UART, a power of two
 
 uint8_t craft_hal_owner;
 static uint8_t owner[CRAFT_PINS];
 
 static struct { void (*volatile fn)(void *); void *arg; int8_t pin; } watch[WATCHES];
 static struct { int8_t sda, scl; uint16_t half; uint32_t users; } bus[BUSES];          // users: a bit for each owner
-static struct { int8_t sck, mosi, miso, cs; uint8_t mode, owner; uint16_t half; } dev[DEVICES];    // owner 0: free
+static struct { int8_t sck, mosi, miso, cs; uint8_t mode, owner; uint16_t half; int8_t port;
+                uint32_t hz; } dev[DEVICES];                                       // owner 0: free; port -1: by the pins
+
+static struct { void (*fn)(void *); void *arg; uint32_t at, every; uint8_t owner; } timer[TIMERS];
+static struct { int8_t tx, rx; uint8_t owner; volatile uint8_t head, tail; uint8_t ring[RING]; } uart[CRAFT_UARTS];
+static uint32_t pwm[(CRAFT_PINS + 31) / 32];            // the pins that have it
+
+static inline uint32_t lock(void) {
+    uint32_t s;
+#ifdef __riscv
+    __asm volatile("csrrci %0, mstatus, 8" : "=r"(s));
+#else
+    __asm volatile("mrs %0, primask\n cpsid i" : "=r"(s) :: "memory");
+#endif
+    return s;
+}
+static inline void unlock(uint32_t s) {
+#ifdef __riscv
+    __asm volatile("csrs mstatus, %0" :: "r"(s & 8));
+#else
+    __asm volatile("msr primask, %0" :: "r"(s) : "memory");
+#endif
+}
 
 // ---- pins
 
@@ -24,6 +52,7 @@ bool craft_pin_take(int pin) {
 void craft_pin_give(int pin) {
     if (pin < 0 || pin >= CRAFT_PINS || !owner[pin]) return;
     craft_pin_watch(pin, 0, NULL, NULL);
+    craft_pwm(pin, 0, 0);
     craft_pin_mode(pin, CRAFT_PIN_IN);
     owner[pin] = 0;
 }
@@ -64,6 +93,13 @@ void craft_wait_us(uint32_t us) {
         last = now;
         left = gone >= left ? 0 : left - gone;
     }
+}
+uint32_t craft_us(void) {
+    volatile uint32_t *const systick = (volatile uint32_t *)0xe000e010u, *const icsr = (volatile uint32_t *)0xe000ed04u;
+    uint32_t s = lock(), ms = craft_ms(), v = systick[2];
+    if (*icsr & 1u << 26) { v = systick[2]; ms++; }     // it has started over, and its interrupt waits
+    unlock(s);
+    return ms * 1000 + (systick[1] - v) / ((systick[1] + 1) / 1000);
 }
 #endif
 
@@ -197,19 +233,24 @@ void craft_spi_close(int d) {
     if (d < 0 || d >= DEVICES || !dev[d].owner) return;
     dev[d].owner = 0;
     craft_pin_give(dev[d].cs);
+    if (dev[d].port >= 0 && !spi_has(dev[d].sck)) craft_hal_spi_close(dev[d].port);
     if (!spi_has(dev[d].sck)) craft_pin_give(dev[d].sck);
     if (dev[d].mosi >= 0 && !spi_has(dev[d].mosi)) craft_pin_give(dev[d].mosi);
     if (dev[d].miso >= 0 && !spi_has(dev[d].miso)) craft_pin_give(dev[d].miso);
 }
 
 int craft_spi_open(int sck, int mosi, int miso, int cs, int mode, uint32_t hz) {
-    int d = -1;
+    int d = -1, port = -1;
     for (int i = DEVICES - 1; i >= 0; i--) if (!dev[i].owner) d = i;
     if (d < 0 || sck < 0 || (mosi < 0 && miso < 0)) return -1;
-    for (int i = 0; i < DEVICES; i++)                   // with another device: the same three pins, or none of them
-        if (dev[i].owner && dev[i].sck == sck && (dev[i].mosi != mosi || dev[i].miso != miso)) return -1;
+    for (int i = 0; i < DEVICES; i++) {                 // with another device: the same three pins, or none of them
+        if (!dev[i].owner || dev[i].sck != sck) continue;
+        if (dev[i].mosi != mosi || dev[i].miso != miso) return -1;
+        port = dev[i].port;
+    }
     if (!craft_pin_take(cs)) return -1;
-    if (!spi_has(sck)) {
+    const bool first = !spi_has(sck);
+    if (first) {
         bool a = craft_pin_take(sck), b = a && (mosi < 0 || craft_pin_take(mosi));
         if (!b || !(miso < 0 || craft_pin_take(miso))) {
             if (b && mosi >= 0) craft_pin_give(mosi);
@@ -221,13 +262,16 @@ int craft_spi_open(int sck, int mosi, int miso, int cs, int mode, uint32_t hz) {
     dev[d].sck = (int8_t)sck; dev[d].mosi = (int8_t)mosi; dev[d].miso = (int8_t)miso; dev[d].cs = (int8_t)cs;
     dev[d].mode = (uint8_t)mode;
     dev[d].half = hz >= 500000 ? 0 : half(hz);          // from there on as fast as the pins turn
+    dev[d].hz = hz;
     dev[d].owner = (uint8_t)(craft_hal_owner + PROGRAM);
     craft_pin_write(cs, true);
     craft_pin_mode(cs, CRAFT_PIN_OUT);
+    if (!first) { dev[d].port = (int8_t)port; return d; }
     craft_pin_write(sck, mode & 2);
     craft_pin_mode(sck, CRAFT_PIN_OUT);
     if (mosi >= 0) { craft_pin_write(mosi, false); craft_pin_mode(mosi, CRAFT_PIN_OUT); }
     if (miso >= 0) craft_pin_mode(miso, CRAFT_PIN_UP);
+    dev[d].port = (int8_t)craft_hal_spi_open(sck, mosi, miso);
     return d;
 }
 
@@ -238,6 +282,13 @@ void craft_spi(int d, const void *tx, void *rx, size_t n) {
     const int sck = dev[d].sck, mosi = dev[d].mosi, miso = dev[d].miso;
     const bool idle = dev[d].mode & 2, late = dev[d].mode & 1;
     const uint16_t h = dev[d].half;
+    if (dev[d].port >= 0) {
+        craft_hal_spi_set(dev[d].port, dev[d].mode, dev[d].hz ? dev[d].hz : 100000);
+        craft_pin_write(dev[d].cs, false);
+        craft_hal_spi(dev[d].port, p, q, n);
+        craft_pin_write(dev[d].cs, true);
+        return;
+    }
     craft_pin_write(sck, idle);                         // another device on these pins may use another mode
     craft_pin_write(dev[d].cs, false);
     pause(h);
@@ -258,7 +309,135 @@ void craft_spi(int d, const void *tx, void *rx, size_t n) {
     craft_pin_write(dev[d].cs, true);
 }
 
+// ---- timers: the platform's one alarm, for the nearest of them. It is asked for 50 ms at most, the reach of a timer
+// of 16 bits
+
+static void arm(void) {                                 // with the interrupts held
+    uint32_t now = craft_us(), next = 0;
+    for (int i = 0; i < TIMERS; i++) {
+        if (!timer[i].fn) continue;
+        int32_t left = (int32_t)(timer[i].at - now);
+        uint32_t us = left < 2 ? 2 : left > 50000 ? 50000 : (uint32_t)left;
+        if (!next || us < next) next = us;
+    }
+    if (next) craft_hal_alarm(next);
+}
+
+void craft_hal_alarmed(void) {
+    for (int i = 0; i < TIMERS; i++) {
+        uint32_t s = lock(), now = craft_us();
+        void (*fn)(void *) = timer[i].fn, *arg = timer[i].arg;
+        if (fn && (int32_t)(now - timer[i].at) < 0) fn = NULL;
+        if (fn && !timer[i].every) timer[i].fn = NULL;
+        if (fn) timer[i].at += timer[i].every;
+        if (fn && (int32_t)(now - timer[i].at) > 0) timer[i].at = now + timer[i].every;     // too late for the next one
+        unlock(s);
+        if (fn) fn(arg);
+    }
+    uint32_t s = lock();
+    arm();
+    unlock(s);
+}
+
+int craft_timer(uint32_t us, bool every, void (*fn)(void *), void *arg) {
+    int t = -1;
+    if (!fn || us < 50 || us > 2000000000u) return -1;
+    uint32_t s = lock();
+    for (int i = TIMERS - 1; i >= 0; i--) if (!timer[i].fn) t = i;
+    if (t >= 0) {
+        timer[t].at = craft_us() + us;
+        timer[t].every = every ? us : 0;
+        timer[t].arg = arg;
+        timer[t].owner = craft_hal_owner;
+        timer[t].fn = fn;
+        arm();
+    }
+    unlock(s);
+    return t;
+}
+void craft_timer_stop(int t) { if (t >= 0 && t < TIMERS) timer[t].fn = NULL; }
+
+// ---- the UART
+
+void craft_hal_uart_in(int u, uint8_t c) {
+    uint8_t next = (uint8_t)((uart[u].head + 1) % RING);
+    if (next == uart[u].tail) return;                   // full: the newest is lost
+    uart[u].ring[uart[u].head] = c;
+    uart[u].head = next;
+}
+
+int craft_uart_open(int tx, int rx, uint32_t baud) {
+    if ((tx < 0 && rx < 0) || !baud || (tx >= 0 && !craft_pin_take(tx))) return -1;
+    if (rx >= 0 && !craft_pin_take(rx)) { craft_pin_give(tx); return -1; }
+    if (tx >= 0) { craft_pin_write(tx, true); craft_pin_mode(tx, CRAFT_PIN_OUT); }
+    if (rx >= 0) craft_pin_mode(rx, CRAFT_PIN_UP);
+    int u = craft_hal_uart_open(tx, rx, baud);
+    if (u < 0) { craft_pin_give(tx); craft_pin_give(rx); return -1; }
+    uart[u].tx = (int8_t)tx;
+    uart[u].rx = (int8_t)rx;
+    uart[u].tail = uart[u].head;
+    uart[u].owner = (uint8_t)(craft_hal_owner + PROGRAM);
+    return u;
+}
+
+void craft_uart_close(int u) {
+    if (u < 0 || u >= CRAFT_UARTS || !uart[u].owner) return;
+    craft_hal_uart_close(u);
+    uart[u].owner = 0;
+    craft_pin_give(uart[u].tx);
+    craft_pin_give(uart[u].rx);
+}
+
+void craft_uart_write(int u, const void *data, size_t n) {
+    const uint8_t *p = data;
+    if (u < 0 || u >= CRAFT_UARTS || !uart[u].owner || uart[u].tx < 0) return;
+    while (n--) craft_hal_uart_out(u, *p++);
+}
+
+size_t craft_uart_read(int u, void *to, size_t max) {
+    uint8_t *p = to;
+    size_t n = 0;
+    if (u < 0 || u >= CRAFT_UARTS || !uart[u].owner) return 0;
+    while (n < max && uart[u].tail != uart[u].head) {
+        p[n++] = uart[u].ring[uart[u].tail];
+        uart[u].tail = (uint8_t)((uart[u].tail + 1) % RING);
+    }
+    return n;
+}
+
+// ---- analog
+
+int craft_adc(int pin) { return pin < 0 || pin >= CRAFT_PINS || !owner[pin] ? -1 : craft_hal_adc(pin); }
+
+bool craft_pwm(int pin, uint32_t hz, uint32_t duty) {
+    if (pin < 0 || pin >= CRAFT_PINS || !owner[pin]) return false;
+    uint32_t *const w = &pwm[pin / 32], bit = 1u << pin % 32;
+    if (!hz) {
+        if (*w & bit) craft_hal_pwm(pin, 0, 0);
+        *w &= ~bit;
+        return true;
+    }
+    if (!craft_hal_pwm(pin, hz, duty > 65535 ? 65535 : duty)) return false;
+    *w |= bit;
+    return true;
+}
+
+// ---- for a chip without the part
+
+#define WEAK __attribute__((weak))
+WEAK int craft_hal_adc(int pin) { (void)pin; return -1; }
+WEAK bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty) { (void)pin; (void)hz; (void)duty; return false; }
+WEAK int craft_hal_uart_open(int tx, int rx, uint32_t baud) { (void)tx; (void)rx; (void)baud; return -1; }
+WEAK void craft_hal_uart_close(int u) { (void)u; }
+WEAK void craft_hal_uart_out(int u, uint8_t c) { (void)u; (void)c; }
+WEAK int craft_hal_spi_open(int sck, int mosi, int miso) { (void)sck; (void)mosi; (void)miso; return -1; }
+WEAK void craft_hal_spi_close(int port) { (void)port; }
+WEAK void craft_hal_spi_set(int port, int mode, uint32_t hz) { (void)port; (void)mode; (void)hz; }
+WEAK void craft_hal_spi(int port, const uint8_t *tx, uint8_t *rx, size_t n) { (void)port; (void)tx; (void)rx; (void)n; }
+
 void craft_hal_release(uint8_t who) {
+    for (int i = 0; i < TIMERS; i++) if (timer[i].fn && timer[i].owner == who) timer[i].fn = NULL;
+    for (int i = 0; i < CRAFT_UARTS; i++) if (uart[i].owner == who + PROGRAM) craft_uart_close(i);
     for (int i = 0; i < BUSES; i++) if (bus[i].users) i2c_leave(i, who);
     for (int i = 0; i < DEVICES; i++) if (dev[i].owner == who + PROGRAM) craft_spi_close(i);
     for (int i = 0; i < CRAFT_PINS; i++) if (owner[i] == who + PROGRAM) craft_pin_give(i);

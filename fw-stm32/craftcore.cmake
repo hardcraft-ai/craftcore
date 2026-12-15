@@ -86,12 +86,13 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_STM32}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_STM32}/src/startup.c ${CRAFTCORE_STM32}/src/stm32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_STM32}/src/hal.c ${CRAFTCORE_STM32}/src/usb.c
+        ${CRAFTCORE_STM32}/src/startup.c ${CRAFTCORE_STM32}/src/stm32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_STM32}/src/hal.c ${CRAFTCORE_STM32}/src/periph.c ${CRAFTCORE_STM32}/src/usb.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/st/stm32_fsdev/dcd_stm32_fsdev.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_STM32}/src ${TUSB}
         ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include ${cmsis_f0_SOURCE_DIR}/Include)
     target_compile_definitions(${TARGET} PRIVATE
+        CRAFT_UARTS=2
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-stm32" CRAFT_TARGET="${CRAFT_BOARD_NAME}" CRAFT_RADIO=0
         ${CHIP_DEFINE} CRAFT_SYSMEM=${CHIP_SYSMEM} CRAFT_DFU_EMPTY=${CHIP_DFU_EMPTY} CRAFT_PAGE=${CHIP_PAGE}
         CFG_TUSB_MCU=OPT_MCU_STM32F0 ${LED_DEFS})

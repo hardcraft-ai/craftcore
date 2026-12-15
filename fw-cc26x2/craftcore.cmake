@@ -145,7 +145,7 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/ieee154.c
-        ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_CC26X2}/src/hal.c ${CRAFTCORE_CC26X2}/src/radio154.c
+        ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_CC26X2}/src/hal.c ${CRAFTCORE_CC26X2}/src/periph.c ${CRAFTCORE_CC26X2}/src/radio154.c
         ${TI_DIR}/rf_patches/rf_patch_cpe_ieee_802_15_4.c
         ${TI_DIR}/driverlib/setup.c ${TI_DIR}/driverlib/setup_rom.c ${TI_DIR}/driverlib/chipinfo.c ${TI_DIR}/driverlib/aux_sysif.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_CC26X2}/src

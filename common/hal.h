@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The hardware as drivers see it, the same on every chip craftcore runs on: pins, their edges, I2C and SPI. A driver
-// written to this runs on all of them, compiled in or as a module (mod.h).
+// The hardware as drivers see it, the same on every chip craftcore runs on: pins and their edges, timers, I2C, SPI, a
+// UART, analog voltages and PWM. A driver written to this runs on all of them, compiled in or as a module (mod.h).
 //
-// A platform gives the pins (src/hal.c of each fw-*); I2C and SPI are made of pins here (hal.c), on any of them.
+// Pins, timers, I2C and SPI work on every chip and any pins. A UART, analog inputs and PWM need a part of the chip, and
+// often certain pins: what is not there says so. Which pins do what on each chip: fw-*/NOTES.md.
+//
+// A platform gives small functions (src/hal.c and src/periph.c of each fw-*); the rest is here (hal.c).
 //
 // Who takes a pin has it alone, until he gives it back. What a module took comes back by itself when it is taken out.
 #pragma once
@@ -47,6 +50,28 @@ void craft_spi_close(int dev);
 // Sends and receives n bytes, most significant bit first, with cs low; tx NULL sends zeros, rx NULL forgets
 void craft_spi(int dev, const void *tx, void *rx, size_t n);
 
+// ---- time
+
+uint32_t craft_us(void);                    // microseconds, all 32 bits used: compare by subtraction
+// Calls fn after us microseconds (50 or more), again and again if every, in the interrupt. A number for stop, or -1.
+// For steady work, not for exact pulses: another interrupt may hold it up.
+int craft_timer(uint32_t us, bool every, void (*fn)(void *arg), void *arg);
+void craft_timer_stop(int timer);
+
+// ---- a UART: 8 data bits, no parity, one stop bit. What comes in waits for craft_uart_read(), up to 127 bytes.
+
+int craft_uart_open(int tx, int rx, uint32_t baud);     // -1: no UART left, or not on these pins; either may be -1
+void craft_uart_close(int uart);
+void craft_uart_write(int uart, const void *data, size_t n);    // returns when the last byte is on its way
+size_t craft_uart_read(int uart, void *to, size_t max);         // how many there were, 0 to max; does not wait
+
+// ---- analog, on a pin the caller has
+
+int craft_adc(int pin);                     // millivolts, or -1: the pin has no analog input
+// PWM, duty 0 (low) to 65535 (high). False: not on this pin, or none left. Pins that share a timer share its frequency: the
+// latest asked counts for all. craft_pin_give(), or hz 0, ends it.
+bool craft_pwm(int pin, uint32_t hz, uint32_t duty);
+
 // ---- between hal.c, the module loader and the platforms
 
 extern uint8_t craft_hal_owner;             // on whose behalf things are taken now: 0 the program, n module slot n - 1
@@ -54,3 +79,17 @@ void craft_hal_release(uint8_t owner);      // gives back all it has
 // What a platform gives, besides craft_pin(), _mode(), _write() and _read():
 bool craft_hal_edges(int pin, int edges);   // the pin's interrupt; its handler calls craft_hal_edge(pin)
 void craft_hal_edge(int pin);
+void craft_hal_alarm(uint32_t us);          // once, 2 to 50000 us from now; its interrupt calls craft_hal_alarmed()
+void craft_hal_alarmed(void);
+// Those below only where the chip has the part; hal.c has others that say no
+int craft_hal_adc(int pin);
+bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty);        // hz 0: ends it
+int craft_hal_uart_open(int tx, int rx, uint32_t baud);         // 0 to CRAFT_UARTS - 1, or -1
+void craft_hal_uart_close(int uart);
+void craft_hal_uart_out(int uart, uint8_t c);
+void craft_hal_uart_in(int uart, uint8_t c);                    // from the interrupt
+// SPI by the chip's own part: a port for these pins, or -1, and then hal.c turns the pins itself. The select pin is hal.c's.
+int craft_hal_spi_open(int sck, int mosi, int miso);
+void craft_hal_spi_close(int port);
+void craft_hal_spi_set(int port, int mode, uint32_t hz);         // before the device is selected
+void craft_hal_spi(int port, const uint8_t *tx, uint8_t *rx, size_t n);

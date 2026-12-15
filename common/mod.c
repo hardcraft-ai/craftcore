@@ -73,6 +73,8 @@ static const craft_sym_t kernel[] = {
     CRAFT_SYM(craft_pin_write), CRAFT_SYM(craft_pin_read), CRAFT_SYM(craft_pin_watch), CRAFT_SYM(craft_wait_us),
     CRAFT_SYM(craft_i2c_open), CRAFT_SYM(craft_i2c_close), CRAFT_SYM(craft_i2c),
     CRAFT_SYM(craft_spi_open), CRAFT_SYM(craft_spi_close), CRAFT_SYM(craft_spi), CRAFT_SYM(craft_arg_pin),
+    CRAFT_SYM(craft_us), CRAFT_SYM(craft_timer), CRAFT_SYM(craft_timer_stop), CRAFT_SYM(craft_adc), CRAFT_SYM(craft_pwm),
+    CRAFT_SYM(craft_uart_open), CRAFT_SYM(craft_uart_close), CRAFT_SYM(craft_uart_write), CRAFT_SYM(craft_uart_read),
     CRAFT_SYM(memcpy), CRAFT_SYM(memmove), CRAFT_SYM(memset), CRAFT_SYM(memcmp), CRAFT_SYM(strlen), CRAFT_SYM(strcmp),
     CRAFT_SYM(strncmp), CRAFT_SYM(strchr), CRAFT_SYM(strcpy), CRAFT_SYM(strncpy), CRAFT_SYM(strcat),
     CRAFT_SYM(strtol), CRAFT_SYM(strtoul), CRAFT_SYM(atoi), CRAFT_SYM(snprintf),

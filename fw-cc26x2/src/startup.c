@@ -28,6 +28,8 @@ void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void UART0_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void GPT0A_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void UART1_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 void GPIO_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 typedef void (*vector_t)(void);
@@ -39,6 +41,7 @@ __attribute__((section(".vectors"), used)) static const vector_t vectors[NUM_INT
     [INT_AON_GPIO_EDGE] = GPIO_IRQHandler,
     [INT_UART0_COMB] = UART0_IRQHandler,
     [INT_UART0_COMB + 1 ... NUM_INTERRUPTS - 1] = Default_Handler,
+    [INT_GPT0A] = GPT0A_IRQHandler, [INT_UART1_COMB] = UART1_IRQHandler,
 };
 
 // The configuration, word by word in its order in the flash. A field not named keeps the bits of erased flash, which

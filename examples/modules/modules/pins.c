@@ -7,6 +7,11 @@
 //   ++i2c SDA SCL                      the addresses that answer on those two pins
 //   ++i2c SDA SCL ADDR HEX [N]         write the bytes to the device (hex), then read N
 //   ++spi SCK MOSI MISO CS HEX [MODE]  send the bytes, and what came back; - for a pin that is not there
+//   ++adc PIN                          millivolts
+//   ++pwm PIN HZ PERCENT               PWM; HZ 0 ends it
+//   ++freq PIN                         edges, highs and time of what the pin does in a tenth of a second: Hz and percent high
+//   ++uart TX RX BAUD TEXT             sends the text, and shows what came in meanwhile; - for a pin that is not there
+//   ++ticks US                         a timer every US microseconds: how many times it came in a second
 //   ++free PIN                         give a pin back
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,6 +138,61 @@ static void spi(void) {
     hex(d, n);
 }
 
+static void adc(void) {
+    int p = craft_pin(word[0]);
+    if (take(p)) craft_reply_int(craft_adc(p));
+}
+
+static void pwm(void) {
+    int p = craft_pin(word[0]);
+    if (!take(p)) return;
+    if (!craft_pwm(p, (uint32_t)atoi(word[1]), (uint32_t)atoi(word[2]) * 65535 / 100)) craft_reply("error: no PWM there\n");
+    else craft_reply_int(atoi(word[2]));
+}
+
+static void freq(void) {
+    int p = craft_pin(word[0]);
+    char b[32];
+    if (!take(p)) return;
+    uint32_t t = craft_us(), n = 0, high = 0, ups = 0;
+    bool was = craft_pin_read(p);
+    while (craft_us() - t < 100000) {
+        bool now = craft_pin_read(p);
+        ups += now && !was;
+        high += now;
+        was = now;
+        n++;
+    }
+    snprintf(b, sizeof b, "%lu Hz %lu%%\n", (unsigned long)ups * 10, (unsigned long)((high * 100 + n / 2) / n));
+    craft_reply(b);
+}
+
+static void uart(void) {
+    char in[40];
+    int u = craft_uart_open(craft_pin(word[0]), craft_pin(word[1]), (uint32_t)atoi(word[2]));
+    if (u < 0) { craft_reply("error: no UART for these pins\n"); return; }
+    craft_wait_us(1000);
+    craft_uart_read(u, in, sizeof in);                  // what the line did while it came up
+    craft_uart_write(u, word[3], strlen(word[3]));
+    craft_wait_us(100000);
+    size_t n = craft_uart_read(u, in, sizeof in - 1);
+    in[n] = 0;
+    craft_uart_close(u);
+    craft_reply(in);
+    craft_reply("\n");
+}
+
+static void ticks(void) {
+    static volatile uint32_t n;
+    n = 0;
+    int t = craft_timer((uint32_t)atoi(word[0]), true, edge, (void *)&n);
+    if (t < 0) { craft_reply("error: no such timer\n"); return; }
+    uint32_t from = craft_ms();
+    while (craft_ms() - from < 1000) {}
+    craft_timer_stop(t);
+    craft_reply_int((int)n);
+}
+
 static bool command(const char *line) {
     const char *a;
     if (craft_is_cmd(line, "pin", &a)) { split(a); pin(); }
@@ -140,6 +200,11 @@ static bool command(const char *line) {
     else if (craft_is_cmd(line, "pulse", &a)) { split(a); pulse(); }
     else if (craft_is_cmd(line, "i2c", &a)) i2c(split(a));
     else if (craft_is_cmd(line, "spi", &a)) { split(a); spi(); }
+    else if (craft_is_cmd(line, "adc", &a)) { split(a); adc(); }
+    else if (craft_is_cmd(line, "pwm", &a)) { split(a); pwm(); }
+    else if (craft_is_cmd(line, "freq", &a)) { split(a); freq(); }
+    else if (craft_is_cmd(line, "uart", &a)) { split(a); uart(); }
+    else if (craft_is_cmd(line, "ticks", &a)) { split(a); ticks(); }
     else if (craft_is_cmd(line, "free", &a)) {
         int p;
         split(a);
@@ -150,6 +215,7 @@ static bool command(const char *line) {
     return true;
 }
 
-CRAFT_MODULE(pins, "0.1.0", .command = command,
+CRAFT_MODULE(pins, "0.2.0", .command = command,
              .help = "++pin PIN [0|1|in|up|down]  ++edges PIN [up|down]  ++pulse PIN US  ++i2c SDA SCL [ADDR HEX N]  "
-                     "++spi SCK MOSI MISO CS HEX [MODE]  ++free PIN\n")
+                     "++spi SCK MOSI MISO CS HEX [MODE]  ++adc PIN  ++pwm PIN HZ PERCENT  ++freq PIN  ++uart TX RX BAUD TEXT  "
+                     "++ticks US  ++free PIN\n")
