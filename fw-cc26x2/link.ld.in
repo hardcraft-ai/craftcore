@@ -19,6 +19,7 @@ SECTIONS
         . = ALIGN(4);
     } > FLASH
     .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > FLASH
+    .eh_frame : { KEEP(*(.eh_frame .eh_frame.*)) } > FLASH       /* named, so that no linker puts it by the CCFG */
     _sidata = LOADADDR(.data);
     .data : {
         _sdata = .;

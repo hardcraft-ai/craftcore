@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -183,7 +183,7 @@
     </div>
     <p class="muted">Any board, with or without a bootloader: a J-Link or a CMSIS-DAP probe (a Pico running a CMSIS-DAP
       firmware, for one) on its SWD pins, ground and supply sense. The page reads the chip's identity and writes its flash
-      through the debug port: nRF52, STM32F0 and EFR32 Series 2 so far. Pages that already hold the program are left as they are.</p>
+      through the debug port: nRF52, STM32F0, EFR32 Series 2 and TI's CC26x2 so far. Pages that already hold the program are left as they are.</p>
 
     <h2>Any serial device</h2>
     <p class="muted">A USB serial adapter (FTDI, CP210x, CH340) wired to a board's UART works too: set its speed in the list above
@@ -711,7 +711,7 @@ function compiler() {
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
 // Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
-const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') ? 'efr32' : 'pico');
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : 'pico');
 const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
 let shownBoard = board();
 $('board').onchange = async () => {
@@ -762,7 +762,7 @@ async function buildNow() {
     $('buildinfo').textContent = `built: ${Math.round(r.size / 1024)} kB, compile ${ms(t.compile)}, link ${ms(t.link)}`;
     log(`built for the ${$('board').selectedOptions[0].text} in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${r.size} bytes (compile ${ms(t.compile)}, link ${ms(t.link)})`, 'i');
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
-    const file = r.uf2 ? ['uf2', r.uf2] : ['bin', r.bin];
+    const file = r.uf2 ? ['uf2', r.uf2] : r.hex ? ['hex', r.hex] : ['bin', r.bin];
     $('dl').href = URL.createObjectURL(new Blob([file[1]])); $('dl').download = `main-${board()}.${file[0]}`; $('dl').textContent = '.' + file[0]; $('dl').hidden = false;
     built = { ...r, board: board() };
     return built;

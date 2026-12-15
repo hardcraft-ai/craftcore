@@ -234,15 +234,16 @@ async function installNrf52(ctx, r) {
 async function installProbe(ctx, r) {
   const t = ctx.target;
   if (!t) throw new Error('connect the board\'s debug probe first');
-  if (!r.bin) throw new Error('this build has no plain program to write through a probe');
-  const c = t.chip, base = r.base ?? 0;
-  if (c.flashSize && (base < c.flash || base + r.bin.length > c.flash + c.flashSize)) {
+  const pieces = r.pieces ?? (r.bin && [[r.base ?? 0, r.bin]]);
+  if (!pieces) throw new Error('this build has no plain program to write through a probe');
+  const c = t.chip, base = pieces[0][0], end = Math.max(...pieces.map(([a, b]) => a + b.length));
+  if (c.flashSize && (base < c.flash || end > c.flash + c.flashSize)) {
     throw new Error(`the probe is on ${c.name}, whose flash is 0x${c.flash.toString(16)}..0x${(c.flash + c.flashSize).toString(16)}: this program is for 0x${base.toString(16)}. Is it the right probe, and the right board?`);
   }
   const flash = await import('./flash.js');
   const t0 = performance.now();
   ctx.status('writing…'); ctx.progress(0);
-  const w = await flash.program(t, [[base, r.bin]], { progress: ctx.progress });
+  const w = await flash.program(t, pieces, { progress: ctx.progress });
   await t.reset();
   ctx.log(`written: ${w.written} of ${w.pages} pages changed in ${secs(t0)} s; the program runs`, 'i');
   ctx.status(`written in ${secs(t0)} s`);
@@ -251,7 +252,7 @@ async function installProbe(ctx, r) {
 
 // How a board takes its program, for the page to say
 export function method(chip, viaProbe = false) {
-  if (chip === 'efr32' || viaProbe) return 'probe';
+  if (chip === 'efr32' || chip === 'cc26x2' || viaProbe) return 'probe';
   return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
 }
 

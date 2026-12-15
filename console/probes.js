@@ -46,13 +46,13 @@ export function kindOf(d) {
 
 // What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
 // shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
-export const KIT_PROBE = { efr32mg22: 'J-Link OB', nrf52dk: 'J-Link' };
+export const KIT_PROBE = { efr32mg22: 'J-Link OB', nrf52dk: 'J-Link', cc2652: 'XDS110' };
 const KIT_MORE = {
   nrf52dk: ' Other J-Links show as “J-Link” too: when there are several, pick one, and the page says which chip it found.',
 };
 // Said when a probe picked for a dev kit finds no chip: it may be another probe of the same name
 export function notTheKit(board, d) {
-  if (!KIT_PROBE[board] || kindOf(d) === 'J-Link on a dev kit') return '';
+  if (!KIT_PROBE[board] || /on a (dev kit|LaunchPad)$/.test(kindOf(d))) return '';
   return ` This ${d.productName || 'probe'} (${serialOf(d)}) is a probe of its own, not the kit's: choose “Another probe…” and pick another “${KIT_PROBE[board]}” in the browser's list.`;
 }
 export function chooserHint(board) {

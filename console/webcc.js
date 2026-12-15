@@ -253,7 +253,7 @@ function elfToBin(elf) {
   const base = Math.min(...parts.map((p) => p[0])), end = Math.max(...parts.map(([a, d]) => a + d.length));
   const bin = new Uint8Array(end - base);
   for (const [a, d] of parts) bin.set(d, a - base);
-  return { base, bin };
+  return { base, bin, parts };
 }
 
 // ---------------------------------------------------------------- packing, as tools/fwimage.py does
@@ -301,7 +301,37 @@ function absolute() {
   return b;
 }
 function withAbsolute(u) { const out = new Uint8Array(512 + u.length); out.set(absolute()); out.set(u, 512); return out; }
-async function pack(meta, fs, app, base) {
+// A program whose parts lie far apart (the CC26x2's configuration is at the end of its flash): the pieces where they
+// go, and as an Intel HEX file to keep
+function apart(parts) {
+  const pieces = [];
+  for (const [at, data] of [...parts].sort((a, b) => a[0] - b[0])) {
+    const last = pieces[pieces.length - 1], end = last && last[0] + last[1].length;
+    if (last && at - end < 256) {
+      const joined = new Uint8Array(at - last[0] + data.length).fill(0xff);
+      joined.set(last[1]); joined.set(data, at - last[0]); last[1] = joined;
+    } else pieces.push([at, Uint8Array.from(data)]);
+  }
+  let hex = '';
+  const rec = (type, addr, data) => {
+    const b = [data.length, (addr >> 8) & 255, addr & 255, type, ...data];
+    b.push(-b.reduce((s, x) => s + x, 0) & 255);
+    hex += ':' + b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join('') + '\n';
+  };
+  let high = 0;
+  for (const [at, data] of pieces) {
+    for (let i = 0; i < data.length;) {
+      const a = at + i, n = Math.min(16 - (a & 15), data.length - i);
+      if (a >>> 16 !== high) { high = a >>> 16; rec(4, 0, [high >> 8, high & 255]); }
+      rec(0, a & 0xffff, data.subarray(i, i + n));
+      i += n;
+    }
+  }
+  rec(1, 0, []);
+  return { pieces, hex: new TextEncoder().encode(hex), size: pieces.reduce((s, p) => s + p[1].length, 0) };
+}
+async function pack(meta, fs, app, base, parts) {
+  if (meta.chip === 'cc26x2') return { base, ...apart(parts) };
   if (meta.chip === 'stm32') return { bin: app, base };                  // for DFU: the program and where it goes
   if (meta.chip === 'efr32') return { bin: app, base };                  // for the debug probe: the same
   if (meta.chip === 'nrf52') return base ? { bin: app, base, uf2: uf2([[base, app]], FAMILY.nrf52, 0) }  // the bootloader's serial DFU, or its drive
@@ -351,8 +381,8 @@ async function build(module, bundle, files, progress = () => {}) {
   logs.push(ld.err.replaceAll('/work/', ''));
   if (ld.code) return { ok: false, log: logs.join(''), times };
   t = performance.now();
-  const { base, bin } = elfToBin(fs.get('/work/.o/out.elf'));
-  const packed = await pack(meta, fs, bin, base);
+  const { base, bin, parts } = elfToBin(fs.get('/work/.o/out.elf'));
+  const packed = await pack(meta, fs, bin, base, parts);
   times.pack = performance.now() - t;
   return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ...packed };
 }

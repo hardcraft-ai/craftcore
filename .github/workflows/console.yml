@@ -69,7 +69,7 @@ jobs:
 
   # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU), nRF52840 boards
   # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader; for the nRF52 DK a .bin for the debug port) and EFR32MG22 boards (examples/hello-efr32: a .bin to
-  # install through the debug port), and the browser's bundles
+  # install through the debug port), the CC2652R LaunchPad (examples/hello-cc26x2: a .hex, the same way), and the browser's bundles
   hello-stm32:
     strategy:
       fail-fast: false
@@ -80,6 +80,7 @@ jobs:
           - { example: hello-nrf52, fw: fw-nrf52, set: CRAFT_BOARD=xiao_nrf52840, board: xiao_nrf52840, files: uf2 hex }
           - { example: hello-nrf52, fw: fw-nrf52, set: CRAFT_BOARD=nrf52dk, board: nrf52dk, files: bin hex }
           - { example: hello-efr32, fw: fw-efr32, set: CRAFT_CHIP=efr32mg22e224f512im40, board: efr32mg22, files: bin hex }
+          - { example: hello-cc26x2, fw: fw-cc26x2, set: CRAFT_BOARD=cc2652, board: cc2652, files: hex }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
