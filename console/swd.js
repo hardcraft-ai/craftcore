@@ -103,15 +103,18 @@ export async function attach(probe, { ap = 0 } = {}) {
     if (dpidr === undefined) await probe.swap(false);
   }
   if (dpidr === undefined) throw new Error('no SWD target answers: is it powered, and are SWDIO and SWCLK on it?');
-  await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
-  select = -1;
-  await all([...sel(0), { ap: false, read: false, addr: DP.CTRL, value: 0x50000001 }]);  // power up debug and system, overrun detection
-  for (let i = 0; ; i++) {
-    const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
-    if (((s & 0xa0000000) >>> 0) === 0xa0000000) break;
-    if (i > 50) throw new Error('the debug port does not power up');
-    await sleep(2);
+  async function powerUp() {
+    await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
+    select = -1; csw = -1;
+    await all([...sel(0), { ap: false, read: false, addr: DP.CTRL, value: 0x50000001 }]);  // power up debug and system, overrun detection
+    for (let i = 0; ; i++) {
+      const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
+      if (((s & 0xa0000000) >>> 0) === 0xa0000000) break;
+      if (i > 50) throw new Error('the debug port does not power up');
+      await sleep(2);
+    }
   }
+  await powerUp();
   const apIdr = (await all([...sel(AP.IDR), { ap: true, read: true, addr: AP.IDR & 0xc }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
   if (!apIdr) throw new Error(`no access port ${ap}`);
   cswBase = (await all([...sel(0), { ap: true, read: true, addr: AP.CSW }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
@@ -219,6 +222,33 @@ export async function attach(probe, { ap = 0 } = {}) {
   const cpuid = await read32(CPUID);
   t.core = CORES[(cpuid >> 4) & 0xfff] ?? `core ${hex(cpuid)}`;
   t.chip = await identify(t);
+  if (t.chip.family === 'cc26x2') {
+    // With JTAG powered the boot ROM waits for the debugger after a reset from the core, and no program starts. The
+    // reset pin takes JTAG down too: the program starts as without a probe, and the debug port is looked up again.
+    const again = async () => {
+      if (await find() === undefined) throw new Error('the chip does not answer after its reset');
+      await powerUp();
+    };
+    t.reset = async () => {
+      await probe.reset(true); await sleep(50); await probe.reset(false);
+      await sleep(200);
+      await again();
+    };
+    // The ROM's wait is the place to stop: from there to the program's first instruction, by its vector table
+    t.resetHalt = async () => {
+      await write32(AIRCR, 0x05fa0004).catch(() => {});                    // the chip leaves the JTAG chain here
+      await sleep(50);
+      await again();
+      await t.halt();
+      const base = await read32(t.chip.flash + t.chip.flashSize - 20);     // CCFG IMAGE_VALID
+      if (base >= t.chip.flashSize) throw new Error('no valid program in the flash');
+      const [sp, pc] = await read(base, 2);
+      await write32(0xe000ed08, base);
+      await t.setReg(17, sp);                                              // MSP
+      await t.setReg(16, 0x01000000);
+      await t.setReg(15, pc & ~1);
+    };
+  }
   return t;
 }
 
