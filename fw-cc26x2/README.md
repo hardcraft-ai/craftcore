@@ -76,3 +76,7 @@ library, file by file, each checked against its SHA-256; see NOTICE.
 On a CC26x2R LaunchPad (CC2652R): installed with the console's debug probe code through the board's XDS110 (16 kB in
 1.1 s), `++ver`, `++id`, `++temp`, `++vdd`, `++pin`, `++watch`, `++led` and `++rst` (with JTAG on and off) over its
 serial port, and the watchdog restarting a core left in a loop. Built and written from the IDE in Chrome.
+
+The radio, on the same board: a Zigbee network's secured commands and their acknowledgements received, beacon requests
+sent and answered by a Zigbee coordinator each time, all sixteen channels scanned for a second each with the watchdog
+running, and `++rst` with the radio on, with JTAG on and off.
