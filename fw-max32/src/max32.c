@@ -139,18 +139,15 @@ size_t craft_platform_uid(uint8_t *out, size_t max) {
 // ---- LED: CRAFT_LED in the build gives its pin and whether it lights low
 
 #ifdef CRAFT_LED_PIN
-static bool led_on, led_ready;
+static bool led_on;
 void craft_led(bool on) {
     bool high = on;
 #ifdef CRAFT_LED_LOW
     high = !on;
 #endif
     if (high) MXC_GPIO0->out_set = 1u << CRAFT_LED_PIN; else MXC_GPIO0->out_clr = 1u << CRAFT_LED_PIN;
-    if (!led_ready) {
-        MXC_GPIO0->en0_set = 1u << CRAFT_LED_PIN;
-        MXC_GPIO0->outen_set = 1u << CRAFT_LED_PIN;
-        led_ready = true;
-    }
+    MXC_GPIO0->en0_set = 1u << CRAFT_LED_PIN;                       // each time: a module may have had the pin meanwhile
+    MXC_GPIO0->outen_set = 1u << CRAFT_LED_PIN;
     led_on = on;
 }
 bool craft_led_state(void) { return led_on; }
