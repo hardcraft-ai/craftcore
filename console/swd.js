@@ -295,6 +295,12 @@ async function identify(t) {
     const name = protocol === 15 ? `CC${user & 0x00800000 ? '1352' : '2652'}${pa}` : protocol === 9 ? 'CC2642R' : protocol === 8 ? 'CC1312R' : 'CC13x2/CC26x2';
     return { family: 'cc26x2', name, flash: 0, flashSize: 0x58000, page: 8192 };
   }
+  const s3 = await t.read(0x0fe08120, 3).catch(() => null);    // Silicon Labs Series 3: DEVINFO PART0..2, the part's name as text
+  const s3name = s3 && String.fromCharCode(...new Uint8Array(new Uint32Array(s3).buffer)).replace(/\0.*$/, '');
+  if (s3name && /^[A-Z]G3\d\d[A-Z0-9]{4,8}$/.test(s3name)) {
+    const kb = ((await safe(0x0fe08108)) ?? 0) & 0xffff;       // STACKMSIZE: the flash beside the chip, in its package
+    return { family: 'efr32s3', name: `Si${s3name}`, flash: 0x01000000, flashSize: kb * 1024, page: 4096 };
+  }
   const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
   if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
     const num = efr & 0xffff, msize = await safe(0x0fe0800c);
@@ -313,6 +319,7 @@ export async function deviceSerial(t) {
   const c = t.chip, be = (w) => (w >>> 0).toString(16).toUpperCase().padStart(8, '0');
   const le = (w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 0xff).toString(16).toUpperCase().padStart(2, '0')).join('');
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
+  if (c.family === 'efr32s3') return be(await t.read32(0x0fe0811c)) + be(await t.read32(0x0fe08118));
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
   if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored

@@ -36,6 +36,8 @@ For an EFR32MG22, such as Silicon Labs' xG22 Explorer Kit (`fw-efr32/`, [its REA
 chip has no USB, so the line protocol runs on a UART, the serial port of the kit's own J-Link; the name, the
 watchdog and the LED as on the others. The console installs a program through the debug port with the same J-Link.
 
+For a SiMG301, such as Silicon Labs' SixG301 Explorer Kit: the same, from the same `fw-efr32/`.
+
 For TI's CC2652R, as on the CC26x2R LaunchPad (`fw-cc26x2/`, [its README](fw-cc26x2/README.md)): the same on a UART,
 the serial port of the LaunchPad's own XDS110, through which the console also installs programs, over JTAG.
 

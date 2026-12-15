@@ -23,9 +23,10 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   [probe-pico](../examples/probe-pico) is one). [swd.js](swd.js) is the debug port and the core on top of either: the
   chip's identity, halt, run, reset, registers and memory. [flash.js](flash.js) writes the flash from the chip's own
   flash controller registers, page by page, skipping pages that already hold the program, and reads every page back.
-  Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2, CC13x2 and CC26x2 (these over JTAG, through TI's ICEPick,
+  Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2, SiXG301 (Series 3: its Secure Engine writes the flash, a
+  whole code region at a time), CC13x2 and CC26x2 (these over JTAG, through TI's ICEPick,
   [icepick.js](icepick.js); their flash is written by functions in the chip's ROM). Tested with the XDS110 of a CC2652R
-  LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on an EFR32MG22 (512 kB) and a J-Link
+  LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on a SiMG301 (12 kB written in 0.8 s) and an EFR32MG22 (512 kB) and a J-Link
   on an STM32F103 (32 kB written in 2.8 s, unchanged pages in 0.2 s), and with probe-pico on a Pico 2 W on the same
   STM32F103 (32 kB read in 0.2 s, written in 2.9 s). Not yet tested on a target: the nRF52 and STM32F0 flash drivers,
   and the RP2040 (multi-drop SWD, no flash writing).

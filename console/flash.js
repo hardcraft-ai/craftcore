@@ -3,7 +3,8 @@
 // registers with the core halted, so no code of ours runs on the target.
 //
 //   await program(t, [[address, bytes], ...], { progress })   page by page: pages that already hold the bytes are
-//                                     left alone, the rest erased, written and read back
+//                                     left alone, the rest erased, written and read back (a Series 3 chip: its
+//                                     whole code region, when any page in it differs)
 //   await erasePages(t, from, to)
 //
 // The writes go one after another through the memory access port; a flash that is busy holds the bus, which the
@@ -136,11 +137,79 @@ const cc26x2 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, efr32s2, cc26x2 };
+// Silicon Labs Series 3 (SiXG301): the flash is a chip of its own in the package, its code regions encrypted and
+// authenticated by the Secure Engine, which alone writes them, asked through its mailbox. A region is erased whole,
+// which takes a new encryption counter: one of some 65 000 one-time bits of the chip. So nothing is erased when the
+// flash already holds the program, and regions are left open rather than closed (that takes another). Flash never
+// written since its region was erased does not read as 0xFF but as a bus fault: its contents prove nothing.
+const S3 = { clken1set: 0x50805068, box: 0x52800000, desc: 0x20000000, data: 0x20000100 };
+const SE_ANSWER = { 1: 'command not known', 2: 'not allowed', 4: 'bus error', 7: 'parameter not valid' };
+const efr32s3 = {
+  // One command: parameters, bytes in (words at S3.data) or the number of bytes out
+  async se(t, what, command, params, { send = 0, get = 0 } = {}, ms = 2000) {
+    const M = S3.box, n = send || get;
+    if (n) await t.write(S3.desc, [S3.data, 1, (n | 0x20000000) >>> 0]);                    // one descriptor, the last
+    await t.write32(M + 0x50, 4 * (5 + params.length));                                     // TX_HEADER: the length
+    for (const w of [0, command, send ? S3.desc : 0, get ? S3.desc : 0, ...params]) await t.write32(M, w >>> 0);
+    await until(t, M + 0x44, 1 << 20, 1 << 20, what, ms);                                   // RX_STATUS: an answer
+    const answer = ((await t.read32(M + 0x54)) >>> 16) & 15;
+    await t.read32(M);
+    if (answer) throw new Error(`${what}: the Secure Engine answers ${answer} (${SE_ANSWER[answer] ?? 'error'})`);
+    return get ? t.read(S3.data, get / 4) : null;
+  },
+  // The code regions as the chip has them: [{ index, from, to }]
+  async regions(t) {
+    const w = new Uint16Array(new Uint32Array(await this.se(t, 'flash regions', 0xff530000, [], { get: 16 })).buffer);
+    const out = [];
+    let at = t.chip.flash;
+    for (let i = 0; i < w.length; i++) {
+      const size = (w[i] & 0xfff) * 32768;
+      if (!size) break;
+      out.push({ index: i, from: at, to: at += size });
+    }
+    return out;
+  },
+  async program(t, pages, progress) {
+    const size = t.chip.page, order = [...pages.keys()].sort((a, b) => a - b);
+    const same = async (p0) => {
+      const have = await t.read(p0, size / 4).catch(() => null), want = words(pages.get(p0));
+      return have !== null && want.every((w, i) => w === have[i]);
+    };
+    const differ = [];
+    for (const p0 of order) if (!await same(p0)) differ.push(p0);
+    if (!differ.length) return { written: 0, erased: false };
+    // From a fresh reset: nothing of the old program's uses the mailbox or the memory meanwhile
+    await t.resetHalt();
+    await t.write32(S3.clken1set, 1 << 10);
+    const all = await this.regions(t), of = (p0) => all.find((r) => p0 >= r.from && p0 < r.to);
+    const lost = order.find((p0) => !of(p0));
+    if (lost !== undefined) throw new Error(`0x${lost.toString(16)}: not in a code region of the flash`);
+    const touched = new Set(differ.map(of)), todo = order.filter((p0) => touched.has(of(p0)));
+    try {
+      for (const r of touched) await this.se(t, 'erase', 0xff520000, [r.index], {}, 60000);
+      let done = 0;
+      for (const p0 of todo) {
+        await t.write(S3.data, words(pages.get(p0)));
+        const r = of(p0);
+        await this.se(t, 'write', 0xff560000, [r.index, p0 - r.from, size], { send: size });
+        progress(++done / todo.length * 0.8);
+      }
+      await t.resetHalt();                                   // the caches empty: what is read comes from the flash
+      for (const p0 of todo) {
+        if (!await same(p0)) throw new Error(`not what was written at 0x${p0.toString(16)}`);
+        progress(0.6 + ++done / todo.length * 0.2);
+      }
+    } catch (e) { e.flashErased = true; throw e; }
+    return { written: todo.length, erased: true };
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, efr32s2, efr32s3, cc26x2 };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;
   if (!d) throw new Error(`no flash writing for ${t.chip.name} yet`);
+  if (!d.erase) throw new Error(`${t.chip.name}: its flash is erased a region at a time, as a program is written`);
   for (let a = from & ~(page - 1); a < to; a += page) await d.erase(t, a);
 }
 
@@ -165,7 +234,8 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
   const t0 = Date.now(), order = [...pages.keys()].sort((a, b) => a - b);
   let written = 0, done = 0, erased = false;
   try {
-    for (const p0 of order) {
+    if (d.program) written = (await d.program(t, pages, progress)).written;
+    else for (const p0 of order) {
       const want = words(pages.get(p0)), have = await t.read(p0, page / 4);
       if (!want.every((w, i) => w === have[i])) {
         erased = true;
@@ -183,7 +253,7 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
     }
   } catch (e) {
     // Nothing erased yet: the program in the chip is whole, so it runs on. Otherwise the core stays stopped.
-    if (!erased) { await t.run().catch(() => {}); e.message += ' (nothing was changed, the program runs on)'; }
+    if (!erased && !e.flashErased) { await t.run().catch(() => {}); e.message += ' (nothing was changed, the program runs on)'; }
     else e.message += ' (the flash is part written: the core is left stopped)';
     throw e;
   }

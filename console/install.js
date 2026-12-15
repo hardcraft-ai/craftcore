@@ -6,7 +6,7 @@
 //     sectors that changed;
 //   - an STM32: ++dfu restarts it into its ROM's DFU bootloader, dfu.js writes the pages that changed;
 //   - an nRF52840 with the Adafruit bootloader: a 1200 baud touch, then nrfdfu.js over the bootloader's port;
-//   - any chip on a debug probe (an EFR32 always): flash.js through the probe's SWD.
+//   - any chip on a debug probe (an EFR32 or SiXG301 always): flash.js through the probe's SWD.
 // No page of its own: the page gives a context with what it shows and how it talks to the board.
 //
 //   await install(ctx, result)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// hello: an EFR32MG22 board to try craftcore with. Everything craftcore gives (++id, ++ver, ++led), and a few
+// hello: an EFR32MG22 or SiMG301 board to try craftcore with. Everything craftcore gives (++id, ++ver, ++led), and a few
 // commands of its own that need nothing wired to the board:
 //
 //   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
@@ -100,7 +100,7 @@ static void line(const char *data, size_t len) {
 
 int main(void) {
     static const craft_device_t device = {
-        .name = "hello", .title = "Hello", .what = "Hardcraft hello, an EFR32MG22 to try",
+        .name = "hello", .title = "Hello", .what = "Hardcraft hello, a Silicon Labs board to try",
         .command = command, .line = line,
         .help = "++blink [ms]  ++temp  ++pin PA4 [0|1|in|up|down]  ++watch [ms]\n",
     };

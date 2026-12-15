@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# craftcore for Silicon Labs EFR32 Series 2 boards (EFR32MG22 so far). Configure with fw-stm32/toolchain.cmake (the
+# craftcore for Silicon Labs boards: EFR32 Series 2 (EFR32MG22) and Series 3 (SiMG301). Configure with fw-stm32/toolchain.cmake (the
 # same Arm GCC), include this file after project() and call
 #
 #     add_executable(mydevice src/main.c ...)
@@ -7,34 +7,50 @@
 #
 # The chip has no USB: the line protocol runs on a UART, which on a Silicon Labs kit is the serial port of the kit's
 # own J-Link (115200 baud). The target gets identity, the WDOG0 watchdog and the LED. A program is installed through
-# the debug port: the console's Debug probe section, with the kit's J-Link, writes <target>.bin (at address 0) or
-# <target>.hex.
+# the debug port: the console's Debug probe section, with the kit's J-Link, writes <target>.bin (at the start of the
+# flash: 0 on an EFR32MG22, 0x01000000 on a SiMG301) or <target>.hex.
 #
-#   CRAFT_CHIP    efr32mg22e224f512im40 (the xG22 Explorer Kit's) or another EFR32MG22 part
-#   CRAFT_BOARD   the board's name in ++fw and ++id (default: the chip's family, efr32mg22)
+#   CRAFT_CHIP    efr32mg22e224f512im40 (the xG22 Explorer Kit's) or another EFR32MG22 part, or simg301m104lil (the
+#                 SixG301 Explorer Kit's) or another SiMG301 part
+#   CRAFT_BOARD   the board's name in ++fw and ++id (default: the chip's family, efr32mg22 or simg301)
 #   CRAFT_LED     the LED's pin, e.g. PA4, or PA4- for one that lights when the pin is low; empty for none
-#   CRAFT_UART    the UART's TX and RX pins, e.g. PA5,PA6 (the Explorer Kit's serial port through its J-Link)
+#   CRAFT_UART    the UART's TX and RX pins, e.g. PA5,PA6 (the xG22 Explorer Kit's serial port through its J-Link)
+#                 The LED and the UART default to the chip's Explorer Kit.
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers and Silicon Labs' device
-# headers for the EFR32MG22, each file at a fixed release, checked against its SHA-256.
+# headers for the chip's family, each file at a fixed release, checked against its SHA-256.
 
 set(CRAFTCORE_EFR32 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(CRAFT_CHIP "efr32mg22e224f512im40" CACHE STRING "EFR32MG22 part")
+set(CRAFT_CHIP "efr32mg22e224f512im40" CACHE STRING "EFR32MG22 or SiMG301 part")
 set(CRAFT_BOARD "" CACHE STRING "board name for ++fw and ++id; empty: the chip's family")
-set(CRAFT_LED "PA4" CACHE STRING "LED pin (PA4, or PA4- when it lights low); empty for none")
-set(CRAFT_UART "PA5,PA6" CACHE STRING "UART TX,RX pins")
-
-if(NOT CRAFT_CHIP MATCHES "^efr32mg22")
-    message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: an EFR32MG22 part, e.g. efr32mg22e224f512im40")
+if(CRAFT_CHIP MATCHES "^efr32mg22.*f([0-9]+)")
+    # Flash from the part number: f512 is 512 kB; every EFR32MG22 has 32 kB of RAM
+    set(CRAFT_SERIES3 OFF)
+    set(CHIP_FLASH ${CMAKE_MATCH_1}K)
+    set(CHIP_FLASH_AT 0x00000000)
+    set(CHIP_RAM 32K)
+    set(CHIP_FAMILY efr32mg22)
+    set(KIT_LED PA4)
+    set(KIT_UART PA5,PA6)
+elseif(CRAFT_CHIP MATCHES "^simg301m")
+    # The code regions as the kit comes: 32 kB and 1984 kB, one after the other; what is after them is for data
+    set(CRAFT_SERIES3 ON)
+    set(CHIP_FLASH 2016K)
+    set(CHIP_FLASH_AT 0x01000000)
+    set(CHIP_RAM 512K)
+    set(CHIP_FAMILY simg301)
+    set(KIT_LED PD3)
+    set(KIT_UART PB2,PB0)
+else()
+    message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: an EFR32MG22 part, e.g. efr32mg22e224f512im40, or a SiMG301 part, e.g. simg301m104lil")
 endif()
-# Flash and RAM from the part number: f512 is 512 kB of flash; every EFR32MG22 has 32 kB of RAM
-string(REGEX MATCH "f([0-9]+)" _ ${CRAFT_CHIP})
-set(CHIP_FLASH ${CMAKE_MATCH_1}K)
-set(CHIP_RAM 32K)
+set(CRAFT_LED "${KIT_LED}" CACHE STRING "LED pin (PA4, or PA4- when it lights low); empty for none")
+set(CRAFT_UART "${KIT_UART}" CACHE STRING "UART TX,RX pins")
 string(TOUPPER ${CRAFT_CHIP} CHIP_DEFINE)
+string(TOUPPER ${CHIP_FAMILY} SILABS_FOLDER)
 if(NOT CRAFT_BOARD)
-    set(CRAFT_BOARD_NAME efr32mg22)
+    set(CRAFT_BOARD_NAME ${CHIP_FAMILY})
 else()
     set(CRAFT_BOARD_NAME ${CRAFT_BOARD})
 endif()
@@ -48,10 +64,76 @@ FetchContent_MakeAvailable(cmsis_core)
 # Silicon Labs' device headers: one folder of their SDK, fetched file by file (the SDK itself is large)
 set(SILABS_SDK_TAG v2025.6.3)
 if(FETCHCONTENT_BASE_DIR)
-    set(SILABS_INCLUDE ${FETCHCONTENT_BASE_DIR}/efr32mg22/Include)
+    set(SILABS_INCLUDE ${FETCHCONTENT_BASE_DIR}/${CHIP_FAMILY}/Include)
 else()
-    set(SILABS_INCLUDE ${CMAKE_BINARY_DIR}/_deps/efr32mg22/Include)
+    set(SILABS_INCLUDE ${CMAKE_BINARY_DIR}/_deps/${CHIP_FAMILY}/Include)
 endif()
+if(CRAFT_SERIES3)
+set(SILABS_FILES
+    em_device.h 15a30914f22d694159234e47157ed7140d280f87f2a13b9b87913e5f89c307e3
+    simg301_acmp.h 381e518e7d0c53587dc9b0e6fb29f886d05ba331ba1cf2d1a947a1d9068d3115
+    simg301_adc.h 6894537ef450316bf7d89420dd654cc45efdf8601c99d9b2fb21cfc9e7ec131e
+    simg301_buram.h 68de77b5c116d46008865a7cffb88347000e07b9c1afe3bb98f22f5ae0eb7765
+    simg301_burtc.h c6836a56c0f96fcb1d1643ad3b341ebcbf621cd4111c211a43c67638454da68b
+    simg301_cmu.h c076db9fd61a5796fb6bc22d7f1a7f6a6954ba3fbd6f4261244cbbb3627fc538
+    simg301_devinfo.h 29b05dc87a2d95c6fb0ca88949f6dc532731df6ab210604079629f70eb2d6968
+    simg301_devinfo_defines.h 0ad53f0ebf7ef7c6b582c46a866df2f27bb735d404ed38f6fa5d3333691b12cb
+    simg301_dma_descriptor.h 2d419402313043e8f3fed2bdaaddffbb284a90cc57ab5d726c31751dcc57c2cf
+    simg301_dpll.h 0e972426197eb81c102acbf62fe242b348695d33705785c3a36d6a831d0d0584
+    simg301_emu.h 366993e3765fc3fb2feb9d7afc5d560b29e37eea7545718628ea1c82e0c4938a
+    simg301_etampdet.h 38b57fc1b3128c95e66a02a2a1de1fff4bdcb1d561406cc0eb90b6f9dda221ec
+    simg301_eusart.h ba9d6a979e44124ae54e0f8189fccb5abe9cc65d884e9409257059b803f514b2
+    simg301_fsrco.h c54227642a7e1035a2e9c624eb3be6e2be653337e9b42171f67f5ad1b62bc6e6
+    simg301_gpcrc.h c54d0223cc7211d7b650e2839b1b356d43ab76e69d3fb48941786c46d18da626
+    simg301_gpio.h e1c421b58e856ae0bf870c3b997647456812b298e80b4fe91eb682e38b86f577
+    simg301_gpio_port.h b6ee32df0917b37e52c34e97619184df0d7bfa5485f63e9cc07d9233cd0a835c
+    simg301_hfrco.h 9aa8e2dee31f10eee2b41d563f0560144f1dc117cf9579b8dd90e9a6f9b8b4d5
+    simg301_hfxo.h ee2e12dd199bd50868bc9d0e615a4502c69bf2b897d73ba9b2ba1920bd5897e6
+    simg301_hostportal.h fa28fbb793073f45fb5c00eed2fe756b0080750973211bc22c0d813b4a362611
+    simg301_hydraram.h 5a51998907d87ff9542839e4bc8b5d62b54c101b2d5cd20a36f50306c5794b96
+    simg301_i2c.h 4e4aabdee2308f3081a81292c9f6267f885bdff858a10592646d0e5011aedce0
+    simg301_icache.h 458fd8eaf35bdaf8be8557a3304935455bf847553c7eb07997a1d9f9d3f9eed6
+    simg301_ksu.h 118322477837ab512be370c6fa654ea96c4a72cd1f482d472253da41355dfe49
+    simg301_l2cache.h 6ffea1c4fa0a6a2850b0ed338a3841ca4f6506536484644aee45e243f80804ac
+    simg301_ldma.h 2c7184eb1acc335665f1e464a58dfcebe33f31126633e7cd634eac5e6d7e6cb6
+    simg301_ldmaxbar.h 24080896d056ecb5474d8038d3b34cd1b55f19d508408e5b6e54502a1c56ebd3
+    simg301_ldmaxbar_defines.h d29fb0602006a060b8ee8255cede54be4e844a6dc4e08cd876583e2dd0a3e4e3
+    simg301_leddrv.h 330117df42ecdca692368c6ea113611651db7dbfc74e41e0b5b06ad0bd0a0f91
+    simg301_letimer.h dd72d68646cf12009a651c3ed06b7cdef7db617c7cbd0592cbdf14e291e184b0
+    simg301_lfrco.h f7f4d4472be7b8819abbb79affd245972d9591034c0e9ae49a85b82a544ba188
+    simg301_lfxo.h 440160fb522a27b24671b8e5e530ab42ac539a959f51ee64a692b70f5c1d2fcb
+    simg301_lpw0portal.h d9e4f20ab507226a67995b2e863fee1ea5fe0d65316d7235794e491d466f7735
+    simg301_pcnt.h e78b2f2be3916466c671004a6c9e9c8906fb16a481f6403dabf47545d6ed2ddb
+    simg301_pixelrz.h 4558b1cd1411b444f1059aae04a65dfdca4fb9a0fd4a521dc873c29566dbd4f1
+    simg301_prs.h 639070628cf3a96c44e8457b542567111a49ea0652d787932862b8e52b07c663
+    simg301_prs_signals.h dd080b42929922dbcca1555c4995a7deb287a4b447ace772b8f500739cc95c36
+    simg301_rpa.h 21b57e3d28bb4f7a83032e8066063cfb7dac0bc42a424777bac523adff256f5c
+    simg301_scratchpad.h dc07f015984d56d8df34adf4a0c26739e31990361b0f32b38f76397793166d0d
+    simg301_semailbox.h 860ca0a0bb0ecd11b7c2050774a665514eb2520c919026a39342f0af0f848ce5
+    simg301_semaphore.h c158805506eebaf4a02acaee1e0e40889b97b149428a5691f68f6e53a657f2c0
+    simg301_seportal.h 078b86a1650d69dde3563703a693440d062f1f35e0121ec35fc7058eaf21a50a
+    simg301_smu.h 4ccdd2013e3e360a17f58671768787f7ca1829646fc8e01c29558535574c4145
+    simg301_socpll.h d1af7843ff793080762fbe528cab8e67667a47d9790b1e1ff1fdd9791b34ce5f
+    simg301_symcrypto.h 452587850c31284975e026ec6022584c54f9b1795806258e8271e36f117e117d
+    simg301_syscfg.h 680b92adfc7cc0151374f6ba3837262001938c0b42dde82dbd544932787f647b
+    simg301_sysrtc.h 0793fd2e7d00528fb0abc96f66a170200ea771d0c164a6da3ebf5f4f297a3881
+    simg301_timer.h 8f97e30634d99ecf90a013f7c0a6321948f39f373d0b3fca4eb4f27da106300d
+    simg301_ulfrco.h ead2df224f16f71d1afe975625eb94939a9c123bed638af282f1747bdf5b26d1
+    simg301_wdog.h 537de6ea2ae8264a9a0ee0f584b40b4a214155e445b07e23723f8268342630e9
+    simg301m103lih.h d98fbbd01026055fe36b385164a5bbf0d54552f1f73fe0cc606fa9f01e332e52
+    simg301m104lgh.h 1d7b9705b521b8ff55e69145ec9348c28827da9741e77442d1f4d48509c02960
+    simg301m104lgl.h bd4b7213d1dc32471ec893ce14fc65e0504a7c26e75369f802bdf652e3533a07
+    simg301m104lih.h c819f545f579a9a0ddf4d22bd75c93ea022f9453fffa771829599ea4f819f73e
+    simg301m104lil.h 91b7db171fba0c5d7954051ee8d8f0060dc0e195de827a8f55847b453340a383
+    simg301m104xil.h 46ff54728bf8fe79acdd9c5d3eae2c9fa7ea0ba76d6bd79848d77a5cd18c49e2
+    simg301m113wih.h 845554cea66abf3b47b8514bfd4ee66c5dc1cdce726aa8933fb7f87e5a18025e
+    simg301m114kgh.h 48824024a7ed82a2b755835663b339cdbc0c3dc84c9696665fa22236be680bb8
+    simg301m114kih.h d25e4fc8b64d984cfbc502a88ef7c128610e448db4dd8d1992b87d3f78ff36f8
+    simg301m114lgh.h 03a08e304a47ec2c75f63acd6fcb9b3959324da0bb41390dc482d266b9425e6a
+    simg301m114lih.h 31c0e024b398f6938e0aa8e0a82d6552abdd7d173c56834be5255a34de57db2c
+    system_simg301.h 8196048099a771f65bf0c6afe8822d6f044e99135d26bdfa5c877e0e338ec869
+)
+else()
 set(SILABS_FILES
     efr32mg22_aes.h 6024855ca7db37ada92e35f2720b5cbcc43fdca9e69a1b7acb1f310c28fb67c2
     efr32mg22_buram.h 8aa8470079dbd4e0da474db97a3a6fcc8c52981ab192ea07613f0ee267c54afc
@@ -99,6 +181,7 @@ set(SILABS_FILES
     em_device.h 47f5b725eff2b3c2be6d23e237bee711b9a30d0259c3ffde04072a47ddf09abe
     system_efr32mg22.h 92a33a30d4ae5a02f817dd1666a98416aba4a3ad6192e2bee1891a60d05135ef
 )
+endif()
 list(LENGTH SILABS_FILES N)
 math(EXPR LAST "${N} - 1")
 foreach(I RANGE 0 ${LAST} 2)
@@ -107,7 +190,7 @@ foreach(I RANGE 0 ${LAST} 2)
     list(GET SILABS_FILES ${J} HASH)
     if(NOT EXISTS ${SILABS_INCLUDE}/${FILE})
         file(DOWNLOAD
-            https://raw.githubusercontent.com/SiliconLabs/simplicity_sdk/${SILABS_SDK_TAG}/platform/Device/SiliconLabs/EFR32MG22/Include/${FILE}
+            https://raw.githubusercontent.com/SiliconLabs/simplicity_sdk/${SILABS_SDK_TAG}/platform/Device/SiliconLabs/${SILABS_FOLDER}/Include/${FILE}
             ${SILABS_INCLUDE}/${FILE} EXPECTED_HASH SHA256=${HASH} STATUS ST)
         list(GET ST 0 CODE)
         if(CODE)
@@ -149,7 +232,7 @@ function(craft_firmware TARGET)
         ${SILABS_INCLUDE} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-efr32" CRAFT_TARGET="${CRAFT_BOARD_NAME}" CRAFT_RADIO=0
-        ${CHIP_DEFINE}=1 CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS})
+        ${CHIP_DEFINE}=1 $<$<BOOL:${CRAFT_SERIES3}>:SL_TRUSTZONE_SECURE=1> CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS})
     set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=soft)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

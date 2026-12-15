@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Start of an EFR32 program: the vector table, .data copied and .bss cleared, then main().
+// Start of a program: the vector table, .data copied and .bss cleared, then main().
 #include <stdint.h>
 
 #include "efr32.h"
@@ -21,7 +21,7 @@ void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void EUART0_RX_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void CRAFT_UART_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 // Sixteen entries of the core, then the chip's interrupts; those craftcore uses by name, the rest to the default
 typedef void (*vector_t)(void);
@@ -30,5 +30,5 @@ __attribute__((section(".vectors"), used)) static const vector_t vectors[16 + EX
     [4 ... 15] = Default_Handler,
     [11] = SVC_Handler, [14] = PendSV_Handler, [15] = SysTick_Handler,
     [16 ... 16 + EXT_IRQ_COUNT - 1] = Default_Handler,
-    [16 + EUART0_RX_IRQn] = EUART0_RX_IRQHandler,
+    [16 + CRAFT_UART_IRQn] = CRAFT_UART_IRQHandler,
 };

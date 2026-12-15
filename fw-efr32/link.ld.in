@@ -3,7 +3,7 @@
    from its top. Filled in by craftcore.cmake for the chip. */
 MEMORY
 {
-    FLASH (rx)  : ORIGIN = 0x00000000, LENGTH = @CHIP_FLASH@
+    FLASH (rx)  : ORIGIN = @CHIP_FLASH_AT@, LENGTH = @CHIP_FLASH@
     RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = @CHIP_RAM@
 }
 ENTRY(Reset_Handler)
