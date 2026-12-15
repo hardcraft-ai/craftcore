@@ -14,6 +14,10 @@
 #include "efr32.h"
 #include "line.h"
 #include "platform.h"
+#ifdef CRAFT_RADIO154
+#include "ieee154.h"
+#include "radio154.h"
+#endif
 
 #ifdef CRAFT_SERIES3
 #define CORE_HZ   38000000u     // HFRCODPLL as a restart leaves it
@@ -56,6 +60,7 @@ static void watchdog_init(void) {
 static inline void watchdog_feed(void) {
     if (!(WDOG0->SYNCBUSY & WDOG_SYNCBUSY_CMD)) WDOG0->CMD = WDOG_CMD_CLEAR;
 }
+void craft_watchdog(void) { watchdog_feed(); }
 
 size_t craft_platform_uid(uint8_t *out, size_t max) {
     uint32_t id[2] = { DEVINFO->EUI64H, DEVINFO->EUI64L };
@@ -199,11 +204,21 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
+#ifdef CRAFT_RADIO154
+const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  ";
+#else
 const char craft_platform_help[] = "";
+#endif
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
     (void)trusted;
+#ifdef CRAFT_RADIO154
+    if (craft_is_cmd(line, "radio", &a)) {
+        ieee154_command(a);
+        return true;
+    }
+#endif
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -244,4 +259,7 @@ void craft_poll(void) {
 #endif
         craft_feed(&uart_in, c);
     }
+#ifdef CRAFT_RADIO154
+    radio154_poll();
+#endif
 }
