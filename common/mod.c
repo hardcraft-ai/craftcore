@@ -64,6 +64,21 @@ int craft_arg_pin(const char *args, const char *key) {
     return craft_arg(args, key, name, sizeof name) ? craft_pin(name) : -1;
 }
 
+bool craft_arg_power(const char *args) {
+    char name[8];
+    int pin = craft_arg_pin(args, "pwr");
+    if (!craft_arg(args, "pwr", name, sizeof name)) return true;
+    if (!craft_pin_take(pin)) return false;
+    craft_pin_write(pin, true);
+    craft_pin_mode(pin, CRAFT_PIN_OUT);
+    craft_wait_us(50000);
+    return true;
+}
+
+int craft_arg_i2c(const char *args, uint32_t hz) {
+    return craft_arg_power(args) ? craft_i2c_open(craft_arg_pin(args, "sda"), craft_arg_pin(args, "scl"), hz) : -1;
+}
+
 // craftcore's functions and the part of the C library that modules share with the program
 static const craft_sym_t kernel[] = {
     CRAFT_SYM(craft_out), CRAFT_SYM(craft_reply), CRAFT_SYM(craft_reply_int), CRAFT_SYM(craft_trusted),
@@ -73,6 +88,7 @@ static const craft_sym_t kernel[] = {
     CRAFT_SYM(craft_pin_write), CRAFT_SYM(craft_pin_read), CRAFT_SYM(craft_pin_watch), CRAFT_SYM(craft_wait_us),
     CRAFT_SYM(craft_i2c_open), CRAFT_SYM(craft_i2c_close), CRAFT_SYM(craft_i2c),
     CRAFT_SYM(craft_spi_open), CRAFT_SYM(craft_spi_close), CRAFT_SYM(craft_spi), CRAFT_SYM(craft_arg_pin),
+    CRAFT_SYM(craft_arg_power), CRAFT_SYM(craft_arg_i2c),
     CRAFT_SYM(craft_us), CRAFT_SYM(craft_timer), CRAFT_SYM(craft_timer_stop), CRAFT_SYM(craft_adc), CRAFT_SYM(craft_pwm),
     CRAFT_SYM(craft_uart_open), CRAFT_SYM(craft_uart_close), CRAFT_SYM(craft_uart_write), CRAFT_SYM(craft_uart_read),
     CRAFT_SYM(memcpy), CRAFT_SYM(memmove), CRAFT_SYM(memset), CRAFT_SYM(memcmp), CRAFT_SYM(strlen), CRAFT_SYM(strcmp),

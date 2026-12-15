@@ -9,12 +9,15 @@ build in 3D, for viewer/) beside wiring.toml, and with
 --schematic a KiCad schematic in schematic/ made with pcbcraft. Exit code 1 if a check found an error.
 """
 import argparse
+import base64
 import datetime
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+import textwrap
 import tomllib
 from html import escape
 
@@ -39,6 +42,7 @@ S = 7.0                 # px per mm on the controller
 P = 2.54 * S            # pin pitch, px
 LANE = 15               # lane spacing in the channel
 CARD_H = 124
+PS = 4.6                # px per mm in a module's picture: one scale for all, so that they tell apart by size too
 
 
 class Fail(Exception):
@@ -263,7 +267,7 @@ def draw_controller(m, x0, y0, used, netcol):
 
 
 def card_width(m):
-    return max(len(m["_pins"]) * P + 30, 132)
+    return max(len(m["_pins"]) * P + 30, 132, picture(m, False)[1] + 16)
 
 
 def fit(s, px, size):
@@ -285,6 +289,56 @@ def pin_dx(m, i):
     return (w - (len(m["_pins"]) - 1) * P) / 2 + i * P
 
 
+def picture(m, below):
+    """The module seen from above, its pins left to right as on the card: (svg around 0,0 to w,h, w, h). A photograph in
+    the module's folder (photo-top.jpg or .png: your own, square to the board, the component side up) is taken before the
+    drawing made from its numbers."""
+    import wiring3d
+    b = wiring3d._board(m)
+    w, h = b["size"]
+    conns = wiring3d._connectors(m, b)
+    ends = [q for c in conns if not c["unused"] for q in c["pins"]]
+    if len(ends) < 2:
+        return "", 0, 0
+    # the angle that brings the way from the first pin to the last to point right (or left, where the card is reversed)
+    dx, dy = ends[-1]["x"] - ends[0]["x"], ends[-1]["y"] - ends[0]["y"]
+    turned = [q["n"] for q in card_pins(m, below)] != [q["n"] for q in m["_pins"]]
+    a = round(math.degrees(math.atan2(dy, dx)) / 90) * 90 + (180 if turned else 0)      # clockwise on the page, y down
+    a %= 360
+    out = max([0] + [max(-q["x"], -q["y"], q["x"] - w, q["y"] - h) + 1 for q in ends])     # legs beyond the board's edge
+    W, H = (h, w) if a % 180 else (w, h)
+    H += 2 * out
+    y = lambda v: h - v                                 # the board's y runs up, the page's down
+    o = [f'<g transform="scale({PS}) translate({W / 2:.2f} {H / 2:.2f}) rotate({a}) translate({-w / 2:.2f} {-h / 2:.2f})">']
+    photo = next((p for p in (os.path.join(os.path.dirname(m["_file"]), "photo-top." + x) for x in ("jpg", "png")) if os.path.exists(p)), None)
+    if photo:
+        with open(photo, "rb") as fh:
+            data = base64.b64encode(fh.read()).decode()
+        o.append(f'<image width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice" href="data:image/{"png" if photo.endswith("png") else "jpeg"};base64,{data}"/>')
+    else:
+        o.append(f'<rect width="{w}" height="{h}" rx="{min(w, h) * .05:.2f}" fill="{b["colour"]}" stroke="#000" stroke-opacity=".35" stroke-width=".2"/>')
+        for q in b["holes"]:
+            o.append(f'<circle cx="{q["x"]:.2f}" cy="{y(q["y"]):.2f}" r="{q.get("d", 2.2) / 2:.2f}" fill="{PAPER}" stroke="#d8b463" stroke-width=".4"/>')
+        for q in m.get("part3d", []):
+            pw, ph, px, py = q.get("w", 2), q.get("h", 2), q["x"], y(q["y"])
+            o.append(f'<rect x="{px - pw / 2:.2f}" y="{py - ph / 2:.2f}" width="{pw:.2f}" height="{ph:.2f}" rx=".3" fill="{q.get("colour", "#222")}" '
+                     f'stroke="#000" stroke-opacity=".3" stroke-width=".12"/>')
+            size = min(ph * .6, pw / max(len(q.get("what", "")), 1) / .62, 2.2)
+            if q.get("what") and size * PS >= 4.5 and not (a % 180):
+                c = q.get("colour", "#222222").lstrip("#")
+                light = sum(int(c[i:i + 2], 16) for i in (0, 2, 4)) > 380 if len(c) == 6 else False
+                o.append(t(px, py + size * .35, q["what"], round(size, 2), 600, "#22262b" if light else "#ffffff", "middle", MONO,
+                           rot=180 if a == 180 else None))
+        wires = {q["n"]: q.get("wire") or KIND_WIRE.get({"supply": "3v3", "ground": "gnd"}.get(q.get("kind"), q.get("kind")), "grey") for q in m["_pins"]}
+        for c in conns:
+            r = min(c["pitch"] * .34, .9)
+            for q in c["pins"]:
+                o.append(f'<rect x="{q["x"] - r:.2f}" y="{y(q["y"]) - r:.2f}" width="{2 * r:.2f}" height="{2 * r:.2f}" rx=".25" '
+                         f'fill="{"#d8b463" if c["unused"] else WIRE[wires.get(q["n"], "grey")]}" stroke="#d8b463" stroke-width=".3"/>')
+    o.append("</g>")
+    return "".join(o), W * PS, H * PS
+
+
 def draw_card(p, x0, y0, wired, below):
     m = p["m"]
     w = card_width(m)
@@ -292,6 +346,9 @@ def draw_card(p, x0, y0, wired, below):
     edge = ' stroke="#e0a020" stroke-width="2.5" stroke-dasharray="7 5"' if unchecked else ""
     o = [f'<g class="module">',
          f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{CARD_H}" rx="10" fill="{m.get("colour", "#333")}"{edge}/>']
+    pic, pw, ph = picture(m, below)
+    if pic:
+        o.append(f'<g transform="translate({x0 + (w - pw) / 2:.1f} {y0 + CARD_H + (24 if unchecked else 10) if below else y0 - ph - (14 if unchecked else 10):.1f})">{pic}</g>')
     ty = y0 + (58 if below else 0)
     o += [t(x0 + 13, ty + 23, p.get("label", m["name"]), 14, 700, "#ffffff"),
           t(x0 + 13, ty + 39, fit(m.get("what", ""), w - 22, 10.5), 10.5, 400, "#ffffff", extra=' fill-opacity=".8"')]
@@ -454,7 +511,9 @@ def draw(build, parts, ctrl, nets, checks, src):
     chan = {sd: max(64, 40 + n_lanes[sd] * LANE) for sd in ("above", "below")}
     y = 110
     card_y = {}
+    tall = {sd: max([picture(parts[q]["m"], sd == "below")[2] for q in side if side[q] == sd], default=0) for sd in ("above", "below")}
     if has["above"]:
+        y += tall["above"] + 14
         card_y["above"] = y
         y += CARD_H + chan["above"]
     elif n_lanes["above"]:
@@ -464,7 +523,7 @@ def draw(build, parts, ctrl, nets, checks, src):
     if has["below"]:
         y += chan["below"]
         card_y["below"] = y
-        y += CARD_H
+        y += CARD_H + tall["below"] + 24
     elif n_lanes["below"]:
         y += chan["below"]
     bottom = y
@@ -552,8 +611,10 @@ def draw(build, parts, ctrl, nets, checks, src):
             [("#4b5157", "·", s) for s in build.get("notes", [])] + [(FAINT, "·", s) for s in infos]
     for colr, mark, s in items:
         notes.append(t(76, ny, mark, 12, 800, colr, "middle"))
-        notes.append(t(90, ny, s, 11.5, 400, INK if colr != FAINT else FAINT))
-        ny += 19
+        for line in textwrap.wrap(s, max(60, int((width - 120) / 5.9))):
+            notes.append(t(90, ny, line, 11.5, 400, INK if colr != FAINT else FAINT))
+            ny += 16
+        ny += 3
     ky = ny + 22
     notes.append(t(70, ky, "WIRE COLOURS", 10, 800, FAINT, extra=' letter-spacing="2"'))
     kx = 70
@@ -613,6 +674,24 @@ def table(build, parts, ctrl, nets, checks, src):
 
 
 # ---------------------------------------------------------------------------------------------------- firmware
+def loads(parts, ctrl, nets):
+    """For each module with a driver (its [driver] table), the arguments this wiring gives it: (part, file, "sda=GP4 scl=GP5")."""
+    at = {(pid, q["name"]): next((c for e, c in n["ends"] if e == ctrl), None) for n in nets for pid, q in n["ends"] if pid != ctrl}
+    out = []
+    for pid, p in parts.items():
+        d = p["m"].get("driver")
+        if pid == ctrl or not d:
+            continue
+        words = []
+        for arg, pin in d.get("pins", {}).items():
+            c = at.get((pid, pin))
+            if c and c.get("kind") == "io":             # a supply pin that is not fed by a pin needs no word
+                words.append(f"{arg}={c['name']}")
+        words += [f"{k}={v}" for k, v in p.get("driver", {}).items()]       # [part.X.driver] addr = "77"
+        out.append((pid, d["name"], " ".join(words)))
+    return out
+
+
 def pins_header(build, parts, ctrl, nets, src):
     """The controller's pin of every net as a C constant: the firmware takes its pins from the same file as the
     drawing, so the two cannot disagree."""
@@ -745,6 +824,12 @@ def main():
             f.write(draw(build, parts, ctrl, nets, checks, rel))
         with open(os.path.join(bdir, "wiring.md"), "w") as f:
             f.write(table(build, parts, ctrl, nets, checks, src))
+            drivers = loads(parts, ctrl, nets)
+            if drivers:
+                f.write("\n## Drivers\n\nFor a controller running craftcore's module loader (PORT: its serial port; the files come from\n"
+                        "craftcore's examples/modules, built with `-DMODULECRAFT=`):\n\n```sh\n"
+                        + "".join(f"insmod.py PORT {n}.cmod {w}".rstrip() + f"     # {parts[i].get('label', parts[i]['m']['name'])}\n" for i, n, w in drivers)
+                        + "```\n")
         import wiring3d
         with open(os.path.join(bdir, "wiring.scene.json"), "w") as f:
             sc = wiring3d.scene(build, parts, ctrl, nets, lambda c: WIRE[c])

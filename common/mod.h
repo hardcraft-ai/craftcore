@@ -47,6 +47,11 @@ typedef struct {
 bool craft_arg(const char *args, const char *key, char *out, size_t n);
 int craft_arg_pin(const char *args, const char *key);       // the pin it names, as craft_pin(); -1 without it
 
+// pwr=PIN: a part that draws little (a few milliamps) fed by a pin: takes it, sets it high and waits for the part to wake.
+// True without the argument too; false if the pin is not to be had
+bool craft_arg_power(const char *args);
+int craft_arg_i2c(const char *args, uint32_t hz);           // pwr= as above, then the bus of sda= and scl=; -1 as craft_i2c_open()
+
 // ---- for the program that takes modules
 
 // ram: where modules go, aligned to 8 bytes. symbols: functions the program offers beyond craftcore's own, ended by

@@ -1,0 +1,2758 @@
+{
+ "format": "hardcraft-wiring-scene 1",
+ "title": "Module bench \u00b7 Pico",
+ "subtitle": "craftcore's loadable drivers on real modules: climate, pressure, light, display, presence, infrared both ways",
+ "notes": [
+  "Female-to-female jumpers; the Grove and Qwiic modules need a cable with loose female ends.",
+  "Build only what you have: each driver works by itself, the order does not matter.",
+  "Point the infrared LEDs at the receiver: what one sends, the other hears."
+ ],
+ "boards": [
+  {
+   "id": "pico",
+   "label": "Pico",
+   "name": "Pico",
+   "maker": "Raspberry Pi",
+   "part": "SC0915",
+   "what": "RP2040",
+   "verified": "maker",
+   "controller": true,
+   "size": [
+    51,
+    21
+   ],
+   "thickness": 1.0,
+   "colour": "#1d6b45",
+   "silk": "#f4f1ea",
+   "holes": [
+    {
+     "x": 2.0,
+     "y": 4.8,
+     "d": 2.1
+    },
+    {
+     "x": 2.0,
+     "y": 16.2,
+     "d": 2.1
+    },
+    {
+     "x": 49.0,
+     "y": 4.8,
+     "d": 2.1
+    },
+    {
+     "x": 49.0,
+     "y": 16.2,
+     "d": 2.1
+    }
+   ],
+   "parts": [
+    {
+     "ref": "J1",
+     "what": "micro USB",
+     "x": 1.9,
+     "y": 10.5,
+     "w": 5.6,
+     "h": 7.8,
+     "z": 2.8,
+     "colour": "#c9cdd2"
+    },
+    {
+     "ref": "U1",
+     "what": "RP2040",
+     "x": 22.0,
+     "y": 10.5,
+     "w": 7.0,
+     "h": 7.0,
+     "z": 0.9,
+     "colour": "#26282b"
+    },
+    {
+     "ref": "U2",
+     "what": "flash",
+     "x": 14.6,
+     "y": 10.5,
+     "w": 3.0,
+     "h": 2.0,
+     "z": 0.6,
+     "colour": "#2b2d30"
+    },
+    {
+     "ref": "SW1",
+     "what": "BOOTSEL",
+     "x": 11.0,
+     "y": 15.2,
+     "w": 3.5,
+     "h": 4.2,
+     "z": 1.6,
+     "colour": "#f2f2ee"
+    },
+    {
+     "ref": "U3",
+     "what": "regulator",
+     "x": 7.6,
+     "y": 5.4,
+     "w": 3.0,
+     "h": 3.0,
+     "z": 1.0,
+     "colour": "#2b2d30"
+    },
+    {
+     "ref": "L1",
+     "what": "inductor",
+     "x": 7.6,
+     "y": 9.4,
+     "w": 2.5,
+     "h": 2.5,
+     "z": 1.2,
+     "colour": "#6f7378"
+    },
+    {
+     "ref": "Y1",
+     "what": "12 MHz",
+     "x": 28.0,
+     "y": 15.6,
+     "w": 3.2,
+     "h": 2.5,
+     "z": 0.8,
+     "colour": "#c9cdd2"
+    }
+   ],
+   "headers": [
+    {
+     "name": "upper",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 40,
+       "name": "VBUS",
+       "x": 1.37,
+       "y": 19.39
+      },
+      {
+       "n": 39,
+       "name": "VSYS",
+       "x": 3.91,
+       "y": 19.39
+      },
+      {
+       "n": 38,
+       "name": "GND",
+       "x": 6.45,
+       "y": 19.39
+      },
+      {
+       "n": 37,
+       "name": "3V3_EN",
+       "x": 8.99,
+       "y": 19.39
+      },
+      {
+       "n": 36,
+       "name": "3V3",
+       "x": 11.53,
+       "y": 19.39
+      },
+      {
+       "n": 35,
+       "name": "ADC_VREF",
+       "x": 14.07,
+       "y": 19.39
+      },
+      {
+       "n": 34,
+       "name": "GP28",
+       "x": 16.61,
+       "y": 19.39
+      },
+      {
+       "n": 33,
+       "name": "AGND",
+       "x": 19.15,
+       "y": 19.39
+      },
+      {
+       "n": 32,
+       "name": "GP27",
+       "x": 21.69,
+       "y": 19.39
+      },
+      {
+       "n": 31,
+       "name": "GP26",
+       "x": 24.23,
+       "y": 19.39
+      },
+      {
+       "n": 30,
+       "name": "RUN",
+       "x": 26.77,
+       "y": 19.39
+      },
+      {
+       "n": 29,
+       "name": "GP22",
+       "x": 29.31,
+       "y": 19.39
+      },
+      {
+       "n": 28,
+       "name": "GND",
+       "x": 31.85,
+       "y": 19.39
+      },
+      {
+       "n": 27,
+       "name": "GP21",
+       "x": 34.39,
+       "y": 19.39
+      },
+      {
+       "n": 26,
+       "name": "GP20",
+       "x": 36.93,
+       "y": 19.39
+      },
+      {
+       "n": 25,
+       "name": "GP19",
+       "x": 39.47,
+       "y": 19.39
+      },
+      {
+       "n": 24,
+       "name": "GP18",
+       "x": 42.01,
+       "y": 19.39
+      },
+      {
+       "n": 23,
+       "name": "GND",
+       "x": 44.55,
+       "y": 19.39
+      },
+      {
+       "n": 22,
+       "name": "GP17",
+       "x": 47.09,
+       "y": 19.39
+      },
+      {
+       "n": 21,
+       "name": "GP16",
+       "x": 49.63,
+       "y": 19.39
+      }
+     ],
+     "unused": false,
+     "body": null
+    },
+    {
+     "name": "lower",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "GP0",
+       "x": 1.37,
+       "y": 1.61
+      },
+      {
+       "n": 2,
+       "name": "GP1",
+       "x": 3.91,
+       "y": 1.61
+      },
+      {
+       "n": 3,
+       "name": "GND",
+       "x": 6.45,
+       "y": 1.61
+      },
+      {
+       "n": 4,
+       "name": "GP2",
+       "x": 8.99,
+       "y": 1.61
+      },
+      {
+       "n": 5,
+       "name": "GP3",
+       "x": 11.53,
+       "y": 1.61
+      },
+      {
+       "n": 6,
+       "name": "GP4",
+       "x": 14.07,
+       "y": 1.61
+      },
+      {
+       "n": 7,
+       "name": "GP5",
+       "x": 16.61,
+       "y": 1.61
+      },
+      {
+       "n": 8,
+       "name": "GND",
+       "x": 19.15,
+       "y": 1.61
+      },
+      {
+       "n": 9,
+       "name": "GP6",
+       "x": 21.69,
+       "y": 1.61
+      },
+      {
+       "n": 10,
+       "name": "GP7",
+       "x": 24.23,
+       "y": 1.61
+      },
+      {
+       "n": 11,
+       "name": "GP8",
+       "x": 26.77,
+       "y": 1.61
+      },
+      {
+       "n": 12,
+       "name": "GP9",
+       "x": 29.31,
+       "y": 1.61
+      },
+      {
+       "n": 13,
+       "name": "GND",
+       "x": 31.85,
+       "y": 1.61
+      },
+      {
+       "n": 14,
+       "name": "GP10",
+       "x": 34.39,
+       "y": 1.61
+      },
+      {
+       "n": 15,
+       "name": "GP11",
+       "x": 36.93,
+       "y": 1.61
+      },
+      {
+       "n": 16,
+       "name": "GP12",
+       "x": 39.47,
+       "y": 1.61
+      },
+      {
+       "n": 17,
+       "name": "GP13",
+       "x": 42.01,
+       "y": 1.61
+      },
+      {
+       "n": 18,
+       "name": "GND",
+       "x": 44.55,
+       "y": 1.61
+      },
+      {
+       "n": 19,
+       "name": "GP14",
+       "x": 47.09,
+       "y": 1.61
+      },
+      {
+       "n": 20,
+       "name": "GP15",
+       "x": 49.63,
+       "y": 1.61
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    1.8,
+    5.5
+   ],
+   "i2c": null,
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf",
+    "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf"
+   ],
+   "rot": 0,
+   "pos": [
+    -25.5,
+    -10.5
+   ],
+   "guessed": false
+  },
+  {
+   "id": "irtx",
+   "label": "IR out",
+   "name": "IR transmitter",
+   "maker": "own",
+   "part": "",
+   "what": "two 940 nm LEDs, MOSFET driver",
+   "verified": "module",
+   "controller": false,
+   "size": [
+    20.32,
+    12.7
+   ],
+   "thickness": 1.6,
+   "colour": "#b9894a",
+   "silk": "#f4f1ea",
+   "holes": [],
+   "parts": [
+    {
+     "ref": "D1",
+     "what": "",
+     "x": 5.08,
+     "y": 9.0,
+     "w": 5.0,
+     "h": 5.0,
+     "z": 8.6,
+     "colour": "#5b5f86",
+     "shape": "led"
+    },
+    {
+     "ref": "D2",
+     "what": "",
+     "x": 15.24,
+     "y": 9.0,
+     "w": 5.0,
+     "h": 5.0,
+     "z": 8.6,
+     "colour": "#5b5f86",
+     "shape": "led"
+    },
+    {
+     "ref": "Q1",
+     "what": "",
+     "x": 10.16,
+     "y": 6.35,
+     "w": 2.9,
+     "h": 1.6,
+     "z": 1.1,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "R1",
+     "what": "",
+     "x": 10.16,
+     "y": 9.6,
+     "w": 3.4,
+     "h": 1.6,
+     "z": 1.6,
+     "colour": "#c8b38a",
+     "shape": "resistor"
+    }
+   ],
+   "headers": [
+    {
+     "name": "J1",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "5V",
+       "x": 7.62,
+       "y": 1.27
+      },
+      {
+       "n": 2,
+       "name": "GND",
+       "x": 10.16,
+       "y": 1.27
+      },
+      {
+       "n": 3,
+       "name": "SIG",
+       "x": 12.7,
+       "y": 1.27
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    4.5,
+    5.5
+   ],
+   "i2c": null,
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://github.com/hardcraft-ai/iotcraft/tree/main/devices/room-multitool/builds/pico-w-jumpers"
+   ],
+   "rot": 0,
+   "pos": [
+    -51.658,
+    44.5
+   ],
+   "guessed": false,
+   "side": "above"
+  },
+  {
+   "id": "oled",
+   "label": "OLED",
+   "name": "OLED 0.96\"",
+   "maker": "unbranded",
+   "part": "SSD1306 0.96 inch I2C",
+   "what": "display 128 x 64, SSD1306",
+   "verified": "no",
+   "controller": false,
+   "size": [
+    27.3,
+    27.8
+   ],
+   "thickness": 1.2,
+   "colour": "#1f4d8f",
+   "silk": "#f4f1ea",
+   "holes": [
+    {
+     "x": 2.0,
+     "y": 2.0,
+     "d": 2.0
+    },
+    {
+     "x": 25.3,
+     "y": 2.0,
+     "d": 2.0
+    },
+    {
+     "x": 2.0,
+     "y": 25.8,
+     "d": 2.0
+    },
+    {
+     "x": 25.3,
+     "y": 25.8,
+     "d": 2.0
+    }
+   ],
+   "parts": [
+    {
+     "ref": "GLASS",
+     "what": "display",
+     "x": 13.65,
+     "y": 14.6,
+     "w": 26.7,
+     "h": 19.3,
+     "z": 1.4,
+     "colour": "#101418"
+    }
+   ],
+   "headers": [
+    {
+     "name": "J1",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "GND",
+       "x": 9.84,
+       "y": 26.5
+      },
+      {
+       "n": 2,
+       "name": "VCC",
+       "x": 12.38,
+       "y": 26.5
+      },
+      {
+       "n": 3,
+       "name": "SCL",
+       "x": 14.92,
+       "y": 26.5
+      },
+      {
+       "n": 4,
+       "name": "SDA",
+       "x": 17.46,
+       "y": 26.5
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    3.3,
+    5.0
+   ],
+   "i2c": [
+    "0x3C",
+    "0x3D"
+   ],
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://lcdwiki.com/0.96inch_OLED_Module_MC096GX",
+    "https://wiki.geekworm.com/0.96_inch_OLED_Shield"
+   ],
+   "rot": 0,
+   "pos": [
+    -21.338,
+    44.5
+   ],
+   "guessed": false,
+   "side": "above"
+  },
+  {
+   "id": "radar",
+   "label": "Radar",
+   "name": "LD2410C",
+   "maker": "Hi-Link",
+   "part": "HLK-LD2410C",
+   "what": "presence radar 24 GHz",
+   "verified": "maker",
+   "controller": false,
+   "size": [
+    22.0,
+    16.0
+   ],
+   "thickness": 1.0,
+   "colour": "#1c3d8c",
+   "silk": "#f4f1ea",
+   "holes": [],
+   "parts": [
+    {
+     "ref": "RF1",
+     "what": "RF area",
+     "x": 10.9,
+     "y": 7.6,
+     "w": 17.3,
+     "h": 7.5,
+     "z": 0.02,
+     "colour": "#efe3b0"
+    },
+    {
+     "ref": "ANT1",
+     "what": "patch antenna",
+     "x": 17.2,
+     "y": 6.0,
+     "w": 4.4,
+     "h": 3.2,
+     "z": 0.05,
+     "colour": "#d9b44a"
+    },
+    {
+     "ref": "ANT2",
+     "what": "patch antenna",
+     "x": 4.8,
+     "y": 6.0,
+     "w": 4.4,
+     "h": 3.2,
+     "z": 0.05,
+     "colour": "#d9b44a"
+    },
+    {
+     "ref": "U1",
+     "what": "radar SoC",
+     "x": 11.1,
+     "y": 11.0,
+     "w": 4.0,
+     "h": 4.0,
+     "z": 0.85,
+     "colour": "#111111"
+    },
+    {
+     "ref": "D1",
+     "what": "",
+     "x": 19.2,
+     "y": 13.8,
+     "w": 2.0,
+     "h": 1.3,
+     "z": 0.9,
+     "colour": "#c0161c"
+    },
+    {
+     "ref": "PAS1",
+     "what": "",
+     "x": 1.25,
+     "y": 10.9,
+     "w": 1.9,
+     "h": 4.4,
+     "z": 0.5,
+     "colour": "#3a3a3a"
+    },
+    {
+     "ref": "PAS2",
+     "what": "",
+     "x": 7.85,
+     "y": 14.5,
+     "w": 5.7,
+     "h": 1.2,
+     "z": 0.5,
+     "colour": "#3a3a3a"
+    }
+   ],
+   "headers": [
+    {
+     "name": "J1",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "-x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "TX",
+       "x": 16.15,
+       "y": 1.27
+      },
+      {
+       "n": 2,
+       "name": "RX",
+       "x": 13.61,
+       "y": 1.27
+      },
+      {
+       "n": 3,
+       "name": "OUT",
+       "x": 11.07,
+       "y": 1.27
+      },
+      {
+       "n": 4,
+       "name": "GND",
+       "x": 8.53,
+       "y": 1.27
+      },
+      {
+       "n": 5,
+       "name": "VCC",
+       "x": 5.99,
+       "y": 1.27
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    5.0,
+    12.0
+   ],
+   "i2c": null,
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://www.hlktech.net",
+    "https://www.sudo.is/docs/esphome/components/ld2410/HLK-LD2410C_manual_v1.00.pdf"
+   ],
+   "rot": 0,
+   "pos": [
+    15.962,
+    44.5
+   ],
+   "guessed": false,
+   "side": "above"
+  },
+  {
+   "id": "pressure",
+   "label": "BME280",
+   "name": "GY-BME280",
+   "maker": "unbranded",
+   "part": "",
+   "what": "pressure, temperature, humidity",
+   "verified": "no",
+   "controller": false,
+   "size": [
+    10.5,
+    13.0
+   ],
+   "thickness": 1.6,
+   "colour": "#4b2d8f",
+   "silk": "#f4f1ea",
+   "holes": [
+    {
+     "x": 5.25,
+     "y": 10.0,
+     "d": 3.0
+    }
+   ],
+   "parts": [
+    {
+     "ref": "U1",
+     "what": "BME280",
+     "x": 5.25,
+     "y": 9.0,
+     "w": 2.5,
+     "h": 2.5,
+     "z": 0.93,
+     "colour": "#c0c0c0"
+    },
+    {
+     "ref": "U2",
+     "what": "",
+     "x": 2.5,
+     "y": 5.5,
+     "w": 1.6,
+     "h": 2.9,
+     "z": 1.1,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "Q1",
+     "what": "",
+     "x": 5.5,
+     "y": 5.0,
+     "w": 2.9,
+     "h": 1.6,
+     "z": 1.1,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "Q2",
+     "what": "",
+     "x": 8.3,
+     "y": 5.5,
+     "w": 1.6,
+     "h": 2.9,
+     "z": 1.1,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "R",
+     "what": "",
+     "x": 5.25,
+     "y": 3.4,
+     "w": 8.0,
+     "h": 1.0,
+     "z": 0.45,
+     "colour": "#202020"
+    },
+    {
+     "ref": "C",
+     "what": "",
+     "x": 2.0,
+     "y": 9.0,
+     "w": 2.0,
+     "h": 2.0,
+     "z": 0.8,
+     "colour": "#c8a878"
+    }
+   ],
+   "headers": [
+    {
+     "name": "J1",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "VIN",
+       "x": 1.44,
+       "y": 1.27
+      },
+      {
+       "n": 2,
+       "name": "GND",
+       "x": 3.98,
+       "y": 1.27
+      },
+      {
+       "n": 3,
+       "name": "SCL",
+       "x": 6.52,
+       "y": 1.27
+      },
+      {
+       "n": 4,
+       "name": "SDA",
+       "x": 9.06,
+       "y": 1.27
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    3.3,
+    5.5
+   ],
+   "i2c": [
+    "0x76",
+    "0x77"
+   ],
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://protosupplies.com/product/gy-bme280-pressure-humidity-temperature-sensor-module/",
+    "https://leap-tardate-com.netlify.app/electronics101/bme280/module5v",
+    "https://www.mouser.com/datasheet/2/783/bst_bme280_sf000-2486434.pdf"
+   ],
+   "rot": 180,
+   "pos": [
+    -38.005,
+    -44.5
+   ],
+   "guessed": false,
+   "side": "below"
+  },
+  {
+   "id": "light",
+   "label": "BH1750",
+   "name": "BH1750 STEMMA QT",
+   "maker": "Adafruit",
+   "part": "4681",
+   "what": "light",
+   "verified": "maker",
+   "controller": false,
+   "size": [
+    25.4,
+    17.78
+   ],
+   "thickness": 1.6,
+   "colour": "#1a1a1a",
+   "silk": "#f4f1ea",
+   "holes": [
+    {
+     "x": 2.54,
+     "y": 2.54,
+     "d": 2.5
+    },
+    {
+     "x": 22.86,
+     "y": 2.54,
+     "d": 2.5
+    },
+    {
+     "x": 2.54,
+     "y": 15.24,
+     "d": 2.5
+    },
+    {
+     "x": 22.86,
+     "y": 15.24,
+     "d": 2.5
+    }
+   ],
+   "parts": [
+    {
+     "ref": "IC1",
+     "what": "BH1750",
+     "x": 12.7,
+     "y": 8.89,
+     "w": 3.0,
+     "h": 1.6,
+     "z": 0.7,
+     "colour": "#d9d6b8"
+    },
+    {
+     "ref": "U2",
+     "what": "",
+     "x": 8.128,
+     "y": 8.763,
+     "w": 2.9,
+     "h": 2.8,
+     "z": 1.1,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "Q2",
+     "what": "",
+     "x": 16.891,
+     "y": 7.493,
+     "w": 2.1,
+     "h": 2.0,
+     "z": 1.0,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "R3",
+     "what": "",
+     "x": 17.145,
+     "y": 11.43,
+     "w": 3.2,
+     "h": 1.6,
+     "z": 0.45,
+     "colour": "#111111"
+    },
+    {
+     "ref": "C2",
+     "what": "",
+     "x": 7.874,
+     "y": 5.715,
+     "w": 2.0,
+     "h": 1.25,
+     "z": 1.25,
+     "colour": "#c8a878"
+    },
+    {
+     "ref": "C3",
+     "what": "",
+     "x": 8.128,
+     "y": 12.192,
+     "w": 2.0,
+     "h": 1.25,
+     "z": 1.25,
+     "colour": "#c8a878"
+    },
+    {
+     "ref": "C1",
+     "what": "",
+     "x": 11.049,
+     "y": 11.684,
+     "w": 0.8,
+     "h": 1.6,
+     "z": 0.8,
+     "colour": "#c8a878"
+    },
+    {
+     "ref": "C4",
+     "what": "",
+     "x": 14.097,
+     "y": 11.684,
+     "w": 0.8,
+     "h": 1.6,
+     "z": 0.8,
+     "colour": "#c8a878"
+    },
+    {
+     "ref": "R1",
+     "what": "",
+     "x": 5.588,
+     "y": 12.446,
+     "w": 0.8,
+     "h": 1.6,
+     "z": 0.45,
+     "colour": "#111111"
+    },
+    {
+     "ref": "R2",
+     "what": "",
+     "x": 11.811,
+     "y": 5.588,
+     "w": 1.6,
+     "h": 0.8,
+     "z": 0.45,
+     "colour": "#111111"
+    },
+    {
+     "ref": "R4",
+     "what": "",
+     "x": 12.573,
+     "y": 11.684,
+     "w": 0.8,
+     "h": 1.6,
+     "z": 0.45,
+     "colour": "#111111"
+    },
+    {
+     "ref": "D1",
+     "what": "",
+     "x": 3.556,
+     "y": 12.573,
+     "w": 1.6,
+     "h": 0.8,
+     "z": 0.6,
+     "colour": "#7fd67f"
+    }
+   ],
+   "headers": [
+    {
+     "name": "J1",
+     "type": "qwiic",
+     "pitch": 1.0,
+     "dir": "y",
+     "faces": "x",
+     "cable": true,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "GND",
+       "x": 20.35,
+       "y": 7.39
+      },
+      {
+       "n": 2,
+       "name": "V+",
+       "x": 20.35,
+       "y": 8.39
+      },
+      {
+       "n": 3,
+       "name": "SDA",
+       "x": 20.35,
+       "y": 9.39
+      },
+      {
+       "n": 4,
+       "name": "SCL",
+       "x": 20.35,
+       "y": 10.39
+      }
+     ],
+     "unused": false,
+     "body": null
+    },
+    {
+     "name": "JP1",
+     "type": "header",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "VIN",
+       "x": 6.35,
+       "y": 2.54
+      },
+      {
+       "n": 2,
+       "name": "3Vo",
+       "x": 8.89,
+       "y": 2.54
+      },
+      {
+       "n": 3,
+       "name": "GND",
+       "x": 11.43,
+       "y": 2.54
+      },
+      {
+       "n": 4,
+       "name": "SCL",
+       "x": 13.97,
+       "y": 2.54
+      },
+      {
+       "n": 5,
+       "name": "SDA",
+       "x": 16.51,
+       "y": 2.54
+      },
+      {
+       "n": 6,
+       "name": "ADDR",
+       "x": 19.05,
+       "y": 2.54
+      }
+     ],
+     "unused": true,
+     "body": null
+    },
+    {
+     "name": "J2",
+     "type": "qwiic",
+     "pitch": 1.0,
+     "dir": "-y",
+     "faces": "-x",
+     "cable": true,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "GND",
+       "x": 5.05,
+       "y": 10.39
+      },
+      {
+       "n": 2,
+       "name": "V+",
+       "x": 5.05,
+       "y": 9.39
+      },
+      {
+       "n": 3,
+       "name": "SDA",
+       "x": 5.05,
+       "y": 8.39
+      },
+      {
+       "n": 4,
+       "name": "SCL",
+       "x": 5.05,
+       "y": 7.39
+      }
+     ],
+     "unused": true,
+     "body": null
+    }
+   ],
+   "supply": [
+    3.0,
+    5.0
+   ],
+   "i2c": [
+    "0x23",
+    "0x5C"
+   ],
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://www.adafruit.com/product/4681",
+    "https://learn.adafruit.com/adafruit-bh1750-ambient-light-sensor/pinouts",
+    "https://github.com/adafruit/Adafruit-BH1750-PCB"
+   ],
+   "rot": 180,
+   "pos": [
+    -2.605,
+    -44.5
+   ],
+   "guessed": false,
+   "side": "below"
+  },
+  {
+   "id": "climate",
+   "label": "SHT40",
+   "name": "Grove SHT40",
+   "maker": "Seeed Studio",
+   "part": "101021032",
+   "what": "temperature, humidity",
+   "verified": "module",
+   "controller": false,
+   "size": [
+    20.0,
+    40.0
+   ],
+   "thickness": 1.6,
+   "colour": "#1f5fa8",
+   "silk": "#f4f1ea",
+   "holes": [
+    {
+     "x": 0.0,
+     "y": 10.0,
+     "d": 2.2
+    },
+    {
+     "x": 20.0,
+     "y": 10.0,
+     "d": 2.2
+    },
+    {
+     "x": 10.0,
+     "y": 40.0,
+     "d": 2.2
+    }
+   ],
+   "parts": [
+    {
+     "ref": "U1",
+     "what": "SHT40",
+     "x": 10.0,
+     "y": 30.0,
+     "w": 1.5,
+     "h": 1.5,
+     "z": 0.5,
+     "colour": "#3a3a3a"
+    },
+    {
+     "ref": "U2",
+     "what": "",
+     "x": 6.0,
+     "y": 14.0,
+     "w": 2.9,
+     "h": 2.8,
+     "z": 1.1,
+     "colour": "#1a1a1a"
+    },
+    {
+     "ref": "Q1",
+     "what": "",
+     "x": 14.0,
+     "y": 14.0,
+     "w": 2.1,
+     "h": 2.0,
+     "z": 1.0,
+     "colour": "#1a1a1a"
+    }
+   ],
+   "headers": [
+    {
+     "name": "J1",
+     "type": "grove",
+     "pitch": 2.0,
+     "dir": "x",
+     "faces": "-y",
+     "cable": true,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "SCL",
+       "x": 7.0,
+       "y": 3.0
+      },
+      {
+       "n": 2,
+       "name": "SDA",
+       "x": 9.0,
+       "y": 3.0
+      },
+      {
+       "n": 3,
+       "name": "VCC",
+       "x": 11.0,
+       "y": 3.0
+      },
+      {
+       "n": 4,
+       "name": "GND",
+       "x": 13.0,
+       "y": 3.0
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    3.3,
+    5.0
+   ],
+   "i2c": [
+    "0x44"
+   ],
+   "standoff": 2.5,
+   "mask": true,
+   "leg": 12.0,
+   "sources": [
+    "https://wiki.seeedstudio.com/Grove-SHT4x/",
+    "https://www.seeedstudio.com/Grove-Temp-Humi-Sensor-SHT40-p-5384.html",
+    "https://wiki.seeedstudio.com/Grove_System/",
+    "https://files.seeedstudio.com/wiki/SHT4x/SHT4x_Datasheet.pdf"
+   ],
+   "rot": 180,
+   "pos": [
+    27.395,
+    -44.5
+   ],
+   "guessed": false,
+   "side": "below"
+  },
+  {
+   "id": "irrx",
+   "label": "IR in",
+   "name": "TSOP38238",
+   "maker": "Vishay",
+   "part": "TSOP38238",
+   "what": "infrared receiver 38 kHz",
+   "verified": "maker",
+   "controller": false,
+   "size": [
+    5.0,
+    6.95
+   ],
+   "thickness": 4.0,
+   "colour": "#1a1a1a",
+   "silk": "#f4f1ea",
+   "holes": [],
+   "parts": [
+    {
+     "ref": "LENS",
+     "what": "",
+     "x": 2.5,
+     "y": 4.24,
+     "w": 4.0,
+     "h": 4.0,
+     "z": 1.8,
+     "colour": "#262626",
+     "shape": "dome"
+    }
+   ],
+   "headers": [
+    {
+     "name": "legs",
+     "type": "leads",
+     "pitch": 2.54,
+     "dir": "x",
+     "faces": "-y",
+     "cable": false,
+     "guessed": false,
+     "pins": [
+      {
+       "n": 1,
+       "name": "OUT",
+       "x": -0.04,
+       "y": 0.0
+      },
+      {
+       "n": 2,
+       "name": "GND",
+       "x": 2.5,
+       "y": 0.0
+      },
+      {
+       "n": 3,
+       "name": "VS",
+       "x": 5.04,
+       "y": 0.0
+      }
+     ],
+     "unused": false,
+     "body": null
+    }
+   ],
+   "supply": [
+    2.0,
+    5.5
+   ],
+   "i2c": null,
+   "standoff": 0.0,
+   "mask": false,
+   "leg": 12.0,
+   "sources": [
+    "https://www.vishay.com/docs/82491/tsop382.pdf"
+   ],
+   "rot": 180,
+   "pos": [
+    42.395,
+    -44.5
+   ],
+   "guessed": false,
+   "side": "below"
+  }
+ ],
+ "wires": [
+  {
+   "net": "IRTX_5V",
+   "kind": "5v",
+   "colour": "#d7263d",
+   "colour_name": "red",
+   "cable": false,
+   "a": {
+    "p": [
+     -21.59,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "VSYS",
+    "n": 39,
+    "pinpos": [
+     -21.59,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -44.038333333333334,
+     45.77,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "irtx",
+    "pin": "5V",
+    "n": 1,
+    "pinpos": [
+     -44.038333333333334,
+     45.77,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "IRTX_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": false,
+   "a": {
+    "p": [
+     -19.05,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GND",
+    "n": 38,
+    "pinpos": [
+     -19.05,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -41.498333333333335,
+     45.77,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "irtx",
+    "pin": "GND",
+    "n": 2,
+    "pinpos": [
+     -41.498333333333335,
+     45.77,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "IR_TX",
+   "kind": "out",
+   "colour": "#8e44ad",
+   "colour_name": "purple",
+   "cable": false,
+   "a": {
+    "p": [
+     -8.89,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP28",
+    "n": 34,
+    "pinpos": [
+     -8.89,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -38.95833333333333,
+     45.77,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "irtx",
+    "pin": "SIG",
+    "n": 3,
+    "pinpos": [
+     -38.95833333333333,
+     45.77,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "OLED_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": false,
+   "a": {
+    "p": [
+     -6.350000000000001,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "AGND",
+    "n": 33,
+    "pinpos": [
+     -6.350000000000001,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -11.498333333333335,
+     71.0,
+     20.2
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "oled",
+    "pin": "GND",
+    "n": 1,
+    "pinpos": [
+     -11.498333333333335,
+     71.0,
+     6.2
+    ]
+   }
+  },
+  {
+   "net": "OLED_3V3",
+   "kind": "3v3",
+   "colour": "#f08a24",
+   "colour_name": "orange",
+   "cable": false,
+   "a": {
+    "p": [
+     -13.97,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "3V3",
+    "n": 36,
+    "pinpos": [
+     -13.97,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -8.958333333333334,
+     71.0,
+     20.2
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "oled",
+    "pin": "VCC",
+    "n": 2,
+    "pinpos": [
+     -8.958333333333334,
+     71.0,
+     6.2
+    ]
+   }
+  },
+  {
+   "net": "OLED_SCL",
+   "kind": "clock",
+   "colour": "#efbe1d",
+   "colour_name": "yellow",
+   "cable": false,
+   "a": {
+    "p": [
+     -3.8099999999999987,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP27",
+    "n": 32,
+    "pinpos": [
+     -3.8099999999999987,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -6.418333333333335,
+     71.0,
+     20.2
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "oled",
+    "pin": "SCL",
+    "n": 3,
+    "pinpos": [
+     -6.418333333333335,
+     71.0,
+     6.2
+    ]
+   }
+  },
+  {
+   "net": "OLED_SDA",
+   "kind": "data",
+   "colour": "#2f6fdf",
+   "colour_name": "blue",
+   "cable": false,
+   "a": {
+    "p": [
+     -1.2699999999999996,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP26",
+    "n": 31,
+    "pinpos": [
+     -1.2699999999999996,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -3.878333333333334,
+     71.0,
+     20.2
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "oled",
+    "pin": "SDA",
+    "n": 4,
+    "pinpos": [
+     -3.878333333333334,
+     71.0,
+     6.2
+    ]
+   }
+  },
+  {
+   "net": "RADAR_5V",
+   "kind": "5v",
+   "colour": "#d7263d",
+   "colour_name": "red",
+   "cable": false,
+   "a": {
+    "p": [
+     -24.13,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "VBUS",
+    "n": 40,
+    "pinpos": [
+     -24.13,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     21.951666666666668,
+     45.77,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "radar",
+    "pin": "VCC",
+    "n": 5,
+    "pinpos": [
+     21.951666666666668,
+     45.77,
+     6.0
+    ]
+   }
+  },
+  {
+   "net": "RADAR_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": false,
+   "a": {
+    "p": [
+     6.350000000000001,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GND",
+    "n": 28,
+    "pinpos": [
+     6.350000000000001,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     24.491666666666667,
+     45.77,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "radar",
+    "pin": "GND",
+    "n": 4,
+    "pinpos": [
+     24.491666666666667,
+     45.77,
+     6.0
+    ]
+   }
+  },
+  {
+   "net": "RADAR_RX",
+   "kind": "rx",
+   "colour": "#ffffff",
+   "colour_name": "white",
+   "cable": false,
+   "a": {
+    "p": [
+     8.89,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP21",
+    "n": 27,
+    "pinpos": [
+     8.89,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     32.111666666666665,
+     45.77,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "radar",
+    "pin": "TX",
+    "n": 1,
+    "pinpos": [
+     32.111666666666665,
+     45.77,
+     6.0
+    ]
+   }
+  },
+  {
+   "net": "RADAR_TX",
+   "kind": "tx",
+   "colour": "#24945a",
+   "colour_name": "green",
+   "cable": false,
+   "a": {
+    "p": [
+     11.43,
+     8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP20",
+    "n": 26,
+    "pinpos": [
+     11.43,
+     8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     29.57166666666667,
+     45.77,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "radar",
+    "pin": "RX",
+    "n": 2,
+    "pinpos": [
+     29.57166666666667,
+     45.77,
+     6.0
+    ]
+   }
+  },
+  {
+   "net": "BME_PWR",
+   "kind": "3v3",
+   "colour": "#f08a24",
+   "colour_name": "orange",
+   "cable": false,
+   "a": {
+    "p": [
+     -16.509999999999998,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP2",
+    "n": 4,
+    "pinpos": [
+     -16.509999999999998,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -39.44499999999999,
+     -45.77,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pressure",
+    "pin": "VIN",
+    "n": 1,
+    "pinpos": [
+     -39.44499999999999,
+     -45.77,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "BME_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": false,
+   "a": {
+    "p": [
+     -19.05,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GND",
+    "n": 3,
+    "pinpos": [
+     -19.05,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -41.98499999999999,
+     -45.769999999999996,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pressure",
+    "pin": "GND",
+    "n": 2,
+    "pinpos": [
+     -41.98499999999999,
+     -45.769999999999996,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "BME_SCL",
+   "kind": "clock",
+   "colour": "#efbe1d",
+   "colour_name": "yellow",
+   "cable": false,
+   "a": {
+    "p": [
+     -21.59,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP1",
+    "n": 2,
+    "pinpos": [
+     -21.59,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -44.52499999999999,
+     -45.769999999999996,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pressure",
+    "pin": "SCL",
+    "n": 3,
+    "pinpos": [
+     -44.52499999999999,
+     -45.769999999999996,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "BME_SDA",
+   "kind": "data",
+   "colour": "#2f6fdf",
+   "colour_name": "blue",
+   "cable": false,
+   "a": {
+    "p": [
+     -24.13,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP0",
+    "n": 1,
+    "pinpos": [
+     -24.13,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -47.065,
+     -45.769999999999996,
+     20.6
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pressure",
+    "pin": "SDA",
+    "n": 4,
+    "pinpos": [
+     -47.065,
+     -45.769999999999996,
+     6.6
+    ]
+   }
+  },
+  {
+   "net": "BH_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": true,
+   "a": {
+    "p": [
+     -6.350000000000001,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GND",
+    "n": 8,
+    "pinpos": [
+     -6.350000000000001,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -27.955000000000002,
+     -51.89,
+     6.1
+    ],
+    "d": [
+     -1.0,
+     1.2246467991473532e-16,
+     0.0
+    ],
+    "hold": "qwiic",
+    "board": "light",
+    "pin": "GND",
+    "n": 1,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "BH_PWR",
+   "kind": "3v3",
+   "colour": "#d7263d",
+   "colour_name": "red",
+   "cable": true,
+   "a": {
+    "p": [
+     -8.89,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP5",
+    "n": 7,
+    "pinpos": [
+     -8.89,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -27.955000000000002,
+     -52.89,
+     6.1
+    ],
+    "d": [
+     -1.0,
+     1.2246467991473532e-16,
+     0.0
+    ],
+    "hold": "qwiic",
+    "board": "light",
+    "pin": "V+",
+    "n": 2,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "BH_SDA",
+   "kind": "data",
+   "colour": "#2f6fdf",
+   "colour_name": "blue",
+   "cable": true,
+   "a": {
+    "p": [
+     -11.43,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP4",
+    "n": 6,
+    "pinpos": [
+     -11.43,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -27.955000000000002,
+     -53.89,
+     6.1
+    ],
+    "d": [
+     -1.0,
+     1.2246467991473532e-16,
+     0.0
+    ],
+    "hold": "qwiic",
+    "board": "light",
+    "pin": "SDA",
+    "n": 3,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "BH_SCL",
+   "kind": "clock",
+   "colour": "#efbe1d",
+   "colour_name": "yellow",
+   "cable": true,
+   "a": {
+    "p": [
+     -13.97,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP3",
+    "n": 5,
+    "pinpos": [
+     -13.97,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     -27.955000000000002,
+     -54.89,
+     6.1
+    ],
+    "d": [
+     -1.0,
+     1.2246467991473532e-16,
+     0.0
+    ],
+    "hold": "qwiic",
+    "board": "light",
+    "pin": "SCL",
+    "n": 4,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "SHT_SCL",
+   "kind": "clock",
+   "colour": "#efbe1d",
+   "colour_name": "yellow",
+   "cable": true,
+   "a": {
+    "p": [
+     13.969999999999999,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP12",
+    "n": 16,
+    "pinpos": [
+     13.969999999999999,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     20.395,
+     -39.5,
+     6.1
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "grove",
+    "board": "climate",
+    "pin": "SCL",
+    "n": 1,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "SHT_SDA",
+   "kind": "data",
+   "colour": "#ffffff",
+   "colour_name": "white",
+   "cable": true,
+   "a": {
+    "p": [
+     11.43,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP11",
+    "n": 15,
+    "pinpos": [
+     11.43,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     18.395,
+     -39.5,
+     6.1
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "grove",
+    "board": "climate",
+    "pin": "SDA",
+    "n": 2,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "SHT_PWR",
+   "kind": "3v3",
+   "colour": "#d7263d",
+   "colour_name": "red",
+   "cable": true,
+   "a": {
+    "p": [
+     8.89,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP10",
+    "n": 14,
+    "pinpos": [
+     8.89,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     16.395,
+     -39.5,
+     6.1
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "grove",
+    "board": "climate",
+    "pin": "VCC",
+    "n": 3,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "SHT_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": true,
+   "a": {
+    "p": [
+     6.350000000000001,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GND",
+    "n": 13,
+    "pinpos": [
+     6.350000000000001,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     14.395000000000001,
+     -39.5,
+     6.1
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "grove",
+    "board": "climate",
+    "pin": "GND",
+    "n": 4,
+    "pinpos": null
+   }
+  },
+  {
+   "net": "IR_RX",
+   "kind": "in",
+   "colour": "#8d949b",
+   "colour_name": "grey",
+   "cable": false,
+   "a": {
+    "p": [
+     21.590000000000003,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP14",
+    "n": 19,
+    "pinpos": [
+     21.590000000000003,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     42.434999999999995,
+     -25.5,
+     2.0
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "housing-flat",
+    "board": "irrx",
+    "pin": "OUT",
+    "n": 1,
+    "pinpos": [
+     42.434999999999995,
+     -39.5,
+     2.0
+    ]
+   }
+  },
+  {
+   "net": "IRRX_GND",
+   "kind": "gnd",
+   "colour": "#22262b",
+   "colour_name": "black",
+   "cable": false,
+   "a": {
+    "p": [
+     19.049999999999997,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GND",
+    "n": 18,
+    "pinpos": [
+     19.049999999999997,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     39.894999999999996,
+     -25.5,
+     2.0
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "housing-flat",
+    "board": "irrx",
+    "pin": "GND",
+    "n": 2,
+    "pinpos": [
+     39.894999999999996,
+     -39.5,
+     2.0
+    ]
+   }
+  },
+  {
+   "net": "IRRX_PWR",
+   "kind": "3v3",
+   "colour": "#f08a24",
+   "colour_name": "orange",
+   "cable": false,
+   "a": {
+    "p": [
+     16.509999999999998,
+     -8.89,
+     20.0
+    ],
+    "d": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "hold": "housing",
+    "board": "pico",
+    "pin": "GP13",
+    "n": 17,
+    "pinpos": [
+     16.509999999999998,
+     -8.89,
+     6.0
+    ]
+   },
+   "b": {
+    "p": [
+     37.355,
+     -25.5,
+     2.0
+    ],
+    "d": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ],
+    "hold": "housing-flat",
+    "board": "irrx",
+    "pin": "VS",
+    "n": 3,
+    "pinpos": [
+     37.355,
+     -39.5,
+     2.0
+    ]
+   }
+  }
+ ],
+ "dims": {
+  "standoff": 2.5,
+  "header_body": 2.5,
+  "pin_above": 6.0,
+  "housing": 14.0
+ },
+ "legend": [
+  {
+   "colour": "red",
+   "hex": "#d7263d",
+   "means": "5 V"
+  },
+  {
+   "colour": "orange",
+   "hex": "#f08a24",
+   "means": "3.3 V"
+  },
+  {
+   "colour": "black",
+   "hex": "#22262b",
+   "means": "ground"
+  },
+  {
+   "colour": "yellow",
+   "hex": "#efbe1d",
+   "means": "clock"
+  },
+  {
+   "colour": "blue",
+   "hex": "#2f6fdf",
+   "means": "two-way data"
+  },
+  {
+   "colour": "green",
+   "hex": "#24945a",
+   "means": "out of the controller"
+  },
+  {
+   "colour": "white",
+   "hex": "#ffffff",
+   "means": "into the controller"
+  },
+  {
+   "colour": "purple",
+   "hex": "#8e44ad",
+   "means": "output"
+  },
+  {
+   "colour": "grey",
+   "hex": "#8d949b",
+   "means": "input"
+  },
+  {
+   "colour": "brown",
+   "hex": "#8a5a2b",
+   "means": "select / word clock"
+  }
+ ]
+}

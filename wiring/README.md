@@ -3,8 +3,12 @@
 One way to describe how ready-made modules are wired to a controller, as data, and to draw it. A build of a Hardcraft
 device that is put together from modules on jumper wires has one `wiring.toml`; from it come
 
-- **the wiring map** (`wiring.svg`): every net drawn as a line of a transit map, every pin a station;
-- **the connection table** (`wiring.md`): the same as a table, for reading while wiring;
+- **the wiring map** (`wiring.svg`): every net drawn as a line of a transit map, every pin a station, and beside each
+  module its picture from above, all to one scale and turned as its wires leave. The picture is drawn from the module's
+  numbers; a photograph of your own in the module's folder (`photo-top.jpg` or `.png`, square to the board) comes
+  instead;
+- **the connection table** (`wiring.md`): the same as a table, for reading while wiring, and for modules that have a
+  craftcore driver the commands that load it with this wiring's pins;
 - **the schematic** (`schematic/`, KiCad, through `pcbcraft schematic`): the same nets as a circuit diagram, and the
   start of a real board when the build becomes one;
 - **the checks**: pins that do not exist, supplies outside a module's range, logic levels, pins used twice, a

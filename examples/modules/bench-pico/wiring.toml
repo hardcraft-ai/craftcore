@@ -1,0 +1,145 @@
+# The bench for trying module drivers: a Raspberry Pi Pico and seven modules on jumper wires, each wire from one Pico pin
+# to one module pin. The small sensors take their supply from a pin, which the driver sets high (pwr=); the display
+# and the radar draw too much for that and have a supply pin. The radar sits on pins that have a UART.
+name = "bench-pico"
+title = "Module bench · Pico"
+subtitle = "craftcore's loadable drivers on real modules: climate, pressure, light, display, presence, infrared both ways"
+controller = "pico"
+notes = [
+  "Female-to-female jumpers; the Grove and Qwiic modules need a cable with loose female ends.",
+  "Build only what you have: each driver works by itself, the order does not matter.",
+  "Point the infrared LEDs at the receiver: what one sends, the other hears.",
+]
+
+[part.pico]
+module = "raspberrypi-pico"
+
+[part.irtx]
+module = "hardcraft-ir-tx"
+label = "IR out"
+
+[part.oled]
+module = "unbranded-ssd1306-096"
+label = "OLED"
+
+[part.radar]
+module = "hilink-ld2410c"
+label = "Radar"
+
+[part.pressure]
+module = "gy-bme280"
+label = "BME280"
+
+[part.light]
+module = "adafruit-bh1750"
+label = "BH1750"
+
+[part.climate]
+module = "seeed-grove-sht40"
+label = "SHT40"
+
+[part.irrx]
+module = "vishay-tsop38238"
+label = "IR in"
+
+# ---- above the Pico (pins 40 to 21, left to right)
+
+[[net]]
+name = "IRTX_5V"
+kind = "5v"
+pins = ["pico.39", "irtx.5V"]
+[[net]]
+name = "IRTX_GND"
+pins = ["pico.38", "irtx.GND"]
+[[net]]
+name = "IR_TX"
+kind = "out"
+pins = ["pico.34", "irtx.SIG"]
+
+[[net]]
+name = "OLED_GND"
+pins = ["pico.33", "oled.GND"]
+[[net]]
+name = "OLED_3V3"
+kind = "3v3"
+pins = ["pico.36", "oled.VCC"]
+[[net]]
+name = "OLED_SCL"
+kind = "clock"
+pins = ["pico.32", "oled.SCL"]
+[[net]]
+name = "OLED_SDA"
+kind = "data"
+pins = ["pico.31", "oled.SDA"]
+
+[[net]]
+name = "RADAR_5V"
+kind = "5v"
+pins = ["pico.40", "radar.VCC"]
+[[net]]
+name = "RADAR_GND"
+pins = ["pico.28", "radar.GND"]
+[[net]]
+name = "RADAR_RX"                # GP21: into the Pico's UART1
+kind = "rx"
+pins = ["pico.27", "radar.TX"]
+[[net]]
+name = "RADAR_TX"                # GP20: out of it
+kind = "tx"
+pins = ["pico.26", "radar.RX"]
+
+# ---- below the Pico (pins 1 to 20, left to right)
+
+[[net]]
+name = "BME_PWR"
+kind = "3v3"
+pins = ["pico.4", "pressure.VIN"]
+[[net]]
+name = "BME_GND"
+pins = ["pico.3", "pressure.GND"]
+[[net]]
+name = "BME_SCL"
+pins = ["pico.2", "pressure.SCL"]
+[[net]]
+name = "BME_SDA"
+pins = ["pico.1", "pressure.SDA"]
+
+[[net]]
+name = "BH_GND"
+pins = ["pico.8", "light.GND"]
+[[net]]
+name = "BH_PWR"
+kind = "3v3"
+pins = ["pico.7", "light.V+"]
+[[net]]
+name = "BH_SDA"
+pins = ["pico.6", "light.SDA"]
+[[net]]
+name = "BH_SCL"
+pins = ["pico.5", "light.SCL"]
+
+[[net]]
+name = "SHT_SCL"
+pins = ["pico.16", "climate.SCL"]
+[[net]]
+name = "SHT_SDA"
+pins = ["pico.15", "climate.SDA"]
+[[net]]
+name = "SHT_PWR"
+kind = "3v3"
+pins = ["pico.14", "climate.VCC"]
+[[net]]
+name = "SHT_GND"
+pins = ["pico.13", "climate.GND"]
+
+[[net]]
+name = "IR_RX"
+kind = "in"
+pins = ["pico.19", "irrx.OUT"]
+[[net]]
+name = "IRRX_GND"
+pins = ["pico.18", "irrx.GND"]
+[[net]]
+name = "IRRX_PWR"
+kind = "3v3"
+pins = ["pico.17", "irrx.VS"]

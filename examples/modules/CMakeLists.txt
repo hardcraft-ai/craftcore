@@ -39,3 +39,14 @@ else()
 endif()
 craft_module(modules adxl367 modules/adxl367.c)
 craft_module(modules tilt modules/tilt.c)
+
+# Drivers that live beside their hardware, in ModuleCraft (github.com/hardcraft-ai/modulecraft): -DMODULECRAFT=/path/to/it
+# builds each modules/ID/NAME.c as NAME.cmod
+set(MODULECRAFT "" CACHE PATH "a checkout of ModuleCraft, for its drivers")
+if(MODULECRAFT)
+    file(GLOB DRIVERS CONFIGURE_DEPENDS ${MODULECRAFT}/modules/*/*.c)
+    foreach(D ${DRIVERS})
+        get_filename_component(N ${D} NAME_WE)
+        craft_module(modules ${N} ${D})
+    endforeach()
+endif()
