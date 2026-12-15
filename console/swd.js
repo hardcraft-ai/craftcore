@@ -6,6 +6,7 @@
 //   const t = await attach(probe)      → { dpidr, core, chip, ... }
 //   await t.read32(a), t.write32(a, v), t.read(a, words), t.write(a, words)
 //   await t.halt(), t.run(), t.resetHalt(), t.reset(), t.regs()
+//   await t.runFromRam(base, bytes)         a program linked for RAM: loaded and started, the flash untouched
 //   await t.program(base, bytes, progress)   erases and writes, for the chips flash.js knows
 //
 // The probe sends lists of DP and AP transactions. Overrun detection is on, so after a WAIT or FAULT the target
@@ -187,6 +188,23 @@ export async function attach(probe, { ap = 0 } = {}) {
       await sleep(20);
       await write32(DHCSR, KEY).catch(() => {});                // debug off: the program runs as without a probe
     },
+    // A program linked to run from RAM (its vector table first, at base): loaded and started, the flash untouched.
+    // From a fresh reset, so that the peripherals are as a program expects them; the debugger lets go at the end. The
+    // next restart, the program's own or the watchdog's, starts the program in the flash again.
+    async runFromRam(base, bytes) {
+      const all = new Uint8Array((bytes.length + 3) & ~3);
+      all.set(bytes);
+      const w = Array.from(new Uint32Array(all.buffer));
+      await t.resetHalt();
+      for (let i = 0; i < w.length; i += 1024) await t.write(base + i * 4, w.slice(i, i + 1024));
+      const back = await t.read(base, w.length), bad = w.findIndex((x, i) => x !== back[i]);
+      if (bad >= 0) throw new Error(`the RAM does not hold what was written at ${hex(base + bad * 4)}`);
+      await write32(0xe000ed08, base);                          // VTOR
+      await t.setReg(17, w[0]);                                 // MSP
+      await t.setReg(16, 0x01000000);
+      await t.setReg(15, w[1] & ~1);
+      await write32(DHCSR, KEY);
+    },
     async reg(i) {
       await write32(DCRSR, i);
       for (let k = 0; k < 50 && !((await read32(DHCSR)) & 0x10000); k++);
@@ -295,6 +313,12 @@ async function identify(t) {
     const name = protocol === 15 ? `CC${user & 0x00800000 ? '1352' : '2652'}${pa}` : protocol === 9 ? 'CC2642R' : protocol === 8 ? 'CC1312R' : 'CC13x2/CC26x2';
     return { family: 'cc26x2', name, flash: 0, flashSize: 0x58000, page: 8192 };
   }
+  const s3 = await t.read(0x0fe08120, 3).catch(() => null);    // Silicon Labs Series 3: DEVINFO PART0..2, the part's name as text
+  const s3name = s3 && String.fromCharCode(...new Uint8Array(new Uint32Array(s3).buffer)).replace(/\0.*$/, '');
+  if (s3name && /^[A-Z]G3\d\d[A-Z0-9]{4,8}$/.test(s3name)) {
+    const kb = ((await safe(0x0fe08108)) ?? 0) & 0xffff;       // STACKMSIZE: the flash beside the chip, in its package
+    return { family: 'efr32s3', name: `Si${s3name}`, flash: 0x01000000, flashSize: kb * 1024, page: 4096 };
+  }
   const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
   if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
     const num = efr & 0xffff, msize = await safe(0x0fe0800c);
@@ -313,6 +337,7 @@ export async function deviceSerial(t) {
   const c = t.chip, be = (w) => (w >>> 0).toString(16).toUpperCase().padStart(8, '0');
   const le = (w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 0xff).toString(16).toUpperCase().padStart(2, '0')).join('');
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
+  if (c.family === 'efr32s3') return be(await t.read32(0x0fe0811c)) + be(await t.read32(0x0fe08118));
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
   if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored

@@ -1,15 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
-// Start of an EFR32 program: the vector table, .data copied and .bss cleared, then main().
+// Start of a program: the vector table, .data copied and .bss cleared, then main().
 #include <stdint.h>
 
 #include "efr32.h"
 
+#ifdef CRAFT_CODE_IN_RAM
+extern uint32_t _sitext, _stext, _etext;
+#endif
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 extern int main(void);
 
-void __attribute__((noreturn)) Reset_Handler(void) {
+#ifdef CRAFT_CODE_IN_RAM
+// The program's code and constants run from RAM: the flash, a chip of its own behind a cache and decryption, is only
+// read here, once. The vector table goes along, so that no interrupt goes to the flash either. This function stays
+// in the flash, and calls nothing until the code is in its place (the loops must not become a memcpy()).
+static uint32_t ram_vectors[16 + EXT_IRQ_COUNT] __attribute__((aligned(512)));
+extern const uint32_t _svectors[];
+__attribute__((noreturn, section(".startup"), optimize("no-tree-loop-distribute-patterns")))
+#else
+__attribute__((noreturn))
+#endif
+void Reset_Handler(void) {
+#ifdef CRAFT_CODE_IN_RAM
+    for (uint32_t *s = &_sitext, *d = &_stext; d < &_etext;) *d++ = *s++;
+#endif
     for (uint32_t *s = &_sidata, *d = &_sdata; d < &_edata;) *d++ = *s++;
     for (uint32_t *d = &_sbss; d < &_ebss;) *d++ = 0;
+#ifdef CRAFT_CODE_IN_RAM
+    for (unsigned i = 0; i < 16 + EXT_IRQ_COUNT; i++) ram_vectors[i] = _svectors[i];
+    SCB->VTOR = (uint32_t)ram_vectors;
+    __DSB();
+    __ISB();
+#endif
     main();
     for (;;) {}
 }
@@ -21,7 +43,7 @@ void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void EUART0_RX_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void CRAFT_UART_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 // Sixteen entries of the core, then the chip's interrupts; those craftcore uses by name, the rest to the default
 typedef void (*vector_t)(void);
@@ -30,5 +52,5 @@ __attribute__((section(".vectors"), used)) static const vector_t vectors[16 + EX
     [4 ... 15] = Default_Handler,
     [11] = SVC_Handler, [14] = PendSV_Handler, [15] = SysTick_Handler,
     [16 ... 16 + EXT_IRQ_COUNT - 1] = Default_Handler,
-    [16 + EUART0_RX_IRQn] = EUART0_RX_IRQHandler,
+    [16 + CRAFT_UART_IRQn] = CRAFT_UART_IRQHandler,
 };

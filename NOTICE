@@ -8,7 +8,7 @@ craftcore contains parts of them:
   each under its own licence): fw-pico, and the console's browser bundles for the Pico boards.
 - Arm CMSIS 6 core headers (Apache-2.0): fw-stm32, fw-nrf52, fw-efr32, fw-cc26x2.
 - STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32.
-- Silicon Labs' device headers for the EFR32MG22 (Zlib), from the Simplicity SDK: fw-efr32.
+- Silicon Labs' device headers for the EFR32MG22 and SiMG301 (Zlib), from the Simplicity SDK: fw-efr32.
 - Texas Instruments' register headers, start-up trims, radio command headers and IEEE 802.15.4 radio patch for the
   CC13x2 and CC26x2 (BSD-3-Clause), from its driver library as the Zephyr project keeps it: fw-cc26x2.
 - Nordic Semiconductor's nrfx, with its device headers and start-up code for the nRF52 (BSD-3-Clause): fw-nrf52.

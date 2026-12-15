@@ -231,7 +231,7 @@ function unpack(raw) {
 // What objcopy -O binary gives: every section that is loaded and has contents, at its load address (from the segment
 // it is in), from the lowest; gaps are zeros. Sections, not segments: lld may give a segment of RAM-only sections
 // file bytes.
-function elfToBin(elf) {
+function elfToBin(elf, wanted = () => true) {
   const v = new DataView(elf.buffer, elf.byteOffset, elf.byteLength);
   if (v.getUint32(0) !== 0x7f454c46 || elf[4] !== 1) throw new Error('not a 32-bit ELF file');
   const phoff = v.getUint32(28, true), shoff = v.getUint32(32, true);
@@ -247,7 +247,7 @@ function elfToBin(elf) {
     const type = v.getUint32(o + 4, true), flags = v.getUint32(o + 8, true), off = v.getUint32(o + 16, true), size = v.getUint32(o + 20, true);
     if (!(flags & 2) || type === 8 || !size) continue;                      // not SHF_ALLOC, SHT_NOBITS, empty
     const seg = loads.find((p) => off >= p.off && off + size <= p.off + p.filesz);
-    if (seg) parts.push([seg.paddr + off - seg.off, elf.subarray(off, off + size)]);
+    if (seg && wanted(seg.paddr + off - seg.off)) parts.push([seg.paddr + off - seg.off, elf.subarray(off, off + size)]);
   }
   if (!parts.length) throw new Error('nothing to load in the ELF file');
   const base = Math.min(...parts.map((p) => p[0])), end = Math.max(...parts.map(([a, d]) => a + d.length));
@@ -348,11 +348,26 @@ async function pack(meta, fs, app, base, parts) {
   return { fw, uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u };
 }
 
+// ---------------------------------------------------------------- to run from RAM
+// The chips a debug probe can start a program in RAM on: an interrupt table that can be moved there (VTOR)
+const RAM_CHIPS = ['efr32', 'cc26x2', 'nrf52'];
+// The linker script with the program in the first three quarters of the RAM, its data and stack in the last, as
+// common/ramrun.cmake does it
+function ramScript(text) {
+  const m = /^\s*RAM\s+\(rwx\)\s*:\s*ORIGIN = ([^,\n]+), LENGTH = ([^\n]+)$/m.exec(text);
+  if (!m) throw new Error('this board\'s program cannot be linked for RAM');
+  const at = `(${m[1]})`, all = `(${m[2]})`;
+  return text.replace(/^(\s*)FLASH\s+\(rx\)\s*:.*$/m, (_, s) => `${s}FLASH (rx) : ORIGIN = ${at}, LENGTH = ${all} / 4 * 3`)
+    .replace(/^(\s*)RAM\s+\(rwx\)\s*:.*$/m, (_, s) => `${s}RAM (rwx) : ORIGIN = ${at} + ${all} / 4 * 3, LENGTH = ${all} / 4`);
+}
+
 // ---------------------------------------------------------------- compile and link
 // files: { 'main.c': text, 'lib/x.c': text, 'x.h': text, … } (or main.c's text alone). Every .c is compiled, each
 // header is there to include (the project's folder is on the include path), and the objects are linked together.
-async function build(module, bundle, files, progress = () => {}) {
+// ram: linked to run from RAM; the result is then { ram: true, base, bin } for the probe's t.runFromRam() (swd.js).
+async function build(module, bundle, files, progress = () => {}, { ram = false } = {}) {
   const { meta, fs } = bundle, times = {}, logs = [];
+  if (ram && !RAM_CHIPS.includes(meta.chip)) return { ok: false, log: 'running from RAM is not there for this board yet\n', times };
   if (typeof files === 'string') files = { 'main.c': files };
   for (const p of [...fs.files.keys()]) if (p.startsWith('/work/')) fs.files.delete(p);
   const enc = new TextEncoder(), objects = [];
@@ -376,12 +391,23 @@ async function build(module, bundle, files, progress = () => {}) {
   times.compile = performance.now() - t;
   t = performance.now();
   progress('linking…');
-  const ld = await run(module, fs, ['ld.lld', '-o', '/work/.o/out.elf', ...meta.ldflags.flatMap((x) => (x === '{main}' ? objects : [x]))]);
+  const flags = meta.ldflags.map((x) => {
+    if (!ram || !x.startsWith('--script=')) return x;
+    fs.put('/work/.o/ram.ld', enc.encode(ramScript(new TextDecoder().decode(fs.get(x.slice(9))))));
+    return '--script=/work/.o/ram.ld';
+  });
+  const ld = await run(module, fs, ['ld.lld', '-o', '/work/.o/out.elf', ...flags.flatMap((x) => (x === '{main}' ? objects : [x]))]);
   times.link = performance.now() - t;
   logs.push(ld.err.replaceAll('/work/', ''));
-  if (ld.code) return { ok: false, log: logs.join(''), times };
+  if (ld.code) return { ok: false, log: logs.join('') + (ram && /FLASH/.test(ld.err) ? 'error: the program does not fit in the RAM: write it to the flash instead\n' : ''), times };
   t = performance.now();
-  const { base, bin, parts } = elfToBin(fs.get('/work/.o/out.elf'));
+  const elf = fs.get('/work/.o/out.elf');
+  if (ram) {                                                // what goes into RAM; a CC26x2's CCFG stays the flash's own
+    const { base, bin } = elfToBin(elf, (at) => at >= 0x20000000);
+    times.pack = performance.now() - t;
+    return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ram: true, base, bin };
+  }
+  const { base, bin, parts } = elfToBin(elf);
   const packed = await pack(meta, fs, bin, base, parts);
   times.pack = performance.now() - t;
   return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ...packed };
@@ -431,7 +457,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
         postMessage({ cat: b ? new TextDecoder().decode(b) : null });
       } else if (data.build) {
         const bundle = await ready(data.build.board);
-        const r = await build(module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }));
+        const r = await build(module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }), { ram: data.build.ram });
         postMessage({ result: r }, [r.fw, r.uf2, r.bin].filter(Boolean).map((b) => b.buffer));
       }
     } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }

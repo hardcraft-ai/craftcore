@@ -71,6 +71,7 @@ if(NOT CRAFT_LED)
     set(CRAFT_LED ${BOARD_LED})
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -113,6 +114,7 @@ function(craft_firmware TARGET)
     set(TUSB ${tinyusb_SOURCE_DIR}/src)
     set(NRFX ${nrfx_SOURCE_DIR})
     configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
+    craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_NRF52}/src/nrf52.c)
     set(USB_SRC ${CRAFTCORE_NRF52}/src/usb.c

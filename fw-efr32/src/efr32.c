@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// The EFR32's part of craftcore (common/platform.h): the clock, time, the watchdog, the unique id, the LED, ++fw,
-// and a UART as the link of the line protocol.
+// The EFR32's and SiMG301's part of craftcore (common/platform.h): the clock, time, the watchdog, the unique id, the
+// LED, ++fw, and a UART as the link of the line protocol.
 //
-// The chip runs from its own oscillators as a restart leaves them: the core on the 20 MHz FSRCO, the peripherals on
-// the 19 MHz HFRCO. No crystal is needed. The UART (EUART0, 115200 baud, 8N1) takes received bytes into a ring in
+// The chip runs from its own oscillators as a restart leaves them: on an EFR32MG22 the core on the 20 MHz FSRCO and the
+// peripherals on the 19 MHz HFRCO, on a SiMG301 both on the 38 MHz HFRCO. No crystal is needed. The UART (EUART0 or
+// EUSART0, by the chip: CRAFT_UART in efr32.h; 115200 baud, 8N1, see baud_check() for Series 3) takes received bytes into a ring in
 // its interrupt, so that a long reply sent meanwhile loses none. The watchdog (WDOG0, from the 1 kHz ULFRCO) runs
 // from the start and is fed in craft_poll(), so a device that stops calling it restarts within four seconds; it
 // stops while a debugger holds the core.
@@ -14,9 +15,15 @@
 #include "line.h"
 #include "platform.h"
 
+#ifdef CRAFT_SERIES3
+#define CORE_HZ   38000000u     // HFRCODPLL as a restart leaves it
+#define UART_HZ   38000000u     // the same, the EM01 group C clock
+#else
 #define CORE_HZ   20000000u     // FSRCO
 #define UART_HZ   19000000u     // HFRCODPLL as a restart leaves it, the EM01 group A clock
+#endif
 #define BAUD      115200u
+#define BAUD_FAST 1000000u      // the other speed a Series 3 kit's J-Link may have its serial port at
 
 static volatile uint32_t ms;
 void SysTick_Handler(void) { ms++; }
@@ -29,7 +36,12 @@ static void wait_ms(uint32_t n) {
 }
 
 static void clock_init(void) {
+#ifdef CRAFT_SERIES3
+    CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO | CMU_CLKEN0_BURAM;
+    CMU->CLKEN1_SET = CMU_CLKEN1_EUSART0;
+#else
     CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_EUART0 | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO;
+#endif
     SysTick->LOAD = CORE_HZ / 1000 - 1;
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
@@ -89,48 +101,96 @@ bool craft_led_state(void) { return false; }
 
 static uint8_t rx[512];
 static volatile uint32_t rx_head, rx_tail;
+static volatile bool rx_bad;                                        // a frame without its stop bit
 
-void EUART0_RX_IRQHandler(void) {
-    while (EUART0->STATUS & EUSART_STATUS_RXFL) {
-        uint8_t c = (uint8_t)EUART0->RXDATA;
+static void uart_baud(uint32_t baud) {
+    // The divider: clock / (16 x baud) - 1, with eight fractional bits (the field's lowest three always zero)
+    CRAFT_UART->CLKDIV = (uint32_t)((256ull * UART_HZ / (16ull * baud)) - 256) & _EUSART_CLKDIV_DIV_MASK;
+    while (CRAFT_UART->SYNCBUSY) {}
+}
+
+void CRAFT_UART_IRQHandler(void) {
+    while (CRAFT_UART->STATUS & EUSART_STATUS_RXFL) {
+        uint8_t c = (uint8_t)CRAFT_UART->RXDATA;
         if (rx_head - rx_tail < sizeof rx) rx[rx_head++ % sizeof rx] = c;
     }
-    EUART0->IF_CLR = EUSART_IF_RXFL;
+    if (CRAFT_UART->IF & EUSART_IF_FERR) rx_bad = true;
+    CRAFT_UART->IF_CLR = EUSART_IF_RXFL | EUSART_IF_FERR;
 }
+
+#ifdef CRAFT_SERIES3
+// A Series 3 kit's J-Link runs the chip's side of its serial port at a speed of the kit's own setting, whatever the
+// computer asks for: 115200 baud on one kit, 1 Mbaud on another. So the speed is found from what comes in: a burst
+// that ends without a line end and has bytes no text has, or broken frames, came at the other speed. The line that
+// told it is lost. The speed found is kept in the chip's backup RAM (its last word), which outlives a
+// restart and another program, so that this happens once after power-up.
+#define baud_now (BURAM->RET[31].REG)
+
+static bool baud_check(uint8_t c, bool got) {
+    static uint32_t last, n;
+    static uint8_t first;
+    static bool odd, ended;
+    if (got) {
+        last = ms;
+        if (!n++) first = c;
+        ended = c == '\n' || c == '\r';
+        if (c >= 0x7f || (c < 0x20 && !ended && c != '\t')) odd = true;
+        return false;
+    }
+    if ((!n && !rx_bad) || ms - last < 20) return false;
+    // a zero alone is a break or a glitch, as when the kit's port is opened, not a line
+    bool wrong = n && !(n == 1 && !first) && (rx_bad || (odd && !ended));
+    n = 0;
+    odd = ended = rx_bad = false;
+    if (!wrong) return false;
+    baud_now = baud_now == BAUD ? BAUD_FAST : BAUD;
+    uart_baud(baud_now);
+    return true;
+}
+#endif
 
 static void uart_init(void) {
     pin_set(CRAFT_TX_PORT, CRAFT_TX_PIN, true);                     // idle high
     pin_mode(CRAFT_TX_PORT, CRAFT_TX_PIN, _GPIO_P_MODEL_MODE0_PUSHPULL);
     pin_set(CRAFT_RX_PORT, CRAFT_RX_PIN, true);                     // with a pull-up, for a line nobody drives
     pin_mode(CRAFT_RX_PORT, CRAFT_RX_PIN, _GPIO_P_MODEL_MODE0_INPUTPULL);
-    GPIO->EUARTROUTE[0].TXROUTE = (CRAFT_TX_PORT << _GPIO_EUART_TXROUTE_PORT_SHIFT) | (CRAFT_TX_PIN << _GPIO_EUART_TXROUTE_PIN_SHIFT);
-    GPIO->EUARTROUTE[0].RXROUTE = (CRAFT_RX_PORT << _GPIO_EUART_RXROUTE_PORT_SHIFT) | (CRAFT_RX_PIN << _GPIO_EUART_RXROUTE_PIN_SHIFT);
-    GPIO->EUARTROUTE[0].ROUTEEN = GPIO_EUART_ROUTEEN_TXPEN;
+    // A route: the port in the low bits, the pin from bit 16
+    CRAFT_UART_ROUTE.TXROUTE = CRAFT_TX_PORT | (CRAFT_TX_PIN << 16);
+    CRAFT_UART_ROUTE.RXROUTE = CRAFT_RX_PORT | (CRAFT_RX_PIN << 16);
+    CRAFT_UART_ROUTE.ROUTEEN = CRAFT_UART_TXPEN;
 
+#ifdef CRAFT_SERIES3
+    CMU->EM01GRPCCLKCTRL = CMU_EM01GRPCCLKCTRL_CLKSEL_HFRCODPLL;
+    CMU->EUSART0CLKCTRL = CMU_EUSART0CLKCTRL_CLKSEL_EM01GRPCCLK;
+#else
     CMU->EUART0CLKCTRL = CMU_EUART0CLKCTRL_CLKSEL_EM01GRPACLK;
-    EUART0->EN = 0;
-    EUART0->CFG0 = EUSART_CFG0_OVS_X16;
-    EUART0->FRAMECFG = EUSART_FRAMECFG_DATABITS_EIGHT | EUSART_FRAMECFG_STOPBITS_ONE;
-    EUART0->EN = EUSART_EN_EN;
-    // The divider: clock / (16 x baud) - 1, with eight fractional bits (the field's lowest three always zero)
-    EUART0->CLKDIV = (uint32_t)((256ull * UART_HZ / (16ull * BAUD)) - 256) & _EUSART_CLKDIV_DIV_MASK;
-    while (EUART0->SYNCBUSY) {}
-    EUART0->CMD = EUSART_CMD_RXEN | EUSART_CMD_TXEN;
-    while (EUART0->SYNCBUSY) {}
-    EUART0->IEN = EUSART_IEN_RXFL;
-    NVIC_EnableIRQ(EUART0_RX_IRQn);
+#endif
+    CRAFT_UART->EN = 0;
+    CRAFT_UART->CFG0 = EUSART_CFG0_OVS_X16;
+    CRAFT_UART->FRAMECFG = EUSART_FRAMECFG_DATABITS_EIGHT | EUSART_FRAMECFG_STOPBITS_ONE;
+    CRAFT_UART->EN = EUSART_EN_EN;
+#ifdef CRAFT_SERIES3
+    if (baud_now != BAUD_FAST) baud_now = BAUD;
+    uart_baud(baud_now);
+#else
+    uart_baud(BAUD);
+#endif
+    CRAFT_UART->CMD = EUSART_CMD_RXEN | EUSART_CMD_TXEN;
+    while (CRAFT_UART->SYNCBUSY) {}
+    CRAFT_UART->IEN = EUSART_IEN_RXFL;
+    NVIC_EnableIRQ(CRAFT_UART_IRQn);
 }
 
 static void uart_write(const void *data, size_t n) {
     const uint8_t *p = data;
     while (n--) {
-        while (!(EUART0->STATUS & EUSART_STATUS_TXFL)) watchdog_feed();
-        EUART0->TXDATA = *p++;
+        while (!(CRAFT_UART->STATUS & EUSART_STATUS_TXFL)) watchdog_feed();
+        CRAFT_UART->TXDATA = *p++;
     }
 }
 
 static void uart_flush(void) {
-    while (!(EUART0->STATUS & EUSART_STATUS_TXC)) {}
+    while (!(CRAFT_UART->STATUS & EUSART_STATUS_TXC)) {}
 }
 
 void craft_platform_reboot(void) {
@@ -174,5 +234,14 @@ void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
-    while (rx_tail != rx_head) craft_feed(&uart_in, rx[rx_tail++ % sizeof rx]);
+#ifdef CRAFT_SERIES3
+    if (baud_check(0, false)) uart_in.len = 0;                      // what was read at the wrong speed is no line
+#endif
+    while (rx_tail != rx_head) {
+        uint8_t c = rx[rx_tail++ % sizeof rx];
+#ifdef CRAFT_SERIES3
+        baud_check(c, true);
+#endif
+        craft_feed(&uart_in, c);
+    }
 }

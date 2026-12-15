@@ -23,12 +23,21 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   [probe-pico](../examples/probe-pico) is one). [swd.js](swd.js) is the debug port and the core on top of either: the
   chip's identity, halt, run, reset, registers and memory. [flash.js](flash.js) writes the flash from the chip's own
   flash controller registers, page by page, skipping pages that already hold the program, and reads every page back.
-  Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2, CC13x2 and CC26x2 (these over JTAG, through TI's ICEPick,
+  Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2, SiXG301 (Series 3: its Secure Engine writes the flash, a
+  whole code region at a time), CC13x2 and CC26x2 (these over JTAG, through TI's ICEPick,
   [icepick.js](icepick.js); their flash is written by functions in the chip's ROM). Tested with the XDS110 of a CC2652R
-  LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on an EFR32MG22 (512 kB) and a J-Link
+  LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on a SiMG301 (12 kB written in 0.8 s) and an EFR32MG22 (512 kB) and a J-Link
   on an STM32F103 (32 kB written in 2.8 s, unchanged pages in 0.2 s), and with probe-pico on a Pico 2 W on the same
   STM32F103 (32 kB read in 0.2 s, written in 2.9 s). Not yet tested on a target: the nRF52 and STM32F0 flash drivers,
   and the RP2040 (multi-drop SWD, no flash writing).
+- **Run in RAM** (the [IDE](ide)): on a board with a debug probe the browser's compiler can link the program to run from
+  the RAM, and the probe loads and starts it (`t.runFromRam()` in swd.js). The flash is not touched, which is quicker
+  and wears nothing: 8.5 kB on a SiMG301 runs in 0.3 s (0.9 s through the flash), 13 kB on a CC2652R in 0.4 s. Three
+  quarters of the RAM take the program, the rest its data and stack. A restart goes back to the program in the flash,
+  which must hold one; on a CC2652R `++rst` starts the RAM's program again while the debugger's JTAG is on, and the
+  page's Reset goes back. For EFR32, SiXG301, CC26x2 and the nRF52 DK (tried on
+  the SiMG301 and the CC2652R); not for an STM32F0, whose interrupt table cannot
+  be moved the same way, nor a Pico yet.
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
   (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
   TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console

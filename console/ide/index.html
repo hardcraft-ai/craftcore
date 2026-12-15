@@ -23,6 +23,7 @@
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
   <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Build and write</button>
+  <button id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
   <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
   <progress id="progress" max="1" value="0" hidden></progress>
   <span id="status">the compiler loads on the first build</span>
@@ -75,7 +76,7 @@
           <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
           <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
             Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; through a debug probe, an EFR32MG22 (such as the xG22 Explorer Kit) and Nordic's nRF52 DK (nRF52832), each with its own J-Link.
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; through a debug probe, an EFR32MG22 (such as the xG22 Explorer Kit), a SiMG301 (the SixG301 Explorer Kit) and Nordic's nRF52 DK (nRF52832), each with its own J-Link.
             Chrome or Edge on a computer (WebUSB and Web Serial).</li>
         </ul>
         <p id="reopen" hidden></p>
@@ -168,6 +169,7 @@ const BOARDS = [
   { id: 'xiao_nrf52840', name: 'Seeed XIAO nRF52840', chip: 'nrf52' },
   { id: 'nrf52dk', name: 'Nordic nRF52 DK (nRF52832)', chip: 'nrf52', probe: true },
   { id: 'efr32mg22', name: 'xG22 Explorer Kit (EFR32MG22)', chip: 'efr32' },
+  { id: 'simg301', name: 'SixG301 Explorer Kit (SiMG301)', chip: 'efr32' },
   { id: 'cc2652', name: 'TI CC2652R LaunchPad', chip: 'cc26x2' },
 ];
 const boardOf = (id) => BOARDS.find((b) => b.id === id) || BOARDS[1];
@@ -637,13 +639,13 @@ function parseDiagnostics(text) {
   return out;
 }
 function showMarks() { editor.marks(diagnostics.filter((d) => d.file === current).map((d) => ({ line: d.line, kind: d.kind }))); }
-async function buildNow() {
+async function buildNow(ram = false) {
   if (!proj) throw new Error('no project open');
-  $('build').disabled = $('buildwrite').disabled = true;
+  $('build').disabled = $('buildwrite').disabled = $('buildram').disabled = true;
   try {
     status('building…');
     const t0 = performance.now(), b = board;
-    const { result: r } = await compiler()({ build: { board: b, files: await sources() } });
+    const { result: r } = await compiler()({ build: { board: b, files: await sources(), ram } });
     learnHeaders(b);
     diagnostics = parseDiagnostics(r.log || '');
     showMarks();
@@ -656,17 +658,18 @@ async function buildNow() {
     const warn = diagnostics.length ? `, ${diagnostics.length} warning${diagnostics.length > 1 ? 's' : ''}` : '';
     status(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
     log(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
+    if (ram) { $('dl').hidden = true; built = null; return { ...r, board: b }; }      // nothing to keep: it is only for now
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
     const [ext, data] = r.uf2 ? ['uf2', r.uf2] : r.hex ? ['hex', r.hex] : ['bin', r.bin];
     $('dl').href = URL.createObjectURL(new Blob([data])); $('dl').download = `${proj.name}-${b}.${ext}`; $('dl').textContent = '.' + ext; $('dl').hidden = false;
     built = { ...r, board: b };
     return built;
-  } finally { $('build').disabled = $('buildwrite').disabled = false; }
+  } finally { $('build').disabled = $('buildwrite').disabled = $('buildram').disabled = false; }
 }
 let busy = false;
-async function buildAndWrite() {
+async function buildAndWrite(ram = false) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
-  const r = built && built.board === board ? built : await buildNow();
+  const r = !ram && built && built.board === board ? built : await buildNow(ram);
   if (!r.ok) throw new Error('did not build');
   busy = true;
   try {
@@ -684,14 +687,16 @@ async function buildAndWrite() {
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
     };
     const ok = await install(ctx, r);
-    if (ok) status(`written onto the ${boardOf(board).name}`, 'ok');
+    if (ok) status(ram ? `running in the RAM of the ${boardOf(board).name}` : `written onto the ${boardOf(board).name}`, 'ok');
     return ok;
   } finally { busy = false; }
 }
 $('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
 $('buildwrite').onclick = () => buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
+$('buildram').onclick = () => buildAndWrite(true).catch((e) => { log('run in RAM: ' + e.message, 'e'); status('not started', 'virhe'); });
 function updateMethod() {
   const chip = boardOf(board).chip, m = method(chip, !!boardOf(board).probe);
+  $('buildram').hidden = m !== 'probe';
   $('viaprobelabel').hidden = !(target && m !== 'probe');
   $('buildwrite').title = `Build, then write it onto the board: ${{ probe: 'through the debug probe', bootsel: 'the Pico restarts into BOOTSEL and its boot ROM writes it', dfu: 'the STM32 restarts into its ROM\'s DFU', 'serial dfu': 'the nRF52840 restarts into its bootloader' }[m]} (Ctrl+Enter)`;
 }
@@ -872,8 +877,8 @@ serialState('closed');
 // whose chip fits the project's board comes first.
 let target = null, probeList = [];
 const probeMods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js')]);
-const CHIPS = { rp2040: /^RP2040/, rp2350: /^RP2350/, stm32: null, nrf52: /^nRF52/, efr32: /^EFR32/, cc26x2: /^CC(13|26)/ };
-const BOARD_CHIP = { stm32f072: /^STM32F07/, stm32f042: /^STM32F04/, efr32mg22: /^EFR32MG22/, xiao_nrf52840: /^nRF52840/, nrf52dk: /^nRF52832/, cc2652: /^CC2652R/ };
+const CHIPS = { rp2040: /^RP2040/, rp2350: /^RP2350/, stm32: null, nrf52: /^nRF52/, efr32: /^(EFR32|Si[A-Z]G3)/, cc26x2: /^CC(13|26)/ };
+const BOARD_CHIP = { stm32f072: /^STM32F07/, stm32f042: /^STM32F04/, efr32mg22: /^EFR32MG22/, simg301: /^SiMG301/, xiao_nrf52840: /^nRF52840/, nrf52dk: /^nRF52832/, cc2652: /^CC2652R/ };
 const preferred = () => BOARD_CHIP[board] || CHIPS[boardOf(board).chip] || undefined;
 async function probeRefresh(reset = false) {
   if (!navigator.usb) return;
@@ -996,6 +1001,8 @@ const tools = [
     input_schema: none, run: async () => { const r = await buildNow(); return r.ok ? `built: ${r.size} bytes${diagnostics.length ? '\n' + diagText() : ''}` : `did not build:\n${diagText() || r.log}`; } },
   { name: 'build_and_write', description: 'Build, then write the program onto the board, the way its kind of board takes it. Returns what the page showed. If the user must press a button (choose a device), it says so.',
     input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite())).join('\n') },
+  { name: 'run_in_ram', description: 'Build the project to run from RAM, load it through the debug probe and start it. The flash is not touched, so this is the way to try changes on a board with a debug probe (quicker, and it wears nothing); a restart (++rst, the watchdog) goes back to the program in the flash. Not for a Pico, an STM32 or the XIAO.',
+    input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite(true))).join('\n') },
   { name: 'send_line', description: 'Send a line to the board on its serial port and return the lines it answers within wait_ms (default 1500).',
     input_schema: { type: 'object', properties: { line: { type: 'string' }, wait_ms: { type: 'integer' } }, required: ['line'], additionalProperties: false },
     run: async ({ line, wait_ms = 1500 }) => (await taking(lineTaps, async () => { await sendRaw(line); await wait(Math.min(wait_ms, 15000)); })).join('\n') || '(nothing came back)' },
@@ -1046,6 +1053,7 @@ const NOTES = {
   nrf52: 'An nRF52840 (Cortex-M4F at 64 MHz) on a Seeed XIAO: Nordic\'s device headers (NRF_GPIO, NRF_SAADC …). Written through its bootloader over its USB serial port.',
   nrf52dk: 'An nRF52832 (Cortex-M4F at 64 MHz, 512 kB flash, 64 kB RAM) on Nordic\'s nRF52 DK (PCA10040): Nordic\'s device headers (NRF_GPIO, NRF_SAADC …), only port P0. No USB on the chip: the line protocol goes on UART0 (P0.06 TX, P0.08 RX) to the serial port of the DK\'s own J-Link, so do not use those pins, nor P0.05 and P0.07. No SoftDevice, no Bluetooth: the radio is not used. LED1–LED4 on P0.17–P0.20 and buttons 1–4 on P0.13–P0.16, all active low (a button wants the pin\'s pull-up); P0.21 is reset. The DK\'s Arduino-style headers bring out most of P0. Written through the DK\'s own J-Link over SWD, from address 0.',
   cc26x2: 'A CC2652R (Cortex-M4F at 48 MHz, 352 kB flash, 80 kB RAM) on TI\'s CC26x2R LaunchPad: TI\'s register names, included with cc26x2.h (HWREG(GPIO_BASE + GPIO_O_DOUTSET31_0), IOCFG(pin) for a pin\'s function and pull, HWREG(PRCM_BASE + …) for clocks: a peripheral\'s power domain and clock are switched on before use, then PRCM_O_CLKLOADCTL), no driver library. No USB on the chip: the line protocol goes on UART0 (DIO3 TX, DIO2 RX) to the first of the XDS110\'s two serial ports, so do not use those pins. Red LED on DIO6, green LED on DIO7 (the one of ++led), both light when high; buttons on DIO13 and DIO14, low when pressed (they want the pull-up). The radio is an IEEE 802.15.4 one at 2.4 GHz with the command ++radio (ch, listen, scan, power, send), which craftcore has by itself. Written through the LaunchPad\'s own probe, the XDS110, over JTAG.',
+  simg301: 'A SiMG301 (Cortex-M33 at 38 MHz as it starts, no floating point used, 2 MB flash for code from 0x01000000, 512 kB RAM; the program is copied into RAM at the start and runs there), as on the SixG301 Explorer Kit (LED0 PD3, LED1 PD4, lit when high; BTN0 PC7, BTN1 PA5, low when pressed; Qwiic I2C0 SCL PC4, SDA PC5): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (the kit\'s J-Link) over SWD, by the chip\'s Secure Engine; each write of a changed program takes one of some 65 000 one-time counters of the chip, so do not install in a loop.',
   efr32: 'An EFR32MG22 (Cortex-M33 at 20 MHz, no floating point used, 512 kB flash): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (J-Link) over SWD.',
 };
 async function system() {
@@ -1067,6 +1075,7 @@ How to work:
 - Read the files before changing them: the user edits them too. Small changes with edit_file; write_file for a new file or a new version of a small one.
 - Your changes go into the editor, not onto the disk: tell the user to save (Ctrl+S, or Save all) when they are good. The project may be a folder on their disk under git.
 - Build after each change and fix every error and warning before going on.
+- On a board with a debug probe try changes with run_in_ram, and use build_and_write when the user wants the program to stay.
 - When the change is meant for the board, use build_and_write, then try it with send_line (read_lines for what it sends by itself) and say what you saw. Ask the board rather than guess readings.
 - If the serial port is not open or no probe is connected, ask the user to press the button under the editor.
 - For a register or function you are not sure of, read the headers with list_sdk and read_sdk rather than guessing.
