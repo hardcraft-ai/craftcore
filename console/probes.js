@@ -36,6 +36,7 @@ export const KINDS = [
   { vid: 0x0d28, kind: 'DAPLink probe' },
   { vid: 0x03eb, kind: 'Microchip probe' },
   { vid: 0x1fc9, kind: 'NXP probe' },
+  { vid: 0x0451, kind: 'XDS110 on a LaunchPad' },
   { vid: 0x1209, kind: 'open-hardware probe' },
 ];
 export function kindOf(d) {
@@ -45,13 +46,13 @@ export function kindOf(d) {
 
 // What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
 // shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
-export const KIT_PROBE = { efr32mg22: 'J-Link OB', nrf52dk: 'J-Link' };
+export const KIT_PROBE = { efr32mg22: 'J-Link OB', nrf52dk: 'J-Link', cc2652: 'XDS110' };
 const KIT_MORE = {
   nrf52dk: ' Other J-Links show as “J-Link” too: when there are several, pick one, and the page says which chip it found.',
 };
 // Said when a probe picked for a dev kit finds no chip: it may be another probe of the same name
 export function notTheKit(board, d) {
-  if (!KIT_PROBE[board] || kindOf(d) === 'J-Link on a dev kit') return '';
+  if (!KIT_PROBE[board] || /on a (dev kit|LaunchPad)$/.test(kindOf(d))) return '';
   return ` This ${d.productName || 'probe'} (${serialOf(d)}) is a probe of its own, not the kit's: choose “Another probe…” and pick another “${KIT_PROBE[board]}” in the browser's list.`;
 }
 export function chooserHint(board) {
@@ -83,7 +84,7 @@ export async function list({ prefer } = {}) {
   const score = (d) => { const i = info(d); return (i.hidden ? -4 : 0) + (prefer && i.chip && prefer.test(i.chip) ? 2 : 0) + (i.serial === last ? 1 : 0); };
   return (await navigator.usb.getDevices())
     .filter((d) => FILTERS.some((f) => d.vendorId === f.vendorId))
-    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|probe/i.test(d.productName ?? ''))   // not a Pico board
+    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|XDS110|probe/i.test(d.productName ?? ''))   // not a Pico board
     .sort((a, b) => score(b) - score(a));
 }
 

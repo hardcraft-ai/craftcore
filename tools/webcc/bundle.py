@@ -239,6 +239,7 @@ meta = {
     "board": a.board, "target": a.target,
     "chip": "stm32" if "CRAFT_SYSMEM" in defines else "nrf52" if "CRAFT_APP" in defines
             else "efr32" if "CRAFT_CHIP_HEADER" in defines
+            else "cc26x2" if "fw-cc26x2" in defines.get("CRAFT_FW", "")
             else "rp2350" if cpu == "cortex-m33" else "rp2040",
     "version": defines.get("CRAFT_VERSION", '"0.0.0"').strip('"\\'),
     "craftTarget": defines.get("CRAFT_TARGET", '""').strip('"\\') or a.board,

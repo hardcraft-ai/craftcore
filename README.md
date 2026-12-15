@@ -36,6 +36,9 @@ For an EFR32MG22, such as Silicon Labs' xG22 Explorer Kit (`fw-efr32/`, [its REA
 chip has no USB, so the line protocol runs on a UART, the serial port of the kit's own J-Link; the name, the
 watchdog and the LED as on the others. The console installs a program through the debug port with the same J-Link.
 
+For TI's CC2652R, as on the CC26x2R LaunchPad (`fw-cc26x2/`, [its README](fw-cc26x2/README.md)): the same on a UART,
+the serial port of the LaunchPad's own XDS110, through which the console also installs programs, over JTAG.
+
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
 try a Pico in a minute.

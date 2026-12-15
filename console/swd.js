@@ -36,7 +36,9 @@ export async function attach(probe, { ap = 0 } = {}) {
   // to go on from there; SELECT and CSW are sent again, as the list may have stopped before them.
   // Idle clocks after each transaction give the access port time to finish on the target's bus; a WAIT doubles them
   let stuck = 0, idle = 8;
+  let away = null;                              // a target let go by its reset: how to find it again, when next asked for
   async function run(list) {
+    if (away) { const back = away; away = null; await back(); }
     const r = await probe.transfer(list.map((t) => (t.idle ? t : { ...t, idle })));
     if (r.ack === 1) { stuck = 0; return r; }
     if (r.ack === 2) idle = Math.min(idle * 2, 512);
@@ -83,6 +85,8 @@ export async function attach(probe, { ap = 0 } = {}) {
       const r = await probe.transfer([{ ap: false, read: true, addr: DP.DPIDR }]);
       if (r.ack === 1) return r.values[0];
     }
+    // A chip with JTAG only (TI's CC13x2 and CC26x2)
+    if (probe.jtag) { const id = await probe.jtag(); if (id !== undefined) return id; }
     // Multi-drop SWD (several debug ports on one line, as on the RP2040): nothing answers until one is selected
     if (probe.targetsel) {
       for (const id of MULTIDROP) {
@@ -101,15 +105,18 @@ export async function attach(probe, { ap = 0 } = {}) {
     if (dpidr === undefined) await probe.swap(false);
   }
   if (dpidr === undefined) throw new Error('no SWD target answers: is it powered, and are SWDIO and SWCLK on it?');
-  await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
-  select = -1;
-  await all([...sel(0), { ap: false, read: false, addr: DP.CTRL, value: 0x50000001 }]);  // power up debug and system, overrun detection
-  for (let i = 0; ; i++) {
-    const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
-    if (((s & 0xa0000000) >>> 0) === 0xa0000000) break;
-    if (i > 50) throw new Error('the debug port does not power up');
-    await sleep(2);
+  async function powerUp() {
+    await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
+    select = -1; csw = -1;
+    await all([...sel(0), { ap: false, read: false, addr: DP.CTRL, value: 0x50000001 }]);  // power up debug and system, overrun detection
+    for (let i = 0; ; i++) {
+      const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
+      if (((s & 0xa0000000) >>> 0) === 0xa0000000) break;
+      if (i > 50) throw new Error('the debug port does not power up');
+      await sleep(2);
+    }
   }
+  await powerUp();
   const apIdr = (await all([...sel(AP.IDR), { ap: true, read: true, addr: AP.IDR & 0xc }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
   if (!apIdr) throw new Error(`no access port ${ap}`);
   cswBase = (await all([...sel(0), { ap: true, read: true, addr: AP.CSW }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
@@ -185,6 +192,28 @@ export async function attach(probe, { ap = 0 } = {}) {
       for (let k = 0; k < 50 && !((await read32(DHCSR)) & 0x10000); k++);
       return read32(DCRDR);
     },
+    async setReg(i, v) {
+      await write32(DCRDR, v);
+      await write32(DCRSR, 0x10000 | i);
+      for (let k = 0; k < 50 && !((await read32(DHCSR)) & 0x10000); k++);
+    },
+    // Calls a function in the halted chip (one in its ROM), interrupts held off: up to four arguments, a stack that
+    // ends at sp, a word of RAM at trap where it returns to → r0. What the registers held is lost.
+    async call(fn, args, { sp, trap, ms = 2000 }) {
+      await write32(trap, 0xbe00be00);                          // BKPT
+      for (let i = 0; i < args.length; i++) await t.setReg(i, args[i] >>> 0);
+      await t.setReg(13, sp);
+      await t.setReg(14, trap | 1);
+      await t.setReg(15, fn & ~1);
+      await t.setReg(16, 0x01000000);
+      await write32(DHCSR, KEY | 0xb);
+      await write32(DHCSR, KEY | 0x9);
+      const back = await waitHalted(ms);
+      await write32(DHCSR, KEY | 3);
+      const pc = await t.reg(15);
+      if (!back || pc !== trap) throw new Error(`the call to ${hex(fn)} did not return (pc ${hex(pc)})`);
+      return t.reg(0);
+    },
     async regs() {
       const out = {};
       for (let i = 0; i < REGS.length; i++) out[REGS[i]] = await t.reg(i);
@@ -195,6 +224,34 @@ export async function attach(probe, { ap = 0 } = {}) {
   const cpuid = await read32(CPUID);
   t.core = CORES[(cpuid >> 4) & 0xfff] ?? `core ${hex(cpuid)}`;
   t.chip = await identify(t);
+  if (t.chip.family === 'cc26x2') {
+    // With JTAG powered the boot ROM waits for the debugger after a reset from the core, and no program starts. The
+    // reset pin takes JTAG down too, and the program starts as without a probe. JTAG is left off until something is
+    // next asked of the chip, so that the program's own restarts (and its watchdog's) work too.
+    const again = async () => {
+      if (await find() === undefined) throw new Error('the chip does not answer after its reset');
+      await powerUp();
+    };
+    t.reset = async () => {
+      await probe.reset(true); await sleep(50); await probe.reset(false);
+      await sleep(200);
+      select = -1; csw = -1; away = again;
+    };
+    // The ROM's wait is the place to stop: from there to the program's first instruction, by its vector table
+    t.resetHalt = async () => {
+      await write32(AIRCR, 0x05fa0004).catch(() => {});                    // the chip leaves the JTAG chain here
+      await sleep(50);
+      await again();
+      await t.halt();
+      const base = await read32(t.chip.flash + t.chip.flashSize - 20);     // CCFG IMAGE_VALID
+      if (base >= t.chip.flashSize) throw new Error('no valid program in the flash');
+      const [sp, pc] = await read(base, 2);
+      await write32(0xe000ed08, base);
+      await t.setReg(17, sp);                                              // MSP
+      await t.setReg(16, 0x01000000);
+      await t.setReg(15, pc & ~1);
+    };
+  }
   return t;
 }
 
@@ -232,6 +289,12 @@ async function identify(t) {
     const fam = STM32_FAMILIES[c[0]], kb = ((await safe(fam.flashSize)) ?? 0) & 0xffff;
     return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
+  const ti = await safe(0x50001318);                           // CC13x2, CC26x2: FCFG1 ICEPICK_DEVICE_ID, USER_ID
+  if (ti !== null && (ti & 0x0fffffff) === 0x0bb4102f) {
+    const user = (await safe(0x50001294)) ?? 0, pa = user & 0x02000000 ? 'P' : 'R', protocol = (user >>> 12) & 15;
+    const name = protocol === 15 ? `CC${user & 0x00800000 ? '1352' : '2652'}${pa}` : protocol === 9 ? 'CC2642R' : protocol === 8 ? 'CC1312R' : 'CC13x2/CC26x2';
+    return { family: 'cc26x2', name, flash: 0, flashSize: 0x58000, page: 8192 };
+  }
   const efr = await safe(0x0fe08004);                         // EFR32 Series 2: DEVINFO PART and MSIZE
   if (efr !== null && ((efr >>> 16) & 0x3f) >= 20 && ((efr >>> 16) & 0x3f) < 40) {
     const num = efr & 0xffff, msize = await safe(0x0fe0800c);
@@ -251,6 +314,7 @@ export async function deviceSerial(t) {
   const le = (w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 0xff).toString(16).toUpperCase().padStart(2, '0')).join('');
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
+  if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
 }
