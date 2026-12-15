@@ -23,6 +23,7 @@ set(CRAFT_LED "P0.13" CACHE STRING "LED pin (P0.13, or P0.13- when it lights low
 set(CRAFT_UART "P0.9,P0.5" CACHE STRING "UART TX,RX pins")
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -108,7 +109,7 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_MAX32}/src/startup.c ${CRAFTCORE_MAX32}/src/max32.c)
+        ${CRAFTCORE_MAX32}/src/startup.c ${CRAFTCORE_MAX32}/src/max32.c ${CRAFTCORE_MAX32}/src/pins.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_MAX32}/src
         ${ADI_DIR} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
@@ -119,7 +120,7 @@ function(craft_firmware TARGET)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
         -Wl,-Map=${TARGET}.map)
-    set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
+    set_target_properties(${TARGET} PROPERTIES CRAFT_CPU "${CPU}" SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     add_custom_command(TARGET ${TARGET} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary ${TARGET}.elf ${TARGET}.bin
         COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex
