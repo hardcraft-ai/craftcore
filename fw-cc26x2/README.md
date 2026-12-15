@@ -15,7 +15,32 @@ craftcore for Texas Instruments' CC26x2 chips: the CC2652R so far, as on the CC2
 - No update bootloader: a program goes in through the debug port, over JTAG. The console's **Debug probe** section,
   with the LaunchPad's own XDS110, writes the `.hex`.
 
-The core runs at 48 MHz from the chip's own oscillator. The radio is not used yet.
+The core runs at 48 MHz, from the chip's own oscillator until the radio is first used, then from the crystal.
+
+## The radio: ++radio
+
+IEEE 802.15.4 at 2.4 GHz, the radio under Thread and Zigbee, as a sniffer that can also send:
+
+| | |
+| --- | --- |
+| `++radio` | the channel, whether it listens, and the counts of frames |
+| `++radio ch 15` | the channel, 11 to 26 |
+| `++radio listen [on\|off]` | every frame on the channel as a line, until `off` |
+| `++radio scan [ms]` | the signal strength on all sixteen channels, strongest and mean, ms on each (default 100) |
+| `++radio power 0` | transmit power in dBm: -20, -15, -10, -5, or 0 to 5 |
+| `++radio send HEX` | one frame, without its FCS |
+
+A received frame looks like this; what follows `len` is the frame itself in hex:
+
+```
+rx ch15 -52dBm data seq 23 pan 1a2b 0x0001>0xffff ack zigbee len 41 618817...
+```
+
+It names the frame's type, addresses and, where the frame lets it be seen, what runs on top: Thread, 6LoWPAN or
+Zigbee. Nothing is decrypted. Every frame is shown, whoever it is for, also those with a wrong checksum (`bad-crc`).
+The serial port carries some thirty long frames a second; thirty-two wait in RAM, and what does not fit is counted as
+`dropped`. The radio starts at the first `++radio`; a program that never asks for it leaves it without power.
+The command is `common/ieee154.c`, the chip's part `src/radio154.c`.
 
 ## Restarts and the debugger
 
@@ -43,8 +68,8 @@ The defaults are the LaunchPad's: the green LED on DIO7 (the red one is on DIO6)
 (TX) and DIO2 (RX). The buttons are on DIO13 and DIO14. Each LED is joined to its pin by a jumper on the
 board: without it the LED stays dark.
 
-The build fetches Arm's CMSIS core headers, and the register headers and start-up trims of TI's driver library, file by
-file, each checked against its SHA-256; see NOTICE.
+The build fetches Arm's CMSIS core headers, and the register headers, start-up trims and radio patch of TI's driver
+library, file by file, each checked against its SHA-256; see NOTICE.
 
 ## Tested
 
