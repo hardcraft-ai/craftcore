@@ -19,6 +19,7 @@
 typedef enum {
     NonMaskableInt_IRQn = -14, HardFault_IRQn = -13, MemoryManagement_IRQn = -12, BusFault_IRQn = -11,
     UsageFault_IRQn = -10, SVCall_IRQn = -5, DebugMonitor_IRQn = -4, PendSV_IRQn = -2, SysTick_IRQn = -1,
+    GPIO_IRQn = INT_AON_GPIO_EDGE - 16,
     UART0_IRQn = INT_UART0_COMB - 16,
     IRQ_LAST = NUM_INTERRUPTS - 17
 } IRQn_Type;

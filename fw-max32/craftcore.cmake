@@ -108,8 +108,8 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_MAX32}/link.ld ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld COPYONLY)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_MAX32}/src/startup.c ${CRAFTCORE_MAX32}/src/max32.c ${CRAFTCORE_MAX32}/src/pins.c)
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_MAX32}/src/startup.c ${CRAFTCORE_MAX32}/src/max32.c ${CRAFTCORE_MAX32}/src/hal.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_MAX32}/src
         ${ADI_DIR} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE

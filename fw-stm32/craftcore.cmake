@@ -49,6 +49,7 @@ else()
     set(CRAFT_BOARD_NAME ${CRAFT_BOARD})
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -85,7 +86,7 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_STM32}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_STM32}/src/startup.c ${CRAFTCORE_STM32}/src/stm32.c ${CRAFTCORE_STM32}/src/usb.c
+        ${CRAFTCORE_STM32}/src/startup.c ${CRAFTCORE_STM32}/src/stm32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_STM32}/src/hal.c ${CRAFTCORE_STM32}/src/usb.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/st/stm32_fsdev/dcd_stm32_fsdev.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_STM32}/src ${TUSB}
@@ -99,7 +100,7 @@ function(craft_firmware TARGET)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
         -Wl,-Map=${TARGET}.map)
-    set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
+    set_target_properties(${TARGET} PROPERTIES CRAFT_CPU "${CPU}" SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     add_custom_command(TARGET ${TARGET} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary ${TARGET}.elf ${TARGET}.bin
         COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex

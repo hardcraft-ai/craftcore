@@ -24,6 +24,7 @@ class Port:
         os.set_blocking(self.fd, True)
         self.rest = b""
         self.ask("", 0.2)                   # an empty line ends what may be half typed; old text goes
+        self.rest = b""                     # and half a line of a program that restarted in the middle of it
 
     def ask(self, line, wait=3.0, until=lambda s: False):
         os.write(self.fd, line.encode() + b"\n")

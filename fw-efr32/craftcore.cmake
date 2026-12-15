@@ -64,6 +64,7 @@ else()
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -301,7 +302,7 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_EFR32}/src/startup.c ${CRAFTCORE_EFR32}/src/efr32.c)
+        ${CRAFTCORE_EFR32}/src/startup.c ${CRAFTCORE_EFR32}/src/efr32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_EFR32}/src/hal.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_EFR32}/src ${CRAFTCORE_EFR32}/src/compat
         ${SILABS_INCLUDE} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
@@ -322,7 +323,7 @@ function(craft_firmware TARGET)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
         -Wl,-Map=${TARGET}.map)
-    set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
+    set_target_properties(${TARGET} PROPERTIES CRAFT_CPU "${CPU}" SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     add_custom_command(TARGET ${TARGET} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary ${TARGET}.elf ${TARGET}.bin
         COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex

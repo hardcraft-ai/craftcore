@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 #include "craft.h"
-#include "pins.h"
+#include "hal.h"
 
 #define CRAFT_MOD_ABI 1     // of craft_module_t and the file's header; a change of either counts it up
 
@@ -45,6 +45,7 @@ typedef struct {
 
 // An argument "key=value" among args: its value into out, true if it is there
 bool craft_arg(const char *args, const char *key, char *out, size_t n);
+int craft_arg_pin(const char *args, const char *key);       // the pin it names, as craft_pin(); -1 without it
 
 // ---- for the program that takes modules
 

@@ -100,9 +100,10 @@ jobs:
           mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
       - name: modules
-        if: matrix.board == 'max32657'
+        if: contains('max32657 cc2652 stm32f072', matrix.board)
         run: |
-          cmake -S examples/modules-max32 -B build-mod -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -DFETCHCONTENT_BASE_DIR=$PWD/deps
+          p=${{ matrix.fw }}
+          cmake -S examples/modules -B build-mod -G Ninja -DCRAFT_PLATFORM=${p#fw-} -D${{ matrix.set }} -DMODULES_RAM=4096 -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -DFETCHCONTENT_BASE_DIR=$PWD/deps
           ninja -C build-mod
       - name: browser bundle
         env:

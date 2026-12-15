@@ -50,7 +50,7 @@ any of them over USB or Bluetooth and updates its firmware; with [hello](example
 try a Pico in a minute.
 
 Drivers and applications can be loaded into a running program and taken out again, after Linux's insmod and rmmod:
-[tools/mod](tools/mod) (a first version, on the MAX32657).
+[tools/mod](tools/mod). They see the hardware (pins, I2C, SPI) the same way on every chip: [common/hal.h](common/hal.h).
 
 And for builds made of ready-made modules on jumper wires, [wiring](wiring): the wiring as data, drawn as a map of
 wires in jumper colours, checked, and turned into the firmware's pin header and a KiCad schematic.

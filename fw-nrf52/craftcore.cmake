@@ -72,6 +72,7 @@ if(NOT CRAFT_LED)
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -116,7 +117,8 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_NRF52}/src/nrf52.c)
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_NRF52}/src/nrf52.c ${CRAFTCORE_NRF52}/src/hal.c)
     set(USB_SRC ${CRAFTCORE_NRF52}/src/usb.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/nordic/nrf5x/dcd_nrf5x.c)
@@ -161,7 +163,7 @@ function(craft_firmware TARGET)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
         -Wl,-Map=${TARGET}.map)
-    set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
+    set_target_properties(${TARGET} PROPERTIES CRAFT_CPU "${CPU}" SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(UF2_CMD "")                     # a .uf2 for the bootloader's drive, where the board has the bootloader
     if(CRAFT_UF2)

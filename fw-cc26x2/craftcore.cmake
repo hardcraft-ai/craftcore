@@ -26,6 +26,7 @@ set(CHIP_FLASH 352K)
 set(CHIP_RAM 80K)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -144,7 +145,7 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/ieee154.c
-        ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_CC26X2}/src/radio154.c
+        ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_CC26X2}/src/hal.c ${CRAFTCORE_CC26X2}/src/radio154.c
         ${TI_DIR}/rf_patches/rf_patch_cpe_ieee_802_15_4.c
         ${TI_DIR}/driverlib/setup.c ${TI_DIR}/driverlib/setup_rom.c ${TI_DIR}/driverlib/chipinfo.c ${TI_DIR}/driverlib/aux_sysif.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_CC26X2}/src
@@ -156,7 +157,7 @@ function(craft_firmware TARGET)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage
         -Wl,-Map=${TARGET}.map)
-    set_target_properties(${TARGET} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
+    set_target_properties(${TARGET} PROPERTIES CRAFT_CPU "${CPU}" SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     add_custom_command(TARGET ${TARGET} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O binary -R .ccfg ${TARGET}.elf ${TARGET}.bin    # for CRAFT_RAM_RUN: the CCFG stays the flash's own
         COMMAND ${CMAKE_OBJCOPY} -O ihex ${TARGET}.elf ${TARGET}.hex

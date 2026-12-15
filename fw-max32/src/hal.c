@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The MAX32657's pins for common/pins.h: P0.0 to P0.13
-#include "pins.h"
+// The MAX32657's pins for common/hal.h: P0.0 to P0.13
+#include "hal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +11,11 @@ int craft_pin(const char *name) {
     char *end;
     if (!name || strncmp(name, "P0.", 3) || name[3] < '0' || name[3] > '9') return -1;
     long n = strtol(name + 3, &end, 10);
-    return *end || n > 13 || n == CRAFT_TX_PIN || n == CRAFT_RX_PIN ? -1 : (int)n;
+    if (*end || n > 13 || n == CRAFT_TX_PIN || n == CRAFT_RX_PIN) return -1;
+#ifdef CRAFT_LED_PIN
+    if (n == CRAFT_LED_PIN) return -1;
+#endif
+    return (int)n;
 }
 
 void craft_pin_mode(int pin, int mode) {
@@ -33,13 +37,21 @@ void craft_pin_write(int pin, bool high) {
 
 bool craft_pin_read(int pin) { return (MXC_GPIO0->in >> pin) & 1; }
 
-// SysTick counts down from its reload value once a millisecond
-void craft_wait_us(uint32_t us) {
-    uint32_t per_us = (SysTick->LOAD + 1) / 1000, last = SysTick->VAL;
-    uint64_t left = (uint64_t)us * per_us;
-    while (left) {
-        uint32_t now = SysTick->VAL, gone = last >= now ? last - now : last + SysTick->LOAD + 1 - now;
-        last = now;
-        left = gone >= left ? 0 : left - gone;
-    }
+bool craft_hal_edges(int pin, int edges) {
+    uint32_t bit = 1u << pin;
+    MXC_GPIO0->inten_clr = bit;
+    if (!edges) return true;
+    MXC_GPIO0->intmode |= bit;          // an edge, not a level
+    if (edges == (CRAFT_RISING | CRAFT_FALLING)) MXC_GPIO0->dualedge |= bit; else MXC_GPIO0->dualedge &= ~bit;
+    if (edges == CRAFT_RISING) MXC_GPIO0->intpol |= bit; else MXC_GPIO0->intpol &= ~bit;
+    MXC_GPIO0->intfl_clr = bit;
+    MXC_GPIO0->inten_set = bit;
+    NVIC_EnableIRQ(GPIO0_IRQn);
+    return true;
+}
+
+void GPIO0_IRQHandler(void) {
+    uint32_t f = MXC_GPIO0->intfl & MXC_GPIO0->inten;
+    MXC_GPIO0->intfl_clr = f;
+    for (int i = 0; f; i++, f >>= 1) if (f & 1) craft_hal_edge(i);
 }

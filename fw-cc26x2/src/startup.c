@@ -28,6 +28,7 @@ void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void UART0_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void GPIO_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 typedef void (*vector_t)(void);
 __attribute__((section(".vectors"), used)) static const vector_t vectors[NUM_INTERRUPTS] = {
@@ -35,6 +36,7 @@ __attribute__((section(".vectors"), used)) static const vector_t vectors[NUM_INT
     [4 ... 10] = Default_Handler,
     [11] = SVC_Handler, [12 ... 13] = Default_Handler, [14] = PendSV_Handler, [15] = SysTick_Handler,
     [16 ... INT_UART0_COMB - 1] = Default_Handler,
+    [INT_AON_GPIO_EDGE] = GPIO_IRQHandler,
     [INT_UART0_COMB] = UART0_IRQHandler,
     [INT_UART0_COMB + 1 ... NUM_INTERRUPTS - 1] = Default_Handler,
 };

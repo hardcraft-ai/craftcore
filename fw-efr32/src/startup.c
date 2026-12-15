@@ -49,6 +49,8 @@ void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void CRAFT_UART_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void GPIO_EVEN_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
+void GPIO_ODD_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 #ifdef CRAFT_RADIO154
 // The radio's interrupts go to its library
@@ -68,6 +70,7 @@ __attribute__((section(".vectors"), used)) static const vector_t vectors[16 + EX
     [11] = SVC_Handler, [14] = PendSV_Handler, [15] = SysTick_Handler,
     [16 ... 16 + EXT_IRQ_COUNT - 1] = Default_Handler,
     [16 + CRAFT_UART_IRQn] = CRAFT_UART_IRQHandler,
+    [16 + GPIO_EVEN_IRQn] = GPIO_EVEN_IRQHandler, [16 + GPIO_ODD_IRQn] = GPIO_ODD_IRQHandler,
 #ifdef CRAFT_RADIO154
     RADIO_IRQS(ENTRY)
 #endif

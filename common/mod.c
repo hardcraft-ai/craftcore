@@ -59,15 +59,22 @@ bool craft_arg(const char *args, const char *key, char *out, size_t n) {
     return false;
 }
 
+int craft_arg_pin(const char *args, const char *key) {
+    char name[8];
+    return craft_arg(args, key, name, sizeof name) ? craft_pin(name) : -1;
+}
+
 // craftcore's functions and the part of the C library that modules share with the program
 static const craft_sym_t kernel[] = {
     CRAFT_SYM(craft_out), CRAFT_SYM(craft_reply), CRAFT_SYM(craft_reply_int), CRAFT_SYM(craft_trusted),
     CRAFT_SYM(craft_link), CRAFT_SYM(craft_send), CRAFT_SYM(craft_led), CRAFT_SYM(craft_led_state),
     CRAFT_SYM(craft_ms), CRAFT_SYM(craft_is_cmd), CRAFT_SYM(craft_arg),
-    CRAFT_SYM(craft_pin), CRAFT_SYM(craft_pin_mode), CRAFT_SYM(craft_pin_write), CRAFT_SYM(craft_pin_read),
-    CRAFT_SYM(craft_wait_us),
+    CRAFT_SYM(craft_pin), CRAFT_SYM(craft_pin_take), CRAFT_SYM(craft_pin_give), CRAFT_SYM(craft_pin_mode),
+    CRAFT_SYM(craft_pin_write), CRAFT_SYM(craft_pin_read), CRAFT_SYM(craft_pin_watch), CRAFT_SYM(craft_wait_us),
+    CRAFT_SYM(craft_i2c_open), CRAFT_SYM(craft_i2c_close), CRAFT_SYM(craft_i2c),
+    CRAFT_SYM(craft_spi_open), CRAFT_SYM(craft_spi_close), CRAFT_SYM(craft_spi), CRAFT_SYM(craft_arg_pin),
     CRAFT_SYM(memcpy), CRAFT_SYM(memmove), CRAFT_SYM(memset), CRAFT_SYM(memcmp), CRAFT_SYM(strlen), CRAFT_SYM(strcmp),
-    CRAFT_SYM(strncmp), CRAFT_SYM(strchr), CRAFT_SYM(strcpy), CRAFT_SYM(strcat),
+    CRAFT_SYM(strncmp), CRAFT_SYM(strchr), CRAFT_SYM(strcpy), CRAFT_SYM(strncpy), CRAFT_SYM(strcat),
     CRAFT_SYM(strtol), CRAFT_SYM(strtoul), CRAFT_SYM(atoi), CRAFT_SYM(snprintf),
     {0}
 };
@@ -193,9 +200,12 @@ static void load(void) {
         if (symbol(s->name, &from)) { fail("somebody exports already", s->name); return; }
     }
     slots[slot] = (slot_t){ m, base, round8(h->image + h->bss), uses };
+    craft_hal_owner = (uint8_t)(slot + 1);
     int r = m->init ? m->init(in.args) : 0;
+    craft_hal_owner = 0;
     char b[96];
     if (r) {
+        craft_hal_release((uint8_t)(slot + 1));
         slots[slot].m = NULL;
         snprintf(b, sizeof b, "its start gave %d", r);
         fail(b, NULL);
@@ -266,7 +276,10 @@ static void rmmod(const char *name) {
     else if (!slots[i].at) snprintf(b, sizeof b, "error: %.40s is compiled in\n", name);
     else if ((user = used_by(i)) >= 0) snprintf(b, sizeof b, "error: %.32s is in use by %.32s\n", name, slots[user].m->name);
     else {
+        craft_hal_owner = (uint8_t)(i + 1);
         if (slots[i].m->exit) slots[i].m->exit();
+        craft_hal_owner = 0;
+        craft_hal_release((uint8_t)(i + 1));         // the pins, buses and interrupts it left behind
         slots[i].m = NULL;
         in.size = 0;            // a file half received may have been placed around it
         snprintf(b, sizeof b, "removed %.40s\n", name);
@@ -304,14 +317,25 @@ bool craft_modules_command(const char *line) {
         for (int i = 0; i < SLOTS; i++) if (slots[i].m && slots[i].m->help) craft_reply(slots[i].m->help);
         craft_reply("++modhelp\n");
     } else {
-        for (int i = 0; i < SLOTS; i++) if (slots[i].m && slots[i].m->command && slots[i].m->command(line)) return true;
-        return false;
+        bool done = false;
+        for (int i = 0; i < SLOTS && !done; i++) {
+            if (!slots[i].m || !slots[i].m->command) continue;
+            craft_hal_owner = (uint8_t)(i + 1);
+            done = slots[i].m->command(line);
+        }
+        craft_hal_owner = 0;
+        return done;
     }
     return true;
 }
 
 void craft_modules_poll(void) {
-    for (int i = 0; i < SLOTS; i++) if (slots[i].m && slots[i].m->poll) slots[i].m->poll();
+    for (int i = 0; i < SLOTS; i++) {
+        if (!slots[i].m || !slots[i].m->poll) continue;
+        craft_hal_owner = (uint8_t)(i + 1);
+        slots[i].m->poll();
+    }
+    craft_hal_owner = 0;
 }
 
 void craft_modules_init(void *ram, size_t size, const craft_sym_t *symbols, const craft_module_t *const *builtin) {
@@ -320,6 +344,11 @@ void craft_modules_init(void *ram, size_t size, const craft_sym_t *symbols, cons
     own = symbols;
     for (int i = 0; builtin && *builtin && i < SLOTS; i++, builtin++) {
         slots[i] = (slot_t){ *builtin, NULL, 0, 0 };
-        if ((*builtin)->init && (*builtin)->init("")) slots[i].m = NULL;
+        craft_hal_owner = (uint8_t)(i + 1);
+        if ((*builtin)->init && (*builtin)->init("")) {
+            craft_hal_release((uint8_t)(i + 1));
+            slots[i].m = NULL;
+        }
+        craft_hal_owner = 0;
     }
 }

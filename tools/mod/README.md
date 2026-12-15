@@ -4,19 +4,22 @@ After Linux's `insmod` and `rmmod`: the program on the chip (the kernel) stays, 
 A new version of a driver is in use in a second, with nothing else restarted.
 
 ```sh
-python3 tools/mod/insmod.py PORT i2c_gpio.cmod sda=P0.2 scl=P0.3     # loaded i2c_gpio 0.1.0 at 30030260, 928 bytes
-python3 tools/mod/insmod.py PORT sensor.cmod
+python3 tools/mod/insmod.py PORT adxl367.cmod sda=P0.2 scl=P0.3      # loaded adxl367 0.2.0 at 30030260, 908 bytes
+python3 tools/mod/insmod.py PORT tilt.cmod
 python3 tools/mod/insmod.py PORT -l                                  # ++lsmod: what is loaded, who uses whom
-python3 tools/mod/insmod.py PORT -r i2c_gpio                         # error: i2c_gpio is in use by sensor
+python3 tools/mod/insmod.py PORT -r adxl367                          # error: adxl367 is in use by tilt
 ```
 
 - **A module is plain C** that ends in `CRAFT_MODULE(name, version, .init = …, .exit = …, .command = …, .poll = …,
-  .exports = …)`: see [common/mod.h](../../common/mod.h), and [examples/modules-max32](../../examples/modules-max32).
+  .exports = …)`: see [common/mod.h](../../common/mod.h), and [examples/modules](../../examples/modules).
 - **Functions are found by name** when the module is loaded: craftcore's, part of the C library, and those other modules
   export. A name nobody has is refused by that name. Functions only, not variables.
 - **Dependencies are the calls.** A module whose functions another one calls stays until that one is gone.
-- **The board is not in the module.** Pins and addresses are arguments, so the same file serves every board with the
-  same processor.
+- **The hardware is the same everywhere**: pins, their edges, I2C and SPI by [common/hal.h](../../common/hal.h), on every
+  chip craftcore runs on. Two drivers that name the same two pins share the I2C bus. What a module took (pins, buses,
+  interrupts) is free again when it is taken out.
+- **Neither the board nor the chip is in the module.** Pins and addresses are arguments, so one file serves every chip with
+  the same kind of processor: built for an STM32F072 it loads on a Raspberry Pi Pico, built for a CC2652 on a MAX32657.
 - **Compiled in instead**: without `CRAFT_LOADABLE` the same source gives `craft_module_<name>`, for the list
   `craft_modules_init()` takes. For a chip with too little RAM for a loader.
 - Modules live in RAM: a restart, the watchdog's too, comes back to the program without them.
@@ -33,9 +36,24 @@ loader fills in.
 
 ## What it does not do yet
 
-- Interrupts: a module works from `poll` and its commands.
+- Interrupts of its own, other than a pin's edges: a module works from `poll`, its commands and `craft_pin_watch()`.
+- The chip's own I2C and SPI parts: both are made of pins, at some 100 kHz and a few hundred kHz. No ADC, PWM or UART yet.
 - Keeping modules in the flash, and starting them from there.
 - Signatures. Modules are taken only from a trusted link (USB, the probe's serial port), not over the network; the
   CRC finds damage, not intent. A module can do anything the program can: there is no protection between them.
 
-Tried on the MAX32657 only: `i2c_gpio`, `adxl367` and `tilt` together, on the MAX32657EVKIT's own accelerometer.
+## The module "pins"
+
+`examples/modules` has drivers for an accelerometer, and `pins`, which gives the board's pins to the line protocol:
+for trying wiring and the parts on it before there is a driver.
+
+```
+++pin P0.13 up                 an input with a pull-up (0, 1, in, up, down); alone: what it reads
+++edges P0.13 up               counts its edges from now on; ++edges P0.13: how many so far
+++i2c P0.2 P0.3                the addresses that answer on these two pins (SDA, SCL)
+++i2c P0.2 P0.3 53 00 3        writes 00 to the device 53, reads 3 bytes
+++spi GP18 GP19 GP16 GP17 9f000000     sends the bytes, shows what came back (clock, out, in, select)
+```
+
+Tried on boards: MAX32657 (with a sensor on I2C), CC2652R, nRF52832 (compiled in) and the Raspberry Pi Pico; built
+only for the nRF52840, nRF5340, EFR32MG22, SiMG301, STM32F0 and Pico 2.
