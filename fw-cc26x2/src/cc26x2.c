@@ -8,8 +8,10 @@
 // stops while a debugger holds the core.
 #include "craft.h"
 #include "cc26x2.h"
+#include "ieee154.h"
 #include "line.h"
 #include "platform.h"
+#include "radio154.h"
 
 #define CORE_HZ   48000000u
 #define BAUD      115200u
@@ -42,7 +44,7 @@ static void clock_init(void) {
 }
 
 // The watchdog counts down twice: the first time it would give an interrupt (left off here), the second it restarts
-static void watchdog_feed(void) {
+void craft_watchdog(void) {
     HWREG(WDT_BASE + WDT_O_LOCK) = WDT_KEY;
     HWREG(WDT_BASE + WDT_O_ICR) = 1;
     HWREG(WDT_BASE + WDT_O_LOAD) = 2 * WDT_HZ;
@@ -121,7 +123,7 @@ static void uart_init(void) {
 static void uart_write(const void *data, size_t n) {
     const uint8_t *p = data;
     while (n--) {
-        while (UART(FR) & UART_FR_TXFF) watchdog_feed();
+        while (UART(FR) & UART_FR_TXFF) craft_watchdog();
         UART(DR) = *p++;
     }
 }
@@ -132,6 +134,7 @@ static void __attribute__((noreturn, naked)) start(uint32_t sp, uint32_t pc) {
     (void)sp; (void)pc;
 }
 static void __attribute__((noreturn)) restart_program(void) {
+    radio154_off();
     SysTick->CTRL = 0;
     UART(CTL) = 0;
     for (unsigned i = 0; i < sizeof NVIC->ICER / sizeof NVIC->ICER[0]; i++) { NVIC->ICER[i] = 0xffffffff; NVIC->ICPR[i] = 0xffffffff; }
@@ -153,11 +156,15 @@ void craft_platform_reboot(void) {
     for (;;) {}
 }
 
-const char craft_platform_help[] = "";
+const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
     (void)trusted;
+    if (craft_is_cmd(line, "radio", &a)) {
+        ieee154_command(a);
+        return true;
+    }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -187,6 +194,7 @@ void craft_init(const craft_device_t *device) {
 void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
-    watchdog_feed();
+    craft_watchdog();
     while (rx_tail != rx_head) craft_feed(&uart_in, rx[rx_tail++ % sizeof rx]);
+    radio154_poll();
 }

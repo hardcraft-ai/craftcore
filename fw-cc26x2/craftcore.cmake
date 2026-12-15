@@ -6,15 +6,16 @@
 #     craft_firmware(mydevice VERSION 0.1.0)
 #
 # The chip has no USB: the line protocol runs on a UART, which on a LaunchPad is the first serial port of its XDS110
-# (115200 baud). The target gets identity, the watchdog and the LED. A program is installed through the debug port:
+# (115200 baud). The target gets identity, the watchdog, the LED and
+# ++radio (IEEE 802.15.4). A program is installed through the debug port:
 # the console's Debug probe section, with the LaunchPad's XDS110, writes <target>.hex.
 #
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default cc2652)
 #   CRAFT_LED     the LED's pin, e.g. DIO7, or DIO7- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. DIO3,DIO2 (the LaunchPad's serial port through its XDS110)
 #
-# What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, and the register names
-# and start-up trims of TI's driver library, each file at a fixed commit, checked against its SHA-256.
+# What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, and the register names,
+# start-up trims and radio patch of TI's driver library, each file at a fixed commit, checked against its SHA-256.
 
 set(CRAFTCORE_CC26X2 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
@@ -39,7 +40,9 @@ else()
 endif()
 set(TI_FILES
     driverlib/adi.h d794c4146bdddd822704ac19738f26a12d101ba7cd56791da18de391af65daa4
+    driverlib/aon_batmon.h 744566835a89db26e2cebf07e85c5060db1d5b5003964c3dd3d775144c6bf050
     driverlib/aon_ioc.h 2310d8254fcbe99b73ec8ffcf1b6a8608123db1332e353139b94b1aa7033fdb4
+    driverlib/aon_rtc.h f797e333351f90edb6a681f52f5451a0eed594221bc1cdbd0214a3994394a047
     driverlib/aux_sysif.c a48ec86925dd76576ac0616f70b9015294c80b8181f1670f3b307b7a4d708528
     driverlib/aux_sysif.h 6d1684b1ac0b2c87536364375436696c330e11c47d9883dc52766a8851bd351e
     driverlib/chipinfo.c 332e0eb89a46f5f8ad9713ee21dc30b45985cddfc8cac454f38bd5f8923ebca7
@@ -53,6 +56,11 @@ set(TI_FILES
     driverlib/osc.h b60654d519b1f7ca37e07fd2912401a60ae107c88dc5e3bc6ec43e7e5c96136d
     driverlib/prcm.h 9e926fee6e57e805836bb9f1dbd1abe15fb49ac70d7fa1c2bf65498595c49f5a
     driverlib/pwr_ctrl.h 251c79cf02223cb2b0925593d1339c6addf1c6c890fcbcca1702197871f71463
+    driverlib/rf_common_cmd.h 0ba9c39fd47ff9edffe5d3e28e6ff0bfbb119b3fbd5d7dff6abc1b7eb183218c
+    driverlib/rf_data_entry.h 4faf0858c7410181fb8edbab6a507cc122eabad8dff640fa068f52fddbb174a2
+    driverlib/rf_ieee_cmd.h 1cc1d5820ef52cf79a7166503f012d9f8af4639152d3e33ec8b24b2305948c50
+    driverlib/rf_ieee_mailbox.h 37eefe782e57b9c5436f0b8900680cb82b33abd64489bd2cf022a9f5ac61c35b
+    driverlib/rf_mailbox.h b859f3813d614ef1707d041e1d8bd7911850ca45c4dfc6335ee9eded48753e0e
     driverlib/rom.h 03751d19eaeae85a663fbeb95eda2fdaf76ebd228caced56f4664a99e674b214
     driverlib/setup.c dd4f318b7639f2574fd640a11d284d423978d089aec93cd2453862b47b5f17b9
     driverlib/setup.h 5d563ce9f29221af15b7af6afacb1b61f47801703ee724a01799587623af4d80
@@ -83,12 +91,15 @@ set(TI_FILES
     inc/hw_memmap.h 19fe9ac310c59ddd62c254ee92484102a95d610b740da37b60ebb9aeb6daec82
     inc/hw_nvic.h e2bacb2b1b3368be7be0d4a6f01e3f3f0a62c1ce6eadd96a5f4af7a77b8bdb3d
     inc/hw_prcm.h 9ffcfc5a15b30bd5c24cc90e02c6249582ed3bf5573837c20302833f6c8386e0
+    inc/hw_rfc_dbell.h c32e065624f1c45d82e1c2937cd4c9b52b303e62b231323a6cb06eaf6393206f
     inc/hw_rfc_pwr.h cb860404e6ade92cbf2bf5ea69a491b9195d62e5f2fcb7f098a39dea6c133eaf
     inc/hw_sysctl.h 0201449a2351281269250d4689db97d949ad191c5568eaee1e9ceccde92fbc7e
     inc/hw_types.h 7be5a36433fd58780a5baa104621b600b02df4e700939b1ceddbb6ee9671cdae
     inc/hw_uart.h 63ad480ac2814e01d680aea7531ed562d7ffbafa8c5f5d696141b85553d3076c
     inc/hw_vims.h 9595121d76c541fa8575e0e4b325517d4749182a8a61409e0c3e719f343b00ac
     inc/hw_wdt.h 88711d06ca76efcc6f5492cf03a861e7838a4855d390ba9394c8a4f79f99004e
+    rf_patches/rf_patch_cpe_ieee_802_15_4.c ad2df170b4df9183146f96d2a0d3d9ad3baec599828db9fcb217cea617c0408f
+    rf_patches/rf_patch_cpe_ieee_802_15_4.h 85d6d2472f162fc58e0fefacefb9b6adafb512ac1900c73dc7d3441a6e8dbd11
 )
 list(LENGTH TI_FILES N)
 math(EXPR LAST "${N} - 1")
@@ -130,8 +141,9 @@ function(craft_firmware TARGET)
 
     configure_file(${CRAFTCORE_CC26X2}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/ieee154.c
+        ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_CC26X2}/src/radio154.c
+        ${TI_DIR}/rf_patches/rf_patch_cpe_ieee_802_15_4.c
         ${TI_DIR}/driverlib/setup.c ${TI_DIR}/driverlib/setup_rom.c ${TI_DIR}/driverlib/chipinfo.c ${TI_DIR}/driverlib/aux_sysif.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_CC26X2}/src
         ${TI_DIR} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)

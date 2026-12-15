@@ -31,3 +31,5 @@ typedef enum {
 
 // A pin's configuration register; a pin is DIO0..DIO30
 #define IOCFG(pin)  HWREG(IOC_BASE + IOC_O_IOCFG0 + 4u * (uint32_t)(pin))
+
+void craft_watchdog(void);  // feeds the watchdog: craft_poll() does it, and a wait longer than a second should
