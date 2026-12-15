@@ -40,7 +40,8 @@ ninja -C build          # build/hello.hex
 | `CRAFT_UART` | `DIO3,DIO2` | TX and RX pins of the UART |
 
 The defaults are the LaunchPad's: the green LED on DIO7 (the red one is on DIO6), the XDS110's serial port on DIO3
-(TX) and DIO2 (RX). The buttons are on DIO13 and DIO14.
+(TX) and DIO2 (RX). The buttons are on DIO13 and DIO14. Each LED is joined to its pin by a jumper on the
+board: without it the LED stays dark.
 
 The build fetches Arm's CMSIS core headers, and the register headers and start-up trims of TI's driver library, file by
 file, each checked against its SHA-256; see NOTICE.
@@ -49,4 +50,4 @@ file, each checked against its SHA-256; see NOTICE.
 
 On a CC26x2R LaunchPad (CC2652R): installed with the console's debug probe code through the board's XDS110 (16 kB in
 1.1 s), `++ver`, `++id`, `++temp`, `++vdd`, `++pin`, `++watch`, `++led` and `++rst` (with JTAG on and off) over its
-serial port, and the watchdog restarting a core left in a loop.
+serial port, and the watchdog restarting a core left in a loop. Built and written from the IDE in Chrome.
