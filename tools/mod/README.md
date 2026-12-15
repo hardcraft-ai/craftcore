@@ -38,4 +38,4 @@ loader fills in.
 - Signatures. Modules are taken only from a trusted link (USB, the probe's serial port), not over the network; the
   CRC finds damage, not intent. A module can do anything the program can: there is no protection between them.
 
-Tried on the MAX32657 only. `i2c_gpio` is checked as far as the bus's pins; `adxl367` is not yet tried on a sensor.
+Tried on the MAX32657 only: `i2c_gpio`, `adxl367` and `tilt` together, on the MAX32657EVKIT's own accelerometer.
