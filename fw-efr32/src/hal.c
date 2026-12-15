@@ -21,6 +21,9 @@ int craft_pin(const char *name) {
 #ifdef CRAFT_LED_PIN
     if (port == CRAFT_LED_PORT && n == CRAFT_LED_PIN) return -1;
 #endif
+#ifdef CRAFT_HIGH_PIN
+    if (port == CRAFT_HIGH_PORT && n == CRAFT_HIGH_PIN) return -1;
+#endif
     return (int)(port * 16 + n);
 }
 

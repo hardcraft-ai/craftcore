@@ -8,7 +8,7 @@ craftcore contains parts of them:
   each under its own licence): fw-pico, and the console's browser bundles for the Pico boards.
 - Arm CMSIS 6 core headers (Apache-2.0): fw-stm32, fw-nrf52, fw-efr32, fw-cc26x2, fw-max32.
 - STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32.
-- Silicon Labs' device headers for the EFR32MG22 and SiMG301 (Zlib), from the Simplicity SDK: fw-efr32.
+- Silicon Labs' device headers for the EFR32MG22, EFR32MG24 and SiMG301 (Zlib), from the Simplicity SDK: fw-efr32.
 - Silicon Labs' RAIL radio library for the SiMG301 (a compiled library and its headers, Zlib), from the Simplicity SDK:
   fw-efr32.
 - Texas Instruments' register headers, start-up trims, radio command headers and IEEE 802.15.4 radio patch for the

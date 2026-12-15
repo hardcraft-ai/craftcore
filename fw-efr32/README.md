@@ -1,13 +1,13 @@
 # fw-efr32
 
-craftcore for Silicon Labs chips: the EFR32MG22 (Series 2), as on the xG22 Explorer Kit, and the SiMG301 (Series 3),
-as on the SixG301 Explorer Kit.
+craftcore for Silicon Labs chips: the EFR32MG22 (Series 2), as on the xG22 Explorer Kit, the EFR32MG24 (Series 2),
+as on the xG24 Pro Kit, and the SiMG301 (Series 3), as on the SixG301 Explorer Kit.
 
 Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
 
 ## What a device gets
 
-- The line protocol on a UART (EUART0, on a SiMG301 EUSART0; 115200 baud, 8N1). On a Silicon Labs kit that is the serial port of the kit's
+- The line protocol on a UART (EUART0, on an EFR32MG24 and a SiMG301 EUSART0; 115200 baud, 8N1). On a Silicon Labs kit that is the serial port of the kit's
   own J-Link: the console's **Connect over USB** opens it like any other serial port. Received bytes go into a ring
   from the UART's interrupt, so a long reply sent meanwhile loses none.
 - The name and serial number (`++id`) from the chip's EUI-64, `++ver`, `++led`, `++rst`, `++help`.
@@ -15,12 +15,12 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   about four seconds. It stops while a debugger holds the core.
 - On a SiMG301, an IEEE 802.15.4 sniffer that can also send: `++radio` (below).
 - No update bootloader: a program goes in through the debug port. The console's **Debug probe** section, with the
-  kit's own J-Link (or any J-Link or CMSIS-DAP probe on the SWD pins), writes the `.bin` at the start of the flash (0, on a SiMG301 0x01000000), or the `.hex`,
+  kit's own J-Link (or any J-Link or CMSIS-DAP probe on the SWD pins), writes the `.bin` at the start of the flash (0, on an EFR32MG24 0x08000000, on a SiMG301 0x01000000), or the `.hex`,
   page by page, leaving pages that already hold it.
 
 The chip runs from its own oscillators as a restart leaves them (the core on the 20 MHz FSRCO, the peripherals on the
 19 MHz HFRCO; a SiMG301 all on its 38 MHz HFRCO), so no crystal is needed
-until the radio of a SiMG301 is first used. The EFR32MG22's radio is not used.
+until the radio of a SiMG301 is first used. The radios of the EFR32MG22 and EFR32MG24 are not used.
 
 ## SiMG301: what is different
 
@@ -64,15 +64,18 @@ ninja -C build          # build/hello.bin and build/hello.hex
 
 | Setting | Default | |
 | --- | --- | --- |
-| `CRAFT_CHIP` | `efr32mg22e224f512im40` | the part; for the SixG301 Explorer Kit `simg301m104lil` |
+| `CRAFT_CHIP` | `efr32mg22e224f512im40` | the part; for the xG24 Pro Kit's 20 dBm board `efr32mg24b220f1536im48`, for the SixG301 Explorer Kit `simg301m104lil` |
 | `CRAFT_LED` | `PA4` | the LED's pin, `PA4-` for one that lights low, empty for none |
 | `CRAFT_UART` | `PA5,PA6` | TX and RX pins of the UART |
+| `CRAFT_HIGH` | empty, on an EFR32MG24B220 `PB0` | a pin held high from the start, for what the board switches with it |
 | `CRAFT_CODE_IN_RAM` | `OFF`, on a SiMG301 `ON` | copy the program into RAM at the start and run it there |
 | `CRAFT_RADIO154` | `OFF`, on a SiMG301 `ON` | `++radio`, with Silicon Labs' radio library |
 | `CRAFT_BOARD` | `efr32mg22` | the board's name in `++fw` and `++id` |
 
-The defaults are the xG22 Explorer Kit's: LED0 on PA4, the J-Link's serial port on PA5 (TX) and PA6 (RX). With a
-SiMG301 they are the SixG301 Explorer Kit's: LED0 on PD3, the serial port on PB2 (TX) and PB0 (RX), board `simg301`.
+The defaults are the xG22 Explorer Kit's: LED0 on PA4, the J-Link's serial port on PA5 (TX) and PA6 (RX). With an
+EFR32MG24B220 they are the xG24 Pro Kit's with its 20 dBm radio board, BRD4187C: LED0 on PB2, the serial port on PA8 (TX)
+and PA9 (RX), and PB0 high, which joins that port to the J-Link; with any other EFR32MG24 the xG24 Explorer Kit's: LED on
+PA4, the serial port on PA5 and PA6 (not tried). With a SiMG301 they are the SixG301 Explorer Kit's: LED0 on PD3, the serial port on PB2 (TX) and PB0 (RX), board `simg301`.
 
 The build fetches Arm's CMSIS core headers and Silicon Labs' device headers for the chip's family (one folder of their
 Simplicity SDK, file by file, each checked against its SHA-256), for a SiMG301 their radio library too; see NOTICE.
@@ -86,6 +89,10 @@ A restart goes back to the program in the flash.
 On an xG22 Explorer Kit (EFR32MG22E224F512IM40): installed with the console's debug probe code through the kit's
 J-Link (8 kB in 0.8 s), `++ver`, `++id`, `++temp`, `++pin`, `++watch`, `++led` and `++rst` over the kit's serial
 port, and the watchdog restarting a core left in a loop.
+
+On an xG24 Pro Kit with the BRD4187C radio board (EFR32MG24B220F1536IM48): the same commands and the watchdog, the program
+written through the kit's J-Link (24 kB in 1.1 s) and run from RAM, and program modules loaded over the serial port
+([tools/mod](../tools/mod/README.md)).
 
 On a SixG301 Explorer Kit (SiMG301M104LIL): the same commands and the watchdog, the program written through the kit's
 J-Link (12 kB in 0.8 s, left alone in 0.2 s when unchanged; 8.5 kB into RAM and started in 0.3 s), the serial port at 1 Mbaud found by itself. Not tested at
