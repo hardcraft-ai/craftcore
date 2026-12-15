@@ -158,6 +158,19 @@ export async function attach(probe, { ap = 0 } = {}) {
       throw new Error(`a write at ${hex(addr)} was refused by the bus`);
     }
   }
+  // Writes to several places in one go, each [address, words, idle clocks after its last]: a peripheral's registers in
+  // their order, over and over, without a round trip of the probe between them
+  async function writes(list) {
+    for (let i = 0; i < list.length; i += 96) {
+      await all([...setCsw(2), ...list.slice(i, i + 96).flatMap(([addr, words, idle = 0]) => [...apw(AP.TAR, addr),
+        ...words.map((v, k) => ({ ap: true, read: false, addr: AP.DRW, value: v >>> 0, idle: k === words.length - 1 ? idle : 0 }))])]);
+    }
+    const [s] = await all([{ ap: false, read: true, addr: DP.CTRL }]);
+    if (s & 0x20) {
+      await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
+      throw new Error('a write was refused by the bus');
+    }
+  }
   const read32 = async (a) => (await read(a, 1))[0];
   const write32 = (a, v) => write(a, [v]);
 
@@ -167,7 +180,7 @@ export async function attach(probe, { ap = 0 } = {}) {
   }
 
   const t = {
-    probe, dpidr, apIdr, read, write, read32, write32, hex,
+    probe, dpidr, apIdr, read, write, writes, read32, write32, hex,
     async halt() { await write32(DHCSR, KEY | 3); if (!await waitHalted()) throw new Error('the core does not halt'); },
     async run() { await write32(DHCSR, KEY | 1); },
     async step() { await write32(DHCSR, KEY | 5 | 8); },
@@ -270,6 +283,27 @@ export async function attach(probe, { ap = 0 } = {}) {
       await t.setReg(15, pc & ~1);
     };
   }
+  if (t.chip.family === 'max32657') {
+    // Its watchdog counts on while the core is stopped, and would restart the chip under the debugger: it is off while
+    // the core is held, and back on when the core runs on
+    const WDT = 0x50003000, halt = t.halt, run = t.run;
+    let dog = false;
+    t.halt = async () => {
+      await halt();
+      if (!((await read32(WDT)) & 0x100)) return;
+      await writes([[WDT + 4, [0xde]], [WDT + 4, [0xad]]]);
+      await write32(WDT, ((await read32(WDT)) & ~0x100) >>> 0);
+      dog = true;
+    };
+    t.run = async () => {
+      if (dog) {
+        await writes([[WDT + 4, [0xa5]], [WDT + 4, [0x5a]], [WDT + 4, [0xfe]], [WDT + 4, [0xed]]]);
+        await write32(WDT, ((await read32(WDT)) | 0x100) >>> 0);
+        dog = false;
+      }
+      await run();
+    };
+  }
   return t;
 }
 
@@ -279,6 +313,12 @@ async function identify(t) {
   if (t.dpidr === 0x0bc12477) {                                 // RP2040: SYSINFO CHIP_ID; the flash is outside the chip
     const id = await safe(0x40000000);
     if (id !== null && ((id >>> 12) & 0xffff) === 2) return { family: 'rp2040', name: `RP2040-B${id >>> 28}`, flash: 0x10000000 };
+  }
+  // Analog Devices MAX32657: the part number in the ROM table, with Maxim's maker code
+  const [pid4, pid0, pid1, pid2] = [await safe(0xe00fffd0), await safe(0xe00fffe0), await safe(0xe00fffe4), await safe(0xe00fffe8)];
+  if (pid4 !== null && (pid4 & 15) === 1 && pid0 === 0x1e && pid1 === 0xb0 && (pid2 & 0xf) === 0xc) {
+    // The flash by its secure address, where the chip starts a program
+    return { family: 'max32657', name: 'MAX32657', flash: 0x11000000, flashSize: 0x100000, page: 8192 };
   }
   const part = await safe(0x10000100);                         // nRF52: FICR INFO.PART
   if (part && (part >>> 16) === 0x5) {
@@ -340,6 +380,15 @@ export async function deviceSerial(t) {
   if (c.family === 'efr32s3') return be(await t.read32(0x0fe0811c)) + be(await t.read32(0x0fe08118));
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
   if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
+  if (c.family === 'max32657') {                               // the information block: 48 bits in each pair of words, the last eight a checksum
+    for (const k of [0x1234, 0x55bcbe69, 0x7688c189, 0x82306612]) await t.write32(0x50029040, k);
+    const w = await t.read(0x12000000, 4);
+    await t.write32(0x50029040, 0xdeadbeef);
+    return [0, 2].map((i) => {
+      const v = (BigInt(w[i]) >> 15n) | (BigInt(w[i + 1] & 0x7fffffff) << 17n);
+      return [0n, 8n, 16n, 24n, 32n, 40n].map((s) => Number((v >> s) & 255n).toString(16).toUpperCase().padStart(2, '0')).join('');
+    }).join('').slice(0, 22);
+  }
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
 }

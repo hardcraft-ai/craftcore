@@ -20,3 +20,5 @@
 #define CRAFT_UART_IRQn        EUART0_RX_IRQn
 #define CRAFT_UART_IRQHandler  EUART0_RX_IRQHandler
 #endif
+
+void craft_watchdog(void);      // feeds it, for what keeps the main loop waiting

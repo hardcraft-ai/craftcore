@@ -15,6 +15,7 @@
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default: the chip's family, efr32mg22 or simg301)
 #   CRAFT_LED     the LED's pin, e.g. PA4, or PA4- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PA5,PA6 (the xG22 Explorer Kit's serial port through its J-Link)
+#   CRAFT_RADIO154  ++radio, IEEE 802.15.4 (Thread, Zigbee), with Silicon Labs' radio library; on by default on a SiMG301
 #   CRAFT_CODE_IN_RAM  the program is kept in the flash and copied into RAM to run; on by default on a SiMG301
 #                 The LED and the UART default to the chip's Explorer Kit.
 #
@@ -207,6 +208,70 @@ foreach(I RANGE 0 ${LAST} 2)
     endif()
 endforeach()
 
+# The radio library of a SiMG301 (RAIL: its headers and the compiled file, all under the Zlib licence), for ++radio
+option(CRAFT_RADIO154 "++radio: IEEE 802.15.4 on a SiMG301" ${CRAFT_SERIES3})
+if(CRAFT_RADIO154)
+    if(NOT CRAFT_SERIES3)
+        message(FATAL_ERROR "CRAFT_RADIO154: the radio is only supported on a SiMG301 yet")
+    endif()
+    get_filename_component(SILABS_RAIL ${SILABS_INCLUDE}/../../rail-sixg301 ABSOLUTE)
+    set(SILABS_RAIL_TAG v2025.6.2)
+    set(RAIL_FILES
+    common/inc/sl_code_classification.h
+        0be32b43bf82fab9a64af3134521a3bbf04ac3b3c7d044047863026e77ca2e3f
+    common/inc/sl_status.h
+        3cfc83987b05f3f12aec3180bb1df82dee44bacbafe317aec62b7049b6bdf5bb
+    common/inc/sli_code_classification.h
+        7de5f7d88537dc1646a96671c15b68d518056b2ce253339ac97ca321fd72f2b3
+    radio/rail_lib/chip/efr32/sixg3xx/rail_chip_specific.h
+        b96c6e251c41f79803274f51b5c01f19b18be9e3d23904460029609b5176d9b8
+    radio/rail_lib/chip/efr32/sixg3xx/sl_rail_chip_specific.h
+        f3b3f8c5680bf32f43e651123d8a83145cd5b2e79aa05689c92890d55d4fc88d
+    radio/rail_lib/common/rail.h
+        dcbe6942527f8ba37361e6844c0ed2da17a95bbfa5f9ad78c18bc9710a78e891
+    radio/rail_lib/common/rail_assert_error_codes.h
+        cce109c00ba88670cde095af389a96f0eee4e8cfe1fc5a6188533061d7ead52c
+    radio/rail_lib/common/rail_features.h
+        03172dc4f93e82eec8f6b53ea5742a633b2e7e19189b3abce9b1f7a64eb43ab1
+    radio/rail_lib/common/rail_types.h
+        c064bc0daff6016d556d3fe0d7ae469c4c7013ba8360c1546585bc972fb9035c
+    radio/rail_lib/common/sl_rail.h
+        f8a454ab4efbd164ce0985af9204da0314de47de875e9f620fff61a92f2cddaf
+    radio/rail_lib/common/sl_rail_assert_error_codes.h
+        5a83be96d992199bc929a93173b4a5f4543c5a665530e150e96be940e4a1fe3a
+    radio/rail_lib/common/sl_rail_features.h
+        78a357c9b5617ada5453b3cb896d26983edd8a81c3fd96e896858f023c47056f
+    radio/rail_lib/common/sl_rail_types.h
+        6d3d0eeb77e6c196be73da06d53fc9e4ce04649209c9057173061b55d5fafc8e
+    radio/rail_lib/protocol/ieee802154/rail_ieee802154.h
+        301db92ba2523b3572401392f9f108ea4537cc35eaca3ec50b0b5e0604815744
+    radio/rail_lib/protocol/ieee802154/sl_rail_ieee802154.h
+        af07f643a2952f8331c4d03ff879555f7737fc7663801b316eb106d2b1617c5e
+    radio/rail_lib/autogen/librail_release/librail_sixg301_gcc_release.a
+        9c14a6b502de88f97e9bb5228869a866102e7caf8c6d0b85d69298c46f833db3
+    )
+    list(LENGTH RAIL_FILES N)
+    math(EXPR LAST "${N} - 1")
+    foreach(I RANGE 0 ${LAST} 2)
+        math(EXPR J "${I} + 1")
+        list(GET RAIL_FILES ${I} FILE)
+        list(GET RAIL_FILES ${J} HASH)
+        get_filename_component(NAME ${FILE} NAME)
+        set(FROM https://raw.githubusercontent.com/SiliconLabs/simplicity_sdk/${SILABS_RAIL_TAG}/platform/${FILE})
+        if(NAME MATCHES "\\.a$")        # the SDK keeps its libraries in Git LFS, on a server of Silicon Labs, by their hash
+            set(FROM https://artifacts.silabs.net/api/lfs/gsdk/object/${HASH})
+        endif()
+        if(NOT EXISTS ${SILABS_RAIL}/${NAME})
+            file(DOWNLOAD ${FROM}
+                ${SILABS_RAIL}/${NAME} EXPECTED_HASH SHA256=${HASH} STATUS ST)
+            list(GET ST 0 CODE)
+            if(CODE)
+                message(FATAL_ERROR "fetching ${NAME}: ${ST}")
+            endif()
+        endif()
+    endforeach()
+endif()
+
 function(craft_firmware TARGET)
     cmake_parse_arguments(CF "" "VERSION" "" ${ARGN})
     if(NOT CF_VERSION)
@@ -242,7 +307,17 @@ function(craft_firmware TARGET)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-efr32" CRAFT_TARGET="${CRAFT_BOARD_NAME}" CRAFT_RADIO=0
         ${CHIP_DEFINE}=1 $<$<BOOL:${CRAFT_SERIES3}>:SL_TRUSTZONE_SECURE=1> $<$<BOOL:${CRAFT_CODE_IN_RAM}>:CRAFT_CODE_IN_RAM=1> CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS})
-    set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=soft)
+    if(CRAFT_RADIO154)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/ieee154.c ${CRAFTCORE_EFR32}/src/radio154.c ${CRAFTCORE_EFR32}/src/rail_glue.c)
+        target_include_directories(${TARGET} PRIVATE ${SILABS_RAIL})
+        target_compile_definitions(${TARGET} PRIVATE CRAFT_RADIO154=1)
+        target_link_libraries(${TARGET} PRIVATE ${SILABS_RAIL}/librail_sixg301_gcc_release.a)
+    endif()
+    if(CRAFT_SERIES3)                   # the radio library passes floating-point numbers in the FPU's registers
+        set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16)
+    else()
+        set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=soft)
+    endif()
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage

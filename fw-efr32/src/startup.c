@@ -21,6 +21,11 @@ __attribute__((noreturn, section(".startup"), optimize("no-tree-loop-distribute-
 __attribute__((noreturn))
 #endif
 void Reset_Handler(void) {
+#ifdef __ARM_FP
+    SCB->CPACR |= 0xfu << 20;           // the FPU on, before any code that may use it
+    __DSB();
+    __ISB();
+#endif
 #ifdef CRAFT_CODE_IN_RAM
     for (uint32_t *s = &_sitext, *d = &_stext; d < &_etext;) *d++ = *s++;
 #endif
@@ -45,6 +50,16 @@ void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void CRAFT_UART_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
+#ifdef CRAFT_RADIO154
+// The radio's interrupts go to its library
+#define RADIO_IRQS(X) \
+    X(SYSMBLPW0CPU) X(SYSRTC_SEQ) X(BUFC) X(FRC_PRI) X(FRC) X(PROTIMER) X(RAC_RSM) X(RAC_SEQ) X(SYNTH) X(RFECA0) \
+    X(RFECA1) X(MODEM) X(AGC)
+#define DECLARE(name) void name##_IRQHandler(void);
+#define ENTRY(name)   [16 + name##_IRQn] = name##_IRQHandler,
+RADIO_IRQS(DECLARE)
+#endif
+
 // Sixteen entries of the core, then the chip's interrupts; those craftcore uses by name, the rest to the default
 typedef void (*vector_t)(void);
 __attribute__((section(".vectors"), used)) static const vector_t vectors[16 + EXT_IRQ_COUNT] = {
@@ -53,4 +68,7 @@ __attribute__((section(".vectors"), used)) static const vector_t vectors[16 + EX
     [11] = SVC_Handler, [14] = PendSV_Handler, [15] = SysTick_Handler,
     [16 ... 16 + EXT_IRQ_COUNT - 1] = Default_Handler,
     [16 + CRAFT_UART_IRQn] = CRAFT_UART_IRQHandler,
+#ifdef CRAFT_RADIO154
+    RADIO_IRQS(ENTRY)
+#endif
 };
