@@ -50,7 +50,7 @@ any of them over USB or Bluetooth and updates its firmware; with [hello](example
 try a Pico in a minute.
 
 Drivers and applications can be loaded into a running program and taken out again, after Linux's insmod and rmmod:
-[tools/mod](tools/mod). They see the hardware (pins, timers, I2C, SPI, UART, ADC, PWM) the same way on every chip: [common/hal.h](common/hal.h). Which pins do
+[tools/mod](tools/mod). On a Pico several versions of each can wait in its flash, for trying one against another. They see the hardware (pins, timers, I2C, SPI, UART, ADC, PWM) the same way on every chip: [common/hal.h](common/hal.h). Which pins do
 what on each chip, and its pitfalls, are in the `NOTES.md` of its `fw-*` folder, written for an AI (and a person) to
 read first.
 

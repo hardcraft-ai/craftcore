@@ -22,7 +22,41 @@ python3 tools/mod/insmod.py PORT -r adxl367                          # error: ad
   the same kind of processor: built for an STM32F072 it loads on a Raspberry Pi Pico, built for a CC2652 on a MAX32657.
 - **Compiled in instead**: without `CRAFT_LOADABLE` the same source gives `craft_module_<name>`, for the list
   `craft_modules_init()` takes. For a chip with too little RAM for a loader.
-- Modules live in RAM: a restart, the watchdog's too, comes back to the program without them.
+- Modules run in RAM: a restart, the watchdog's too, comes back to the program without them. Those in the store stay there.
+- **One of each name is in use.** Loading another version takes the old one out first, and starts the new one with the
+  same arguments if none are given. One that others use stays: take them out before it.
+
+## The store: versions side by side
+
+On a chip whose flash has a store (the Pico family so far), module files are kept in the device, several versions of each:
+
+```sh
+insmod.py PORT -s sht40.cmod factory      # stored sht40 0.1.0 as factory, 1796 bytes: nothing that runs changes
+insmod.py PORT -s new/sht40.cmod dev      # another beside it; without a label it goes by its version number
+insmod.py PORT sht40 dev                  # loaded sht40 0.2.0 at 200017c0, …, instead of 0.1.0
+insmod.py PORT sht40 factory              # and back, with the same pins as before
+insmod.py PORT sht40                      # the latest: the highest version number (not factory or dev)
+insmod.py PORT -d sht40 dev               # away from the store
+```
+
+A file stored under a label that is taken replaces the one there, once it is whole: a broken cable or a lost supply leaves
+the old one. A Pico has 48 kB for this, a board with more than 2 MB of flash 256 kB; each file takes whole 4 kB sectors.
+A firmware update leaves the store alone.
+
+## The app
+
+An application is a module too. One is *the app*, and it can be stopped without touching the program under it:
+
+```sh
+insmod.py PORT -a thermostat dev target=21      # ++start: the app, from the store, instead of the one that runs
+insmod.py PORT -x                               # ++stop
+insmod.py PORT sht40 dev                        # now nothing uses the driver, and it can be changed
+insmod.py PORT -a thermostat
+```
+
+While an app runs the program still answers, for an app works in short turns from `poll`. An app that never returns
+from one is ended by the watchdog (5 s on a Pico): the device restarts without it. Nothing is started by itself
+after a restart.
 
 In CMake, after `craft_firmware(mydevice …)`: `craft_modules(mydevice)` puts the loader in, `craft_module(mydevice NAME
 file.c)` builds `NAME.cmod` with the same options.
@@ -39,7 +73,7 @@ loader fills in.
 - Interrupts of its own, other than a pin's edges: a module works from `poll`, its commands and `craft_pin_watch()`.
 - The chip's own I2C part: I2C is made of pins, at some 100 kHz. Which pins have an analog input, PWM, the UART and the
   fast SPI on each chip: the `NOTES.md` of its `fw-*` folder.
-- Keeping modules in the flash, and starting them from there.
+- A store on the other chips: `fw-pico/src/store.c` is what one takes. Starting an app by itself after a restart.
 - Signatures. Modules are taken only from a trusted link (USB, the probe's serial port), not over the network; the
   CRC finds damage, not intent. A module can do anything the program can: there is no protection between them.
 

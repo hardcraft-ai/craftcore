@@ -6,7 +6,11 @@
 # MODULES_BUILTIN puts the module "pins" into the program; MODULES_RAM is the room for loaded ones, in bytes.
 cmake_minimum_required(VERSION 3.24)
 set(CRAFT_PLATFORM "max32" CACHE STRING "stm32, nrf52, efr32, cc26x2, max32 or pico")
-set(MODULES_RAM 16384 CACHE STRING "bytes for loaded modules")
+set(MODULES_RAM_DEFAULT 16384)
+if(CRAFT_PLATFORM STREQUAL "pico")
+    set(MODULES_RAM_DEFAULT 65536)
+endif()
+set(MODULES_RAM ${MODULES_RAM_DEFAULT} CACHE STRING "bytes for loaded modules")
 option(MODULES_BUILTIN "the module pins compiled in" OFF)
 if(CRAFT_PLATFORM STREQUAL "pico")
     set(PICO_BOARD pico CACHE STRING "Board type")

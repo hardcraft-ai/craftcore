@@ -12,6 +12,11 @@
 // loaded (functions only, no variables). A module whose functions are used by another cannot be taken out before it.
 // What the board decides (pins, addresses) is not in the module; it comes as arguments: ++insmod … sda=P0.0.
 //
+// Where the chip has a store (store.h), several versions of a module are kept beside each other, each by a label: its
+// version number, or "factory", "dev"; ++loadmod only puts a file there. Of each name one is in use: the one
+// ++insmod NAME [LABEL] took last. An application is a module too: ++start NAME [LABEL] takes one into use and ++stop takes
+// it out, while the program and the drivers stay, so that everything under it can be changed.
+//
 // The same source can be compiled into the program instead, for a chip with little RAM: then it is craft_module_sht40,
 // for the list given to craft_modules_init().
 #pragma once
@@ -57,7 +62,10 @@ int craft_arg_i2c(const char *args, uint32_t hz);           // pwr= as above, th
 // ram: where modules go, aligned to 8 bytes. symbols: functions the program offers beyond craftcore's own, ended by
 // {0}, or NULL. builtin: modules compiled in, ended by NULL, or NULL; they are started here.
 void craft_modules_init(void *ram, size_t size, const craft_sym_t *symbols, const craft_module_t *const *builtin);
-// From the device's command handler: ++insmod, ++rmmod, ++lsmod, and the modules' own commands
+// From the device's command handler: the commands below, and the modules' own
 bool craft_modules_command(const char *line);
 void craft_modules_poll(void);
-#define CRAFT_MODULES_HELP "++lsmod  ++insmod SIZE [key=value …] (tools/mod/insmod.py sends it)  ++rmmod NAME  ++modhelp\n"
+#define CRAFT_MODULES_HELP \
+    "++lsmod  ++rmmod NAME  ++modhelp  ++insmod SIZE [key=value …] (tools/mod/insmod.py sends it)\n" \
+    "++store  ++loadmod SIZE [LABEL]  ++delmod NAME LABEL  ++insmod NAME [LABEL] [key=value …]: from the store\n" \
+    "++start NAME [LABEL] [key=value …]: the app, from the store  ++stop\n"

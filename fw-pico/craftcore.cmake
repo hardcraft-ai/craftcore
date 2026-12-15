@@ -41,6 +41,7 @@ function(craft_firmware TARGET)
         CRAFT_FW="fw-pico"
         CRAFT_HAL_WAIT_US=1
         CRAFT_UARTS=2
+        CRAFT_STORE=1
         CRAFT_TARGET="${PICO_BOARD}"
         CRAFT_RADIO=${RADIO}
         CRAFT_BOOTLOADER=${BOOTLOADER}

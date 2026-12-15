@@ -20,6 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/run.sh
+
   hello:
     strategy:
       fail-fast: false
@@ -41,6 +47,11 @@ jobs:
         run: |
           cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=$PWD/pico-sdk -DPICO_BOARD=${{ matrix.board }} -DCMAKE_BUILD_TYPE=Release
           ninja -C build
+      - name: modules
+        if: matrix.board == 'pico' || matrix.board == 'pico2'
+        run: |
+          cmake -S examples/modules -B build-mod -G Ninja -DCRAFT_PLATFORM=pico -DPICO_SDK_PATH=$PWD/pico-sdk -DPICO_BOARD=${{ matrix.board }} -DCMAKE_BUILD_TYPE=Release
+          ninja -C build-mod
       # One file to drop on the Pico's drive: the bootloader and the program together, so that the console can update
       # it later
       - name: pack

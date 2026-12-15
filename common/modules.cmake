@@ -10,7 +10,10 @@ set(CRAFTMOD ${CMAKE_CURRENT_LIST_DIR}/../tools/mod/craftmod.py)
 set(CRAFTMOD_COMMON ${CMAKE_CURRENT_LIST_DIR})
 
 function(craft_modules TARGET)
-    target_sources(${TARGET} PRIVATE ${CRAFTMOD_COMMON}/mod.c)
+    target_sources(${TARGET} PRIVATE ${CRAFTMOD_COMMON}/mod.c ${CRAFTMOD_COMMON}/store.c)
+    if(EXISTS ${CRAFTCORE_FW}/src/store.c)       # the chip's flash for modules, where it is done
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_FW}/src/store.c)
+    endif()
 endfunction()
 
 function(craft_module TARGET NAME)

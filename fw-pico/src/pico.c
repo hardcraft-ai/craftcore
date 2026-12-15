@@ -40,7 +40,11 @@ size_t craft_platform_uid(uint8_t *out, size_t max) {
     return n;
 }
 
-void craft_platform_reboot(void) { watchdog_reboot(0, 0, 10); }
+// The main loop would go on feeding the watchdog, so it does not go back there; the time lets USB send what is waiting
+void craft_platform_reboot(void) {
+    watchdog_reboot(0, 0, 10);
+    for (;;) tight_loop_contents();
+}
 
 uint32_t craft_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 

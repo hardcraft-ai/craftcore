@@ -24,3 +24,7 @@ Not to be had: GP23 to GP25 and GP29, which the board uses itself (supply, LED; 
 - The pull-ups are weak (50 to 80 kΩ). Short I2C wires work with them; add 4.7 kΩ if a device comes and goes.
 - A module file (`.cmod`) built for an STM32F0 loads on an RP2040 as it is: both are Cortex-M0+ class.
 - An update goes in over the same USB (`++update`), is on trial for five minutes, and goes back by itself if not confirmed.
+- **Modules in flash**: the store (`src/store.c`) is 48 kB at 0x1F0000, on boards with more than 2 MB 256 kB at 0x200000.
+  Wi-Fi settings and Bluetooth bonds are at the very end of flash: do not let the store grow into them.
+- **`watchdog_reboot()` does not stop the program.** It only sets the watchdog short; a main loop that goes on feeding
+  it never restarts, or much later, at the next flash erase. Loop in place after it.
