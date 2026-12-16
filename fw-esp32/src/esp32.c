@@ -16,6 +16,7 @@
 #include "fw.h"
 #include "line.h"
 #include "platform.h"
+#include "radio.h"
 #include "soc/soc_caps.h"
 
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
@@ -83,13 +84,41 @@ void craft_platform_reboot(void) {
 
 uint32_t craft_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-const char craft_platform_help[] = "";
-bool craft_platform_command(const char *line, bool trusted) { (void)line; (void)trusted; return false; }
+const char craft_platform_help[] = "++wifi [ssid password | off]  ";
+
+// "++wifi off" forgets the network; otherwise the first word is the name, in quotes if it has spaces, the rest the password
+bool craft_platform_command(const char *line, bool trusted) {
+    const char *a;
+    char b[160], ssid[33] = "", pass[65] = "";
+    if (!craft_is_cmd(line, "wifi", &a)) return false;
+    if (a && !trusted) {
+        craft_reply("error: Wi-Fi settings can only be changed over USB or Bluetooth\n");
+        return true;
+    }
+    if (a) {
+        if (strcmp(a, "off") != 0) {
+            const char *s = a + (*a == '"');
+            size_t n = strcspn(s, *a == '"' ? "\"" : " ");
+            const char *p = s + n + (s[n] == '"');
+            if (n >= sizeof ssid) n = sizeof ssid - 1;
+            memcpy(ssid, s, n);
+            strncpy(pass, p + strspn(p, " "), sizeof pass - 1);
+        }
+        bool ok = net_set_wifi(ssid, pass);
+        memset(pass, 0, sizeof pass);
+        if (!ok) { craft_reply("error: could not store the network settings\n"); return true; }
+    }
+    net_status(b, sizeof b);
+    craft_reply(b);
+    return true;
+}
 
 void craft_init(const craft_device_t *device) {
     craft_set_device(device);
     led_open();
     link_open();
+    net_init();
+    ble_init();
     esp_task_wdt_add(NULL);             // this task comes to craft_poll() at least every five seconds
 }
 
@@ -98,6 +127,8 @@ void craft_poll(void) {
     static char b[512];
     esp_task_wdt_reset();
     fw_poll();
+    net_poll();
+    ble_poll();
     int n = link_read(b, sizeof b);
     for (int i = 0; i < n; i++) craft_feed(&in, (uint8_t)b[i]);
 }

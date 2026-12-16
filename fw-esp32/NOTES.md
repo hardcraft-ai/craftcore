@@ -17,4 +17,6 @@ GPIO3, SCL GPIO4, with the board's battery gauge at address 0x36; the RGB LED on
 Measured on the Feather: install 291 kB; an update of 256 kB in 3.2 s and back on trial in 2.1 s; return of an
 unconfirmed program at a restart; the watchdog; pulls and levels; ADC; PWM 50 Hz to 100 kHz, 0 and 100 %; a timer at
 1 kHz; UART 9600 to 1 M baud in the part's own loopback; SPI 1 to 20 MHz looped through the pin matrix; I2C with the
-battery gauge. Not tried: the return after five minutes.
+battery gauge; over Bluetooth from a Mac: pairing, commands, long answers, the bond after a restart; a Wi-Fi network that
+is not there, its settings after a restart, and forgetting them. Not tried yet: a Wi-Fi network that is there, an update
+over Bluetooth, the return after five minutes.

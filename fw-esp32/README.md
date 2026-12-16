@@ -8,7 +8,8 @@ ESP32-S3 Feather (8 MB flash, no PSRAM); the plain ESP32 is built, not yet tried
 | line protocol | the chip's own USB serial port | UART0 at 115200 baud, behind the board's USB chip |
 | `++fw` | yes | yes |
 | pins and parts ([hal.h](../common/hal.h)) | yes | yes |
-| Wi-Fi, Bluetooth | not yet | not yet |
+| Bluetooth LE, `++wifi` with the TCP socket | yes | yes |
+| the console from the board itself, `NAME.local` | not yet | not yet |
 | loadable modules | not yet | not yet |
 
 ## Building
@@ -32,6 +33,16 @@ top of [craftcore.cmake](craftcore.cmake).
 
 ESP-IDF's two places for the program and its bootloader do the work behind the same `++fw` as on a Pico. A new program
 runs on trial until `++fw confirm`; a restart before that, or five minutes, brings the previous one back.
+
+## Radio
+
+Bluetooth LE carries the same service as on a Pico W, so the console's **Bluetooth** button finds the board; commands
+want a paired, encrypted link, and the bond is kept. `++wifi NAME PASSWORD` over USB or Bluetooth joins a network: the
+line protocol answers on TCP port 5025, and a UDP `++id` to the same port, also broadcast, is answered with the name. Over
+TCP nothing of the board itself can be changed. The name and password are stored encrypted with a key made from the
+chip's address, which keeps them from a casual look at the flash and no more.
+
+A build folder made before a change of [sdkconfig.defaults](sdkconfig.defaults) keeps its old settings: delete it.
 
 ## Pins
 

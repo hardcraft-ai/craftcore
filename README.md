@@ -40,8 +40,8 @@ For a SiMG301, such as Silicon Labs' SixG301 Explorer Kit: the same, from the sa
 sniffer (`++radio`).
 
 For an ESP32-S3, as on Adafruit's ESP32-S3 Feather, and an ESP32 (`fw-esp32/`, [its README](fw-esp32/README.md)): the
-same over the chip's own USB serial port (an ESP32: UART0), with `++fw` as on a Pico, built with Espressif's ESP-IDF.
-No radio yet.
+same over the chip's own USB serial port (an ESP32: UART0), with `++fw` as on a Pico, with Wi-Fi
+and Bluetooth LE, built with Espressif's ESP-IDF.
 
 For TI's CC2652R, as on the CC26x2R LaunchPad (`fw-cc26x2/`, [its README](fw-cc26x2/README.md)): the same on a UART,
 the serial port of the LaunchPad's own XDS110, through which the console also installs programs, over JTAG.
