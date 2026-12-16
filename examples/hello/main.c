@@ -4,7 +4,7 @@
 //
 //   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
 //   ++temp              the chip's own temperature, in degrees Celsius
-//   ++adc N             the voltage on ADC input N (0..2 = GP26..GP28)
+//   ++adc N             the voltage on ADC input N (0..2 = GP26..GP28; a Tiny 2040 also 3 = GP29)
 //   ++pin N [0|1|in|up|down]   set GPIO N high or low, or make it an input (with a pull-up or pull-down); alone: read it
 //   ++watch [ms]        a line with the temperature every ms milliseconds, until ++watch 0
 //   ++bootsel           restart into the Pico's own USB drive, to drop another .uf2 on it
@@ -19,6 +19,18 @@
 #include "hardware/gpio.h"
 #include "pico/bootrom.h"
 #include "pico/stdlib.h"
+
+#ifdef TINY2040_NUM_ADC_PINS
+#define ADC_LAST 3                      // a Tiny 2040 brings GP29 out; on a Pico it measures the supply
+#define ADC_HELP "0..3"
+#define BOARD_PIN(n) ((n) == 23)        // its button, which is also BOOTSEL
+#define BOARD_PINS "the button"
+#else
+#define ADC_LAST 2
+#define ADC_HELP "0..2"
+#define BOARD_PIN(n) ((n) == 23 || (n) == 24 || (n) == 25 || (n) == 29)
+#define BOARD_PINS "power, USB, LED"
+#endif
 
 static uint32_t blink_ms, watch_ms;
 static absolute_time_t blink_at, watch_at;
@@ -44,9 +56,9 @@ static bool pin(const char *a) {
     long n = strtol(a, &end, 10);
     if (end == a || n < 0 || n > 29) { craft_reply("error: ++pin N [0|1|in|up|down], N 0..29\n"); return true; }
     while (*end == ' ') end++;
-    if (n == 23 || n == 24 || n == 25 || n == 29) {
+    if (BOARD_PIN(n)) {
         // On a Pico these run the power supply, sense USB, drive the LED or measure VSYS: read only
-        if (*end) { craft_reply("error: that pin belongs to the board (power, USB, LED); read it only\n"); return true; }
+        if (*end) { craft_reply("error: that pin belongs to the board (" BOARD_PINS "); read it only\n"); return true; }
     }
     gpio_init((uint)n);
     if (!strcmp(end, "1") || !strcmp(end, "0")) {
@@ -76,7 +88,7 @@ static bool command(const char *line) {
         reply_f("%.1f\n", chip_temp());
     } else if (craft_is_cmd(line, "adc", &a)) {
         int n = a ? atoi(a) : 0;
-        if (n < 0 || n > 2) { craft_reply("error: ++adc 0, 1 or 2 (GP26, GP27, GP28)\n"); return true; }
+        if (n < 0 || n > ADC_LAST) { craft_reply("error: ++adc " ADC_HELP ", from GP26 up\n"); return true; }
         adc_gpio_init(26 + n);
         reply_f("%.3f\n", volts(n));
     } else if (craft_is_cmd(line, "pin", &a)) {
@@ -108,7 +120,7 @@ int main(void) {
     static const craft_device_t device = {
         .name = "hello", .title = "Hello", .what = "Hardcraft hello, a Pico to try",
         .command = command, .line = line,
-        .help = "++blink [ms]  ++temp  ++adc 0..2  ++pin N [0|1|in|up|down]  ++watch [ms]  ++bootsel\n",
+        .help = "++blink [ms]  ++temp  ++adc " ADC_HELP "  ++pin N [0|1|in|up|down]  ++watch [ms]  ++bootsel\n",
     };
     adc_init();
     adc_set_temp_sensor_enabled(true);

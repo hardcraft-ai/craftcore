@@ -27,6 +27,11 @@ function(craft_firmware TARGET)
     else()
         set(BOOTLOADER 0)
     endif()
+    # The board's name in ++id and in an update image, which has room for 15 characters
+    set(BOARD ${PICO_BOARD})
+    if(PICO_BOARD MATCHES "^pimoroni_tiny2040")
+        set(BOARD tiny2040)
+    endif()
     if(PICO_CYW43_SUPPORTED)
         set(RADIO 1)
     else()
@@ -42,7 +47,7 @@ function(craft_firmware TARGET)
         CRAFT_HAL_WAIT_US=1
         CRAFT_UARTS=2
         CRAFT_STORE=1
-        CRAFT_TARGET="${PICO_BOARD}"
+        CRAFT_TARGET="${BOARD}"
         CRAFT_RADIO=${RADIO}
         CRAFT_BOOTLOADER=${BOOTLOADER}
         CRAFT_BOOT_TEST=$<BOOL:${CRAFT_BOOT_TEST}>
@@ -103,7 +108,7 @@ function(craft_firmware TARGET)
         add_custom_target(${TARGET}-images ALL
             COMMAND ${Python3_EXECUTABLE} ${CRAFTCORE_FW}/tools/fwimage.py
                     --boot craft-boot.bin --app ${TARGET}.bin --version ${CF_VERSION} --boot-version ${CRAFT_BOOT_VERSION}
-                    --target ${PICO_BOARD} --chip ${PICO_CHIP} --uf2 ${TARGET}-full.uf2 --fw ${TARGET}.fw
+                    --target ${BOARD} --chip ${PICO_CHIP} --uf2 ${TARGET}-full.uf2 --fw ${TARGET}.fw
             DEPENDS ${TARGET} craft-boot ${CRAFTCORE_FW}/tools/fwimage.py
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
     endif()

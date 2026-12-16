@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [pico, pico_w, pico2, pico2_w]
+        board: [pico, pico_w, pico2, pico2_w, tiny2040]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +45,7 @@ jobs:
         run: test -d pico-sdk/src || (git clone -q --depth 1 --branch 2.2.0 https://github.com/raspberrypi/pico-sdk.git && git -C pico-sdk submodule update -q --init --depth 1)
       - name: build
         run: |
-          cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=$PWD/pico-sdk -DPICO_BOARD=${{ matrix.board }} -DCMAKE_BUILD_TYPE=Release
+          cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=$PWD/pico-sdk -DPICO_BOARD=${{ matrix.board == 'tiny2040' && 'pimoroni_tiny2040_2mb' || matrix.board }} -DCMAKE_BUILD_TYPE=Release
           ninja -C build
       - name: modules
         if: matrix.board == 'pico' || matrix.board == 'pico2'

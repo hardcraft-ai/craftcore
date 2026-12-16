@@ -23,7 +23,7 @@ void craft_hal_alarm(uint32_t us) {
         hardware_alarm_force_irq((uint)alarm);          // it went by meanwhile
 }
 
-int craft_hal_adc(int pin) {                            // GP26 to GP28, against the 3.3 V supply
+int craft_hal_adc(int pin) {                            // GP26 to GP28 (a Tiny 2040 also GP29), against the 3.3 V supply
     static bool ready;
     uint32_t sum = 0;
     if (pin < 26) return -1;

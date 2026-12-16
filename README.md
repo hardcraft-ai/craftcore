@@ -21,7 +21,7 @@ For a Raspberry Pi Pico (`fw-pico/`):
   image starts on trial and the previous one comes back by itself if it is not confirmed.
 - A watchdog, and the tools to pack, send and test images.
 
-Boards without a radio get the same over USB alone.
+Boards without a radio get the same over USB alone; Pimoroni's Tiny 2040 is one, with its own pins and LEDs known.
 
 For an STM32F042 or STM32F072 (`fw-stm32/`, [its README](fw-stm32/README.md)): the same line protocol and name over
 USB, the watchdog, and `++dfu` into the chip's own USB DFU bootloader, through which the console installs the next

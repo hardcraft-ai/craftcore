@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # hello: a Raspberry Pi Pico to try craftcore with, from a browser and nothing else installed.
-#   cmake -S . -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico   (pico, pico_w, pico2, pico2_w)
+#   cmake -S . -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico   (pico, pico_w, pico2, pico2_w, pimoroni_tiny2040_2mb)
 #   ninja -C build      -> hello.uf2, and on an RP2040 hello-full.uf2 (with the update bootloader) and hello.fw
 cmake_minimum_required(VERSION 3.13)
 
