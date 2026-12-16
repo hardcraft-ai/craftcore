@@ -49,7 +49,7 @@ void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
 void CRAFT_UART_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
-#ifdef CRAFT_SERIES3
+#ifdef CRAFT_EUSART
 #define UART2_IRQn       EUSART1_RX_IRQn                // the one of common/hal.h
 #define UART2_IRQHandler EUSART1_RX_IRQHandler
 #else

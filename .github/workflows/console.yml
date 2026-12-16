@@ -79,7 +79,7 @@ jobs:
             cc
 
   # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU), nRF52840 boards
-  # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader; for the nRF52 DK a .bin for the debug port) and EFR32MG22 and SiMG301 boards (examples/hello-efr32: a .bin to
+  # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader; for the nRF52 DK a .bin for the debug port) and EFR32MG22, EFR32MG24 and SiMG301 boards (examples/hello-efr32: a .bin to
   # install through the debug port), the CC2652R LaunchPad (examples/hello-cc26x2: a .hex, the same way), the MAX32657EVKIT
   # (examples/hello-max32: a .bin, the same way), and the browser's bundles
   hello-stm32:
@@ -92,6 +92,7 @@ jobs:
           - { example: hello-nrf52, fw: fw-nrf52, set: CRAFT_BOARD=xiao_nrf52840, board: xiao_nrf52840, files: uf2 hex }
           - { example: hello-nrf52, fw: fw-nrf52, set: CRAFT_BOARD=nrf52dk, board: nrf52dk, files: bin hex }
           - { example: hello-efr32, fw: fw-efr32, set: CRAFT_CHIP=efr32mg22e224f512im40, board: efr32mg22, files: bin hex }
+          - { example: hello-efr32, fw: fw-efr32, set: CRAFT_CHIP=efr32mg24b220f1536im48, board: efr32mg24, files: bin hex }
           - { example: hello-efr32, fw: fw-efr32, set: CRAFT_CHIP=simg301m104lil, board: simg301, files: bin hex }
           - { example: hello-cc26x2, fw: fw-cc26x2, set: CRAFT_BOARD=cc2652, board: cc2652, files: hex }
           - { example: hello-max32, fw: fw-max32, set: CRAFT_BOARD=max32657, board: max32657, files: bin hex }

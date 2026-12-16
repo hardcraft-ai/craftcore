@@ -26,7 +26,7 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2, SiXG301 (Series 3: its Secure Engine writes the flash, a
   whole code region at a time), CC13x2 and CC26x2 (these over JTAG, through TI's ICEPick,
   [icepick.js](icepick.js); their flash is written by functions in the chip's ROM), MAX32657. Tested with the XDS110 of a CC2652R
-  LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on a SiMG301 (12 kB written in 0.8 s) and an EFR32MG22 (512 kB) and a J-Link
+  LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on a SiMG301 (12 kB written in 0.8 s) an EFR32MG24 (24 kB written in 1.1 s) and an EFR32MG22 (512 kB) and a J-Link
   on an STM32F103 (32 kB written in 2.8 s, unchanged pages in 0.2 s), and with probe-pico on a Pico 2 W on the same
   STM32F103 (32 kB read in 0.2 s, written in 2.9 s). On a
   MAX32657EVKIT through its J-Link: 8 kB written in 0.5 s, 200 kB in 12 s. Not yet tested on a target: the nRF52 and STM32F0 flash drivers,

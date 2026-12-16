@@ -10,10 +10,12 @@
 #define PWM_ROUTE (&GPIO->TIMER0ROUTE[0])
 #define PWM_PIN0  GPIO_TIMER0_ROUTEEN_CC0PEN
 #else
-#define HZ        19000000u
+#define HZ        19000000u                             // the timers', the ADC's and the EUSARTs': the HFRCO
+#define BUS_HZ    20000000u                             // the USARTs': the core's, from the FSRCO
 #define PWM_ROUTE (&GPIO->TIMERROUTE[0])
 #define PWM_PIN0  GPIO_TIMER_ROUTEEN_CC0PEN
 #endif
+#define PORT_C 32                                        // PC0's number: A and B come before it
 #define PLACE(pin) ((uint32_t)((pin) >> 4) | (uint32_t)((pin) & 15) << 16)      // in a route register: port, pin
 
 // ---- the alarm
@@ -82,113 +84,60 @@ static bool uart_used, spi_used;
 
 #ifndef CRAFT_SERIES3
 
-// ---- the ADC: one conversion in the IADC's single queue, against the chip's own 1.21 V through a gain of a half
+// ---- the ADC: one conversion in the IADC's single queue, through a gain of a half, against the chip's own 1.21 V; what
+// is above its 2.42 V, against the supply, which is measured first (a quarter of it, as the part offers it)
+
+static void adc_off(void) {
+    IADC0->EN_CLR = IADC_EN_EN;
+#ifdef IADC_EN_DISABLING
+    while (IADC0->EN & IADC_EN_DISABLING) {}            // until then the next write to EN is a bus fault
+#endif
+}
+
+static int adc_take(uint32_t from, uint32_t reference, uint32_t mv) {       // mv: the reference's; returns millivolts
+    uint32_t sum = 0;
+    adc_off();
+    IADC0->CTRL = (HZ / 1000000) << _IADC_CTRL_TIMEBASE_SHIFT;          // clocks in a microsecond, for its warming up
+    IADC0->CFG[0].CFG = reference << _IADC_CFG_REFSEL_SHIFT | _IADC_CFG_ANALOGGAIN_ANAGAIN0P5 << _IADC_CFG_ANALOGGAIN_SHIFT
+                      | _IADC_CFG_OSRHS_HISPD2 << _IADC_CFG_OSRHS_SHIFT | _IADC_CFG_TWOSCOMPL_FORCEUNIPOLAR << _IADC_CFG_TWOSCOMPL_SHIFT;
+    // The factory's gain for this setting: 13 bits of it, and the top three as one. And the offset, in steps of the
+    // range / 2^19: the factory's, told for 1.25 V in steps four times as large, and 81920 the part has by its way of
+    // working with two samples to a result (a sixth of the range: without this, 0 V reads as 377 mV)
+    const int32_t gain = (DEVINFO->IADC0GAIN0 >> _DEVINFO_IADC0GAIN0_GAINCANA1_SHIFT) & 0xffff;
+    const int32_t own = (int16_t)(DEVINFO->IADC0NORMALOFFSETCAL0 >> _DEVINFO_IADC0NORMALOFFSETCAL0_OFFSETANA1NORM_SHIFT);
+    const int32_t offset = (int32_t)(((int64_t)(own * 4 * 1250 / (int32_t)mv + 81920 + 524288) * gain) >> 15) - 524288;
+    IADC0->CFG[0].SCALE = ((uint32_t)gain & 0x1fff) << _IADC_SCALE_GAIN13LSB_SHIFT
+                        | (uint32_t)(gain >> 15) << _IADC_SCALE_GAIN3MSB_SHIFT | ((uint32_t)-offset & 0x3ffff);
+    IADC0->CFG[0].SCHED = (HZ + 4999999) / 5000000 - 1; // 5 MHz at most with this gain
+    IADC0->SINGLEFIFOCFG = 0;                           // 12 bits, to the right
+    IADC0->EN_SET = IADC_EN_EN;
+    IADC0->SINGLE = from | 1u << _IADC_SINGLE_PINNEG_SHIFT;
+    for (int i = 0; i < 9; i++) {
+        IADC0->IF_CLR = IADC_IF_SINGLEDONE;             // the FIFO's own flag still tells of the result before for a moment
+        IADC0->CMD = IADC_CMD_SINGLESTART;
+        while (!(IADC0->IF & IADC_IF_SINGLEDONE) || !(IADC0->STATUS & IADC_STATUS_SINGLEFIFODV)) {}
+        uint32_t v = IADC0->SINGLEFIFODATA & 0xfff;
+        if (i) sum += v;
+    }
+    adc_off();
+    return (int)(sum * mv / (4 * 4095));
+}
 
 int craft_hal_adc(int pin) {
     const int port = pin >> 4, odd = pin & 1;
-    uint32_t sum = 0;
+    const uint32_t from = (_IADC_SINGLE_PORTPOS_PORTA + (uint32_t)port) << _IADC_SINGLE_PORTPOS_SHIFT
+                        | (uint32_t)(pin & 15) << _IADC_SINGLE_PINPOS_SHIFT;
     CMU->CLKEN0_SET = CMU_CLKEN0_IADC0;
     // The pin's analog bus to the ADC: one for the even and one for the odd pins of A, of B, and of C and D together
     volatile uint32_t *const bus = port == 0 ? &GPIO->ABUSALLOC : port == 1 ? &GPIO->BBUSALLOC : &GPIO->CDBUSALLOC;
     *bus |= 1u << 16 * odd;
-    IADC0->EN = 0;
-    IADC0->CTRL = (HZ / 1000000) << _IADC_CTRL_TIMEBASE_SHIFT;          // clocks in a microsecond, for its warming up
-    IADC0->CFG[0].CFG = _IADC_CFG_REFSEL_VBGR << _IADC_CFG_REFSEL_SHIFT | _IADC_CFG_ANALOGGAIN_ANAGAIN0P5 << _IADC_CFG_ANALOGGAIN_SHIFT
-                      | _IADC_CFG_OSRHS_HISPD2 << _IADC_CFG_OSRHS_SHIFT | _IADC_CFG_TWOSCOMPL_FORCEUNIPOLAR << _IADC_CFG_TWOSCOMPL_SHIFT;
-    // The factory's gain for this setting: 13 bits of it, and the top three as one
-    uint32_t gain = (DEVINFO->IADC0GAIN0 >> _DEVINFO_IADC0GAIN0_GAINCANA1_SHIFT) & 0xffff;
-    IADC0->CFG[0].SCALE = (gain & 0x1fff) << _IADC_SCALE_GAIN13LSB_SHIFT | (gain >> 15 & 1) << _IADC_SCALE_GAIN3MSB_SHIFT;
-    IADC0->CFG[0].SCHED = (HZ + 4999999) / 5000000 - 1; // 5 MHz at most with this gain
-    IADC0->SINGLEFIFOCFG = 0;                           // 12 bits, to the right
-    IADC0->EN_SET = IADC_EN_EN;
-    IADC0->SINGLE = (_IADC_SINGLE_PORTPOS_PORTA + (uint32_t)port) << _IADC_SINGLE_PORTPOS_SHIFT
-                  | (uint32_t)(pin & 15) << _IADC_SINGLE_PINPOS_SHIFT | 1u << _IADC_SINGLE_PINNEG_SHIFT;
-    for (int i = 0; i < 9; i++) {
-        IADC0->CMD = IADC_CMD_SINGLESTART;
-        while (!(IADC0->STATUS & IADC_STATUS_SINGLEFIFODV)) {}
-        uint32_t v = IADC0->SINGLEFIFODATA & 0xfff;
-        if (i) sum += v;
+    int v = adc_take(from, _IADC_CFG_REFSEL_VBGR, 1210);
+    if (v > 2400) {
+        int supply = 4 * adc_take(_IADC_SINGLE_PORTPOS_SUPPLY << _IADC_SINGLE_PORTPOS_SHIFT, _IADC_CFG_REFSEL_VBGR, 1210);
+        v = adc_take(from, _IADC_CFG_REFSEL_VDDX, (uint32_t)supply);
     }
-    IADC0->EN_CLR = IADC_EN_EN;
     *bus &= ~(1u << 16 * odd);
-    return (int)(sum * 2420 / (8 * 4095));
-}
-
-// ---- the UART: USART1
-
-int craft_hal_uart_open(int tx, int rx, uint32_t baud) {
-    if (uart_used || baud > HZ / 16) return -1;
-    uart_used = true;
-    CMU->CLKEN0_SET = CMU_CLKEN0_USART1;
-    USART1->EN_SET = USART_EN_EN;
-    USART1->CMD = USART_CMD_RXDIS | USART_CMD_TXDIS | USART_CMD_CLEARTX | USART_CMD_CLEARRX;
-    USART1->CTRL = USART_CTRL_OVS_X16;
-    USART1->FRAME = USART_FRAME_DATABITS_EIGHT | USART_FRAME_PARITY_NONE | USART_FRAME_STOPBITS_ONE;
-    USART1->CLKDIV = (uint32_t)((256ull * HZ / (16ull * baud)) - 256) & _USART_CLKDIV_DIV_MASK;
-    if (tx >= 0) GPIO->USARTROUTE[1].TXROUTE = PLACE(tx);
-    if (rx >= 0) GPIO->USARTROUTE[1].RXROUTE = PLACE(rx);
-    GPIO->USARTROUTE[1].ROUTEEN = (tx >= 0 ? GPIO_USART_ROUTEEN_TXPEN : 0) | (rx >= 0 ? GPIO_USART_ROUTEEN_RXPEN : 0);
-    USART1->CMD = (tx >= 0 ? USART_CMD_TXEN : 0) | (rx >= 0 ? USART_CMD_RXEN : 0);
-    USART1->IEN = USART_IEN_RXDATAV;
-    NVIC_EnableIRQ(USART1_RX_IRQn);
-    return 0;
-}
-void USART1_RX_IRQHandler(void) {
-    while (USART1->STATUS & USART_STATUS_RXDATAV) craft_hal_uart_in(0, (uint8_t)USART1->RXDATA);
-}
-void craft_hal_uart_close(int u) {
-    (void)u;
-    while (!(USART1->STATUS & USART_STATUS_TXIDLE)) {}
-    USART1->IEN = 0;
-    USART1->CMD = USART_CMD_RXDIS | USART_CMD_TXDIS;
-    GPIO->USARTROUTE[1].ROUTEEN = 0;
-    USART1->EN_CLR = USART_EN_EN;
-    uart_used = false;
-}
-void craft_hal_uart_out(int u, uint8_t c) {
-    (void)u;
-    while (!(USART1->STATUS & USART_STATUS_TXBL)) {}
-    USART1->TXDATA = c;
-}
-
-// ---- the SPI: USART0
-
-int craft_hal_spi_open(int sck, int mosi, int miso) {
-    if (spi_used) return -1;
-    spi_used = true;
-    CMU->CLKEN0_SET = CMU_CLKEN0_USART0;
-    USART0->EN_SET = USART_EN_EN;
-    USART0->FRAME = USART_FRAME_DATABITS_EIGHT | USART_FRAME_PARITY_NONE | USART_FRAME_STOPBITS_ONE;
-    craft_hal_spi_set(0, 0, 1000000);
-    USART0->CMD = USART_CMD_MASTEREN | USART_CMD_TXEN | USART_CMD_RXEN;
-    GPIO->USARTROUTE[0].CLKROUTE = PLACE(sck);
-    if (mosi >= 0) GPIO->USARTROUTE[0].TXROUTE = PLACE(mosi);
-    if (miso >= 0) GPIO->USARTROUTE[0].RXROUTE = PLACE(miso);
-    GPIO->USARTROUTE[0].ROUTEEN = GPIO_USART_ROUTEEN_CLKPEN | (mosi >= 0 ? GPIO_USART_ROUTEEN_TXPEN : 0)
-                                | (miso >= 0 ? GPIO_USART_ROUTEEN_RXPEN : 0);
-    return 0;
-}
-void craft_hal_spi_close(int p) {
-    (void)p;
-    GPIO->USARTROUTE[0].ROUTEEN = 0;
-    USART0->CMD = USART_CMD_RXDIS | USART_CMD_TXDIS;
-    USART0->EN_CLR = USART_EN_EN;
-    spi_used = false;
-}
-void craft_hal_spi_set(int p, int mode, uint32_t hz) {
-    (void)p;
-    uint32_t half = (HZ / 2 + hz - 1) / hz;             // clock / (2 x half)
-    USART0->CTRL = USART_CTRL_SYNC | USART_CTRL_MSBF | (mode & 2 ? USART_CTRL_CLKPOL : 0) | (mode & 1 ? USART_CTRL_CLKPHA : 0);
-    USART0->CLKDIV = ((half - 1) << 8) & _USART_CLKDIV_DIV_MASK;
-}
-void craft_hal_spi(int p, const uint8_t *tx, uint8_t *rx, size_t n) {
-    (void)p;
-    while (n--) {
-        USART0->TXDATA = tx ? *tx++ : 0;
-        while (!(USART0->STATUS & USART_STATUS_RXDATAV)) {}
-        uint8_t in = (uint8_t)USART0->RXDATA;
-        if (rx) *rx++ = in;
-    }
+    return v;
 }
 
 #else
@@ -227,6 +176,10 @@ int craft_hal_adc(int pin) {
     *bus &= ~(1u << 16 * odd);
     return (int)(v * supply >> 15);
 }
+
+#endif
+
+#ifdef CRAFT_EUSART
 
 // ---- the UART and the SPI: EUSART1 and EUSART2, whose settings change only while they are off
 
@@ -276,8 +229,52 @@ void craft_hal_uart_out(int u, uint8_t c) {
     EUSART1->TXDATA = c;
 }
 
+#else
+
+// ---- the UART: USART1, which reaches ports A and B only: led to another it stays silent
+
+int craft_hal_uart_open(int tx, int rx, uint32_t baud) {
+    if (uart_used || baud > BUS_HZ / 16 || tx >= PORT_C || rx >= PORT_C) return -1;
+    uart_used = true;
+    CMU->CLKEN0_SET = CMU_CLKEN0_USART1;
+    USART1->EN_SET = USART_EN_EN;
+    USART1->CMD = USART_CMD_RXDIS | USART_CMD_TXDIS | USART_CMD_CLEARTX | USART_CMD_CLEARRX;
+    USART1->CTRL = USART_CTRL_OVS_X16;
+    USART1->FRAME = USART_FRAME_DATABITS_EIGHT | USART_FRAME_PARITY_NONE | USART_FRAME_STOPBITS_ONE;
+    USART1->CLKDIV = (uint32_t)((256ull * BUS_HZ / (16ull * baud)) - 256) & _USART_CLKDIV_DIV_MASK;
+    if (tx >= 0) GPIO->USARTROUTE[1].TXROUTE = PLACE(tx);
+    if (rx >= 0) GPIO->USARTROUTE[1].RXROUTE = PLACE(rx);
+    GPIO->USARTROUTE[1].ROUTEEN = (tx >= 0 ? GPIO_USART_ROUTEEN_TXPEN : 0) | (rx >= 0 ? GPIO_USART_ROUTEEN_RXPEN : 0);
+    USART1->CMD = (tx >= 0 ? USART_CMD_TXEN : 0) | (rx >= 0 ? USART_CMD_RXEN : 0);
+    USART1->IEN = USART_IEN_RXDATAV;
+    NVIC_EnableIRQ(USART1_RX_IRQn);
+    return 0;
+}
+void USART1_RX_IRQHandler(void) {
+    while (USART1->STATUS & USART_STATUS_RXDATAV) craft_hal_uart_in(0, (uint8_t)USART1->RXDATA);
+}
+void craft_hal_uart_close(int u) {
+    (void)u;
+    while (!(USART1->STATUS & USART_STATUS_TXIDLE)) {}
+    USART1->IEN = 0;
+    USART1->CMD = USART_CMD_RXDIS | USART_CMD_TXDIS;
+    GPIO->USARTROUTE[1].ROUTEEN = 0;
+    USART1->EN_CLR = USART_EN_EN;
+    uart_used = false;
+}
+void craft_hal_uart_out(int u, uint8_t c) {
+    (void)u;
+    while (!(USART1->STATUS & USART_STATUS_TXBL)) {}
+    USART1->TXDATA = c;
+}
+
+#endif
+
+#ifdef CRAFT_SERIES3
+
+// EUSART2 reaches ports C and D only: with its clock led to another, a transfer never ends
 int craft_hal_spi_open(int sck, int mosi, int miso) {
-    if (spi_used) return -1;
+    if (spi_used || sck < PORT_C || (mosi >= 0 && mosi < PORT_C) || (miso >= 0 && miso < PORT_C)) return -1;
     spi_used = true;
     CMU->CLKEN1_SET = CMU_CLKEN1_EUSART2;
     craft_hal_spi_set(0, 0, 1000000);
@@ -318,4 +315,47 @@ void craft_hal_spi(int p, const uint8_t *tx, uint8_t *rx, size_t n) {
         if (rx) *rx++ = in;
     }
 }
+
+#else
+
+// ---- the SPI: USART0
+
+int craft_hal_spi_open(int sck, int mosi, int miso) {
+    if (spi_used) return -1;
+    spi_used = true;
+    CMU->CLKEN0_SET = CMU_CLKEN0_USART0;
+    USART0->EN_SET = USART_EN_EN;
+    USART0->FRAME = USART_FRAME_DATABITS_EIGHT | USART_FRAME_PARITY_NONE | USART_FRAME_STOPBITS_ONE;
+    craft_hal_spi_set(0, 0, 1000000);
+    USART0->CMD = USART_CMD_MASTEREN | USART_CMD_TXEN | USART_CMD_RXEN;
+    GPIO->USARTROUTE[0].CLKROUTE = PLACE(sck);
+    if (mosi >= 0) GPIO->USARTROUTE[0].TXROUTE = PLACE(mosi);
+    if (miso >= 0) GPIO->USARTROUTE[0].RXROUTE = PLACE(miso);
+    GPIO->USARTROUTE[0].ROUTEEN = GPIO_USART_ROUTEEN_CLKPEN | (mosi >= 0 ? GPIO_USART_ROUTEEN_TXPEN : 0)
+                                | (miso >= 0 ? GPIO_USART_ROUTEEN_RXPEN : 0);
+    return 0;
+}
+void craft_hal_spi_close(int p) {
+    (void)p;
+    GPIO->USARTROUTE[0].ROUTEEN = 0;
+    USART0->CMD = USART_CMD_RXDIS | USART_CMD_TXDIS;
+    USART0->EN_CLR = USART_EN_EN;
+    spi_used = false;
+}
+void craft_hal_spi_set(int p, int mode, uint32_t hz) {
+    (void)p;
+    uint32_t half = (BUS_HZ / 2 + hz - 1) / hz;             // clock / (2 x half)
+    USART0->CTRL = USART_CTRL_SYNC | USART_CTRL_MSBF | (mode & 2 ? USART_CTRL_CLKPOL : 0) | (mode & 1 ? USART_CTRL_CLKPHA : 0);
+    USART0->CLKDIV = ((half - 1) << 8) & _USART_CLKDIV_DIV_MASK;
+}
+void craft_hal_spi(int p, const uint8_t *tx, uint8_t *rx, size_t n) {
+    (void)p;
+    while (n--) {
+        USART0->TXDATA = tx ? *tx++ : 0;
+        while (!(USART0->STATUS & USART_STATUS_RXDATAV)) {}
+        uint8_t in = (uint8_t)USART0->RXDATA;
+        if (rx) *rx++ = in;
+    }
+}
+
 #endif

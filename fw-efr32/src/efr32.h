@@ -5,9 +5,14 @@
 
 #include CRAFT_CHIP_HEADER
 
-// The UART of the line protocol: EUART0 on an EFR32MG22, EUSART0 (the same registers) on a Series 3 chip
 #if defined(_SILICON_LABS_32B_SERIES_3)
 #define CRAFT_SERIES3          1
+#endif
+
+// The UART of the line protocol: EUART0 on an EFR32MG22, EUSART0 (the same registers) on the others, which have a second
+// for common/hal.h
+#ifdef EUSART1
+#define CRAFT_EUSART           1
 #define CRAFT_UART             EUSART0
 #define CRAFT_UART_ROUTE       GPIO->EUSARTROUTE[0]
 #define CRAFT_UART_TXPEN       GPIO_EUSART_ROUTEEN_TXPEN

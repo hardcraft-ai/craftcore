@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# craftcore for Silicon Labs boards: EFR32 Series 2 (EFR32MG22) and Series 3 (SiMG301). Configure with fw-stm32/toolchain.cmake (the
+# craftcore for Silicon Labs boards: EFR32 Series 2 (EFR32MG22, EFR32MG24) and Series 3 (SiMG301). Configure with fw-stm32/toolchain.cmake (the
 # same Arm GCC), include this file after project() and call
 #
 #     add_executable(mydevice src/main.c ...)
@@ -8,13 +8,14 @@
 # The chip has no USB: the line protocol runs on a UART, which on a Silicon Labs kit is the serial port of the kit's
 # own J-Link (115200 baud). The target gets identity, the WDOG0 watchdog and the LED. A program is installed through
 # the debug port: the console's Debug probe section, with the kit's J-Link, writes <target>.bin (at the start of the
-# flash: 0 on an EFR32MG22, 0x01000000 on a SiMG301) or <target>.hex.
+# flash: 0 on an EFR32MG22, 0x08000000 on an EFR32MG24, 0x01000000 on a SiMG301) or <target>.hex.
 #
-#   CRAFT_CHIP    efr32mg22e224f512im40 (the xG22 Explorer Kit's) or another EFR32MG22 part, or simg301m104lil (the
-#                 SixG301 Explorer Kit's) or another SiMG301 part
+#   CRAFT_CHIP    efr32mg22e224f512im40 (the xG22 Explorer Kit's) or another EFR32MG22 part, efr32mg24b220f1536im48 (the xG24
+#                 Pro Kit's, with a 20 dBm radio) or another EFR32MG24 part, or simg301m104lil (the SixG301 Explorer Kit's) or another SiMG301 part
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default: the chip's family, efr32mg22 or simg301)
 #   CRAFT_LED     the LED's pin, e.g. PA4, or PA4- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PA5,PA6 (the xG22 Explorer Kit's serial port through its J-Link)
+#   CRAFT_HIGH    a pin held high from the start, e.g. PB0, which on the xG24 Pro Kit joins the UART to the J-Link
 #   CRAFT_RADIO154  ++radio, IEEE 802.15.4 (Thread, Zigbee), with Silicon Labs' radio library; on by default on a SiMG301
 #   CRAFT_CODE_IN_RAM  the program is kept in the flash and copied into RAM to run; on by default on a SiMG301
 #                 The LED and the UART default to the chip's Explorer Kit.
@@ -24,7 +25,7 @@
 
 set(CRAFTCORE_EFR32 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(CRAFT_CHIP "efr32mg22e224f512im40" CACHE STRING "EFR32MG22 or SiMG301 part")
+set(CRAFT_CHIP "efr32mg22e224f512im40" CACHE STRING "EFR32MG22, EFR32MG24 or SiMG301 part")
 set(CRAFT_BOARD "" CACHE STRING "board name for ++fw and ++id; empty: the chip's family")
 if(CRAFT_CHIP MATCHES "^efr32mg22.*f([0-9]+)")
     # Flash from the part number: f512 is 512 kB; every EFR32MG22 has 32 kB of RAM
@@ -35,6 +36,20 @@ if(CRAFT_CHIP MATCHES "^efr32mg22.*f([0-9]+)")
     set(CHIP_FAMILY efr32mg22)
     set(KIT_LED PA4)
     set(KIT_UART PA5,PA6)
+elseif(CRAFT_CHIP MATCHES "^efr32mg24.*f([0-9]+)")
+    set(CRAFT_SERIES3 OFF)
+    set(CHIP_FLASH ${CMAKE_MATCH_1}K)
+    set(CHIP_FLASH_AT 0x08000000)
+    set(CHIP_RAM 256K)                  # or less, by the part: read from its header below
+    set(CHIP_FAMILY efr32mg24)
+    if(CRAFT_CHIP MATCHES "b220")       # the xG24 Pro Kit's 20 dBm radio board, BRD4187C; the others as the Explorer Kit, BRD2703A
+        set(KIT_LED PB2)
+        set(KIT_UART PA8,PA9)
+        set(KIT_HIGH PB0)
+    else()
+        set(KIT_LED PA4)
+        set(KIT_UART PA5,PA6)
+    endif()
 elseif(CRAFT_CHIP MATCHES "^simg301m")
     # The code regions as the kit comes: 32 kB and 1984 kB, one after the other; what is after them is for data
     set(CRAFT_SERIES3 ON)
@@ -45,7 +60,7 @@ elseif(CRAFT_CHIP MATCHES "^simg301m")
     set(KIT_LED PD3)
     set(KIT_UART PB2,PB0)
 else()
-    message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: an EFR32MG22 part, e.g. efr32mg22e224f512im40, or a SiMG301 part, e.g. simg301m104lil")
+    message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: an EFR32MG22 part, e.g. efr32mg22e224f512im40, an EFR32MG24 part, e.g. efr32mg24b220f1536im48, or a SiMG301 part, e.g. simg301m104lil")
 endif()
 option(CRAFT_CODE_IN_RAM "copy the code into RAM at the start and run it there" ${CRAFT_SERIES3})
 if(CRAFT_CODE_IN_RAM)
@@ -55,6 +70,7 @@ else()
 endif()
 set(CRAFT_LED "${KIT_LED}" CACHE STRING "LED pin (PA4, or PA4- when it lights low); empty for none")
 set(CRAFT_UART "${KIT_UART}" CACHE STRING "UART TX,RX pins")
+set(CRAFT_HIGH "${KIT_HIGH}" CACHE STRING "a pin held high from the start, for what the board switches with it; empty for none")
 string(TOUPPER ${CRAFT_CHIP} CHIP_DEFINE)
 string(TOUPPER ${CHIP_FAMILY} SILABS_FOLDER)
 if(NOT CRAFT_BOARD)
@@ -143,6 +159,96 @@ set(SILABS_FILES
     simg301m114lih.h 31c0e024b398f6938e0aa8e0a82d6552abdd7d173c56834be5255a34de57db2c
     system_simg301.h 8196048099a771f65bf0c6afe8822d6f044e99135d26bdfa5c877e0e338ec869
 )
+elseif(CHIP_FAMILY STREQUAL "efr32mg24")
+set(SILABS_FILES
+    efr32mg24_acmp.h 958b55f1973db5bc2cf922f3e5e55cb98da427921882280128d0c256e4eab5c7
+    efr32mg24_aes.h 8ea553735482959d35e0f71c69c37d17db2b81ce88006a3c647c80066d77f49f
+    efr32mg24_buram.h a2ab3ad54b6d276fc01d7dde082af0c23762c807aaa3b502da7907b8035c4552
+    efr32mg24_burtc.h 295477f5bbd89620f7b0d47833c828c43ca4a6d86475589acb7e46c076f8bd10
+    efr32mg24_cmu.h 5b583c6c3459f718e013ec55822caa1c6067d5fbd16490749de849ab854a6f65
+    efr32mg24_dcdc.h db14c56610c30604643f821830fe40ab7e9aed4d0b06c911b2e96d8d65490f83
+    efr32mg24_devinfo.h 4dad936c7a7a8fea98e300324af0b4b0f57d5839ad1d0615ec75e03f59d452f2
+    efr32mg24_dma_descriptor.h 88e6814cb1130b9dd5cad8f3d1168d39de93fcdc8c3e78333fd18391e69a3f97
+    efr32mg24_dpll.h 58b5b80d02d5c7fa65f66f2429c7092d13d67f20ff37c99e47d098f5c9c5d0e6
+    efr32mg24_emu.h 63c3eefc0a8765782570b5d803d482bfbade4cae80aea69f52da4f5e6f0afbe4
+    efr32mg24_eusart.h 39fcdb5fc86b39347cf8a22c67d0c30953c72f7767fcac27e368ce8b0fd4e035
+    efr32mg24_fsrco.h 7f0f8a62a3a02443bb4321d6bc8de020425d0cddb3fbbd383a078a86424b0096
+    efr32mg24_gpcrc.h 39f0359e864971d92255628a447f690215770fa909953445bf1c68d588382f1f
+    efr32mg24_gpio.h f50f9ac4d629d47721de1964a4bb5b2cb233a6409bbb564cc70fad8be0e36000
+    efr32mg24_gpio_port.h c6c46b0febdf4153f75b78bde67b503deecfb1c9885f5210d83936f379ade21b
+    efr32mg24_hfrco.h 46382f9d68af7af762d5a1258509b753cae131fa7115b2ee2492571311c77fa3
+    efr32mg24_hfxo.h be7ab2d0f2aac162f7db9a9c769c1996a5799ec23f277bf89ba560ae7e65c952
+    efr32mg24_i2c.h 56e6d165487bdeb6a935dc2d21a44b744aac60bc175a3e12da0e8a95357eb956
+    efr32mg24_iadc.h e5ddfe6bdb32d91e3ece3b5c7307632cffb44cc396f85ef7506b773faeea8362
+    efr32mg24_icache.h 8400ff6c28be5963945be2a664464303cccce7e31badbb8723e78b339553681c
+    efr32mg24_keyscan.h 21dc7d0cbf9efaa252b4f3634696ebccd532a83309a1268021b4fa8a3c3fcf41
+    efr32mg24_ldma.h 6ee7bb2700f909b1672348592bf8f72762feda5c02e0db09356418977444d8ba
+    efr32mg24_ldmaxbar.h 1095e611cc999d3d038f17e554be4e662ffc4a36543bc421aa3f2fe541e673d1
+    efr32mg24_ldmaxbar_defines.h 22bbd4cfe7a06a58bac18d2418cfe5e0ac0fa06451984a84b733f97027c9cb22
+    efr32mg24_letimer.h 95f27e9afa62f664c79892d192073d0e14efdfc7ffa5b6535bffab774d6bb93c
+    efr32mg24_lfrco.h 641c2ae61d3a3f9e66a6a52f81201aeb10bccf04ac80c5165248a8c5a265745d
+    efr32mg24_lfxo.h 0fef90e0e0ef30b0dfd6ed1d9752b2ffccfc0dbc3ffba1d26c2e7284e7dad637
+    efr32mg24_mailbox.h 9bf077b1b4d3af7c8da889f26154eeb6897a709bc6aadd6cbc898d5ef3da77b4
+    efr32mg24_mpahbram.h 5d8d1b8d9d2a543f804d21f8891a1b839c3204bb812164b8011d7de177496c4f
+    efr32mg24_msc.h 7ced59b45529a79d61bf0077fb44d12fb2f5a13749ec7492993408cf7f3fb9eb
+    efr32mg24_mvp.h 8436ee9a4b6ebcff78035f7098dd05e5b95817299b122b242917700542d8b593
+    efr32mg24_pcnt.h 33df3d5699c084ef76798f35d08402bb988b6c9442e8cfbf5669317dfbb04e97
+    efr32mg24_prs.h f8755f82efa0d4c359c457a041096399c4fbc2fd4cab214b3e3fec28bfe68a94
+    efr32mg24_prs_signals.h f8752639ef60833012be2907fb341d682dbc4487b3f79bb157ef389d917bbec6
+    efr32mg24_scratchpad.h 8e061b1beaaf1d8dd98776cd6f27b947564561c599ab50c892dfd11217e8efed
+    efr32mg24_semailbox.h d25ade1cc14ecc5c3dd64520d4a6dfe89e4f8f99d7ce29f760165488d56808c9
+    efr32mg24_smu.h a65386f44c3fd50b134944aed3f5e18c06698ce374bc9e9ec856c4890e8c3b6a
+    efr32mg24_syscfg.h 7e9b46528b59e0c3d7c333520e6601d4ab2b197527097abc3263778e4883a033
+    efr32mg24_sysrtc.h dfee2a6dd9cbcd3fbfa0fe47c163a38fdf397b133c5a750b0bae0da01bf5df1f
+    efr32mg24_timer.h 684ebc294f826ce17a1a295b6946b0ffa113111f27aa8d1a5c4feba4fba9331e
+    efr32mg24_ulfrco.h 294c010efa293271191f630f04390ac6243099f85abf027f326ef214bd9f2a95
+    efr32mg24_usart.h 6df697c51b8f97c42a6c536d660e71a8a63822f46e73537c529b29fee591e0ed
+    efr32mg24_vdac.h 9689251891a31e22ac12b3ae3eaa3514fb6676c5a6a5434852d8f73cb54c14e1
+    efr32mg24_wdog.h 5dc0690f0536c89be6b06f364d73016edbeb8192f434ff34e4073f63169fe64a
+    efr32mg24a010f1024im40.h d542008112d3c172934906248d4350ac1cc11aa70244dabdf4404bb2a7399d95
+    efr32mg24a010f1024im48.h bd5f39449b4e58631d995f421c78991e22a864e2a45ddc838664a1c5e72b2e33
+    efr32mg24a010f1536gm40.h 0a276c1167d5d951eed5ef06a4f464afedc3f8894af061203f5e4c40be268896
+    efr32mg24a010f1536gm48.h 6c7b88aa694717e58b1f87b9d54f39f540affc4e00702eb149a290e16f2b7c44
+    efr32mg24a010f1536im40.h 5a0dc8b94ad9d165731d0f8a992602060efe011a6780656ad05716e0bda2cd3b
+    efr32mg24a010f1536im48.h 17c9abb4a5ce434ab76f0bad22b23f347edfc101c3d8e71c7da04a7ae0c9b630
+    efr32mg24a010f768im40.h ea66ca814c142aa2cd6cd40ebc6c40fd2db1e6e80979361638b9b0e84105c3bb
+    efr32mg24a010f768im48.h aed7c1270d0139a5dd82a71a43a6d5ffa8530323cfce3624483ef3ad900a00bb
+    efr32mg24a020f1024im40.h 44b4f0c6f840b3b6faf311147b96e9974a2c813f2f7e7fbe108330aebea230e8
+    efr32mg24a020f1024im48.h ad002dcfc3d5eac7a071309631497426f4d3a410b9ef64e126b6ab82740f479b
+    efr32mg24a020f1536gm40.h abb417ffe3118231f1e49ec282cc7ffeb567ba6bfc0481d7d7edd0f3b47e10f3
+    efr32mg24a020f1536gm48.h f18fccc43e20f6d26fa665ad01a6ecf13a52d93a4c29e402f94aecb840032fd4
+    efr32mg24a020f1536im40.h 913b86729200241ae675186a2b559a2834145bfdf70d39466ef3cc43cc51fc63
+    efr32mg24a020f1536im48.h e18df1df810778d8b12822e07d1f92c7e498c61f127c217b70d14b3a717f53fd
+    efr32mg24a020f768im40.h 4051468e48c438791e1daea715c6e8917a91e190341315feb4aa966510ad717c
+    efr32mg24a021f1024im40.h ebb7b38338afa8f82412a95a6940d69f213f8601febee5c2f4a6c2e5cd933df4
+    efr32mg24a110f1024im48.h b9d7ea0aacc262c0bab8c48254bcd16ba70d7aa7448463c51080a63d8059e582
+    efr32mg24a110f1536gm48.h deea41be617192e42981dc4a235610f308f18bd39ce91b7c0e1cdcf050a75be7
+    efr32mg24a111f1536gm48.h c74679ea70cbcbbcb73dfe796fff52f4cf7cc3fd90e3a668aeb4c26d907a61cb
+    efr32mg24a120f1536gm48.h 30e612087546d482b3c70739e4260428c153599502ac4d45222a9249bedcef52
+    efr32mg24a121f1536gm48.h 9280be585cf0ea40a48074572ca54ee4e4bfc42d4365f56581a5dc273ed23012
+    efr32mg24a410f1536im40.h af6c5ff4eec9b692ba33b77d91d3353bb5b314687c386f1fcf6a9caea8608cf4
+    efr32mg24a410f1536im48.h 2a8e8d1fb25e27e9acf00824e7f0a3c426772eb0f715af6335d1620c17fac016
+    efr32mg24a420f1536im40.h be8f867c79f6f528448f5362036a7e6c20e7482fe17f73c4357209669f039932
+    efr32mg24a420f1536im48.h cab89edae108c99ffccb6086cda81158386f877d33669772cf10962ca15af27a
+    efr32mg24a610f1536im40.h 51dfcde7d79785f05c842939625fb12d13468f2b6a21d4e00986bd814f06d9a2
+    efr32mg24a620f1536im40.h 29070fc36e2980ccb97247a86eba4fd8359fc2759dcf9e157f3ad08525340400
+    efr32mg24b010f1024im48.h 3ee451cb6fbdf074d26854ae650aac218a121f5911ef4924a7cdaa80c8b93b8d
+    efr32mg24b010f1536im40.h 04b7623a15aec201096677dfdd1bbcd5b08f63d815621d1047020e8e3dd52748
+    efr32mg24b010f1536im48.h ae13c53407785bb3ffa397a01fa5182ab03a028bfff8860d52b387358ca5bca5
+    efr32mg24b020f1024im48.h f17a829255cb5d03e5f72f6a4dc92257be1eb5a02f2c6c79ea434b1723bdef90
+    efr32mg24b020f1536im40.h 45e0a3965a895248178d4e505744f8fa5adfb580e4dd4703fd923e8378347883
+    efr32mg24b020f1536im48.h bb63ff822f20db5f1926774222cdc766a296334ac83401f5fb467b6754bfe378
+    efr32mg24b110f1536gm48.h f256faa122255e408eb6d7509fe799349c24824d372ed6eab68fc57e8964fbb8
+    efr32mg24b110f1536im48.h dbdfa97756765ed4571973067835017bedb2e15fbe28913ca21a0583735332d7
+    efr32mg24b120f1536im48.h 07abd770629d8118cba21f8fcc6bb0ed51bdc68b2104b45893aeb2e2671f5aaf
+    efr32mg24b210f1536im40.h 0dda429452009686169fc86c56b29123babea9cea45e47cb2a7a30a2168a65d7
+    efr32mg24b210f1536im48.h 91135ee562578eba51cf1004619f00bc2b4ebb8fa1a52c28c5a14dfe8fb33990
+    efr32mg24b220f1536im48.h d3983d1a0d08dbc692ba1e5719ce9b1bfba03d3b3079271fb5f2e67eafb8bf46
+    efr32mg24b310f1536im48.h b2dabf5405f6e36a8a782d62c16ea96010f11eaadcd6d7af1fc6b0d1e439d0af
+    efr32mg24b610f1536im40.h 8d17d185fde3e3d9ee9c6f4dcaef7525925b747a4e0fb350c59663b296f0e328
+    em_device.h 2628692cad1364e4f0ece3a24b65582f7853476c786bb98a7113e25fc8374001
+    system_efr32mg24.h 551e5f5df05bf3fce282a3e0c8aea8d8c8641abd8a153b0d23cbf4992822397c
+)
 else()
 set(SILABS_FILES
     efr32mg22_aes.h 6024855ca7db37ada92e35f2720b5cbcc43fdca9e69a1b7acb1f310c28fb67c2
@@ -198,6 +304,9 @@ foreach(I RANGE 0 ${LAST} 2)
     math(EXPR J "${I} + 1")
     list(GET SILABS_FILES ${I} FILE)
     list(GET SILABS_FILES ${J} HASH)
+    if(FILE MATCHES "^efr32mg24[ab]" AND NOT FILE STREQUAL "${CRAFT_CHIP}.h")     # of the many parts, only this one
+        continue()
+    endif()
     if(NOT EXISTS ${SILABS_INCLUDE}/${FILE})
         file(DOWNLOAD
             https://raw.githubusercontent.com/SiliconLabs/simplicity_sdk/${SILABS_SDK_TAG}/platform/Device/SiliconLabs/${SILABS_FOLDER}/Include/${FILE}
@@ -208,6 +317,14 @@ foreach(I RANGE 0 ${LAST} 2)
         endif()
     endif()
 endforeach()
+
+if(CHIP_FAMILY STREQUAL "efr32mg24")
+    if(NOT EXISTS ${SILABS_INCLUDE}/${CRAFT_CHIP}.h)
+        message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: no such EFR32MG24 part")
+    endif()
+    file(STRINGS ${SILABS_INCLUDE}/${CRAFT_CHIP}.h SIZE REGEX "#define +SRAM_SIZE ")
+    string(REGEX MATCH "0x[0-9A-F]+" CHIP_RAM "${SIZE}")
+endif()
 
 # The radio library of a SiMG301 (RAIL: its headers and the compiled file, all under the Zlib licence), for ++radio
 option(CRAFT_RADIO154 "++radio: IEEE 802.15.4 on a SiMG301" ${CRAFT_SERIES3})
@@ -291,6 +408,13 @@ function(craft_firmware TARGET)
             list(APPEND PIN_DEFS CRAFT_LED_LOW=1)
         endif()
     endif()
+    if(CRAFT_HIGH)
+        if(NOT CRAFT_HIGH MATCHES "^P([A-D])([0-9]+)$")
+            message(FATAL_ERROR "CRAFT_HIGH ${CRAFT_HIGH}: a pin like PB0")
+        endif()
+        string(FIND "ABCD" ${CMAKE_MATCH_1} PORT_N)
+        list(APPEND PIN_DEFS CRAFT_HIGH_PORT=${PORT_N} CRAFT_HIGH_PIN=${CMAKE_MATCH_2})
+    endif()
     if(NOT CRAFT_UART MATCHES "^P([A-D])([0-9]+),P([A-D])([0-9]+)$")
         message(FATAL_ERROR "CRAFT_UART ${CRAFT_UART}: TX and RX pins, like PA5,PA6")
     endif()
@@ -314,7 +438,7 @@ function(craft_firmware TARGET)
         target_compile_definitions(${TARGET} PRIVATE CRAFT_RADIO154=1)
         target_link_libraries(${TARGET} PRIVATE ${SILABS_RAIL}/librail_sixg301_gcc_release.a)
     endif()
-    if(CRAFT_SERIES3)                   # the radio library passes floating-point numbers in the FPU's registers
+    if(CRAFT_SERIES3 OR CHIP_FAMILY STREQUAL "efr32mg24")   # the radio library passes floating-point numbers in the FPU's registers
         set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16)
     else()
         set(CPU -mcpu=cortex-m33 -mthumb -mfloat-abi=soft)

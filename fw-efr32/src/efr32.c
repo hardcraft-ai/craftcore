@@ -2,7 +2,7 @@
 // The EFR32's and SiMG301's part of craftcore (common/platform.h): the clock, time, the watchdog, the unique id, the
 // LED, ++fw, and a UART as the link of the line protocol.
 //
-// The chip runs from its own oscillators as a restart leaves them: on an EFR32MG22 the core on the 20 MHz FSRCO and the
+// The chip runs from its own oscillators as a restart leaves them: on an EFR32MG22 and MG24 the core on the 20 MHz FSRCO and the
 // peripherals on the 19 MHz HFRCO, on a SiMG301 both on the 38 MHz HFRCO. No crystal is needed. The UART (EUART0 or
 // EUSART0, by the chip: CRAFT_UART in efr32.h; 115200 baud, 8N1, see baud_check() for Series 3) takes received bytes into a ring in
 // its interrupt, so that a long reply sent meanwhile loses none. The watchdog (WDOG0, from the 1 kHz ULFRCO) runs
@@ -24,7 +24,7 @@
 #define UART_HZ   38000000u     // the same, the EM01 group C clock
 #else
 #define CORE_HZ   20000000u     // FSRCO
-#define UART_HZ   19000000u     // HFRCODPLL as a restart leaves it, the EM01 group A clock
+#define UART_HZ   19000000u     // HFRCODPLL as a restart leaves it, the EM01 group A (EUART0) or C (EUSART0) clock
 #endif
 #define BAUD      115200u
 #define BAUD_FAST 1000000u      // the other speed a Series 3 kit's J-Link may have its serial port at
@@ -44,7 +44,14 @@ static void clock_init(void) {
     CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO | CMU_CLKEN0_BURAM;
     CMU->CLKEN1_SET = CMU_CLKEN1_EUSART0;
 #else
+    // Said, not assumed: what ran before, a bootloader too, may have left the core on another oscillator
+    CMU->SYSCLKCTRL = CMU_SYSCLKCTRL_CLKSEL_FSRCO;
+#ifdef CRAFT_EUSART
+    CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO;
+    CMU->CLKEN1_SET = CMU_CLKEN1_EUSART0;
+#else
     CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_EUART0 | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO;
+#endif
 #endif
     SysTick->LOAD = CORE_HZ / 1000 - 1;
     SysTick->VAL = 0;
@@ -155,6 +162,10 @@ static bool baud_check(uint8_t c, bool got) {
 #endif
 
 static void uart_init(void) {
+#ifdef CRAFT_HIGH_PIN
+    pin_set(CRAFT_HIGH_PORT, CRAFT_HIGH_PIN, true);
+    pin_mode(CRAFT_HIGH_PORT, CRAFT_HIGH_PIN, _GPIO_P_MODEL_MODE0_PUSHPULL);
+#endif
     pin_set(CRAFT_TX_PORT, CRAFT_TX_PIN, true);                     // idle high
     pin_mode(CRAFT_TX_PORT, CRAFT_TX_PIN, _GPIO_P_MODEL_MODE0_PUSHPULL);
     pin_set(CRAFT_RX_PORT, CRAFT_RX_PIN, true);                     // with a pull-up, for a line nobody drives
@@ -164,7 +175,7 @@ static void uart_init(void) {
     CRAFT_UART_ROUTE.RXROUTE = CRAFT_RX_PORT | (CRAFT_RX_PIN << 16);
     CRAFT_UART_ROUTE.ROUTEEN = CRAFT_UART_TXPEN;
 
-#ifdef CRAFT_SERIES3
+#ifdef CRAFT_EUSART
     CMU->EM01GRPCCLKCTRL = CMU_EM01GRPCCLKCTRL_CLKSEL_HFRCODPLL;
     CMU->EUSART0CLKCTRL = CMU_EUSART0CLKCTRL_CLKSEL_EM01GRPCCLK;
 #else

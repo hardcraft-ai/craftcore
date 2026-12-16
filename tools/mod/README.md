@@ -90,5 +90,5 @@ for trying wiring and the parts on it before there is a driver.
 ++spi GP18 GP19 GP16 GP17 9f000000     sends the bytes, shows what came back (clock, out, in, select)
 ```
 
-Tried on boards: MAX32657 (with a sensor on I2C), CC2652R, nRF52832 (compiled in) and the Raspberry Pi Pico; built
-only for the nRF52840, nRF5340, EFR32MG22, SiMG301, STM32F0 and Pico 2.
+Tried on boards: MAX32657 (with a sensor on I2C), CC2652R, EFR32BG22 (the EFR32MG22's build), EFR32MG24, SiMG301, nRF52832 (compiled in) and the Raspberry Pi Pico; built
+only for the nRF52840, nRF5340, STM32F0 and Pico 2.
