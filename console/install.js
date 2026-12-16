@@ -262,7 +262,7 @@ async function installProbe(ctx, r) {
 
 // How a board takes its program, for the page to say
 export function method(chip, viaProbe = false) {
-  if (chip === 'efr32' || chip === 'cc26x2' || chip === 'max32' || viaProbe) return 'probe';
+  if (chip === 'efr32' || chip === 'cc26x2' || chip === 'max32' || chip === 'sam' || viaProbe) return 'probe';
   return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
 }
 

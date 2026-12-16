@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="tiny2040">Tiny 2040</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="efr32mg24">xG24 Pro Kit (EFR32MG24)</option><option value="simg301">SixG301 Explorer Kit (SiMG301)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option><option value="max32657">MAX32657EVKIT</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="tiny2040">Tiny 2040</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="efr32mg24">xG24 Pro Kit (EFR32MG24)</option><option value="simg301">SixG301 Explorer Kit (SiMG301)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option><option value="max32657">MAX32657EVKIT</option><option value="same51_cnano">SAM E51 Curiosity Nano</option><option value="pic32cm_cnano">PIC32CM MC00 Curiosity Nano</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -148,6 +148,16 @@
           <span id="esppick" class="row" hidden></span></div>
         <span class="muted">If the board does not answer, hold <b>BOOT</b>, press and let go of <b>RESET</b>, let go of <b>BOOT</b>, and press Install again.</span></li>
       <li>Press <b>Connect USB</b> and choose the same port. With Wi-Fi settings stored, it is on your network as well.</li>
+    </ol>
+
+    <h2>Or with a Microchip Curiosity Nano</h2>
+    <ol>
+      <li>Plug the board in: the SAM E51 or the PIC32CM MC00.</li>
+      <li>Press <b>Install on a Curiosity Nano</b>. The browser asks twice, for the board's debugger and for its serial port:
+        each time the list has just the one, <i>nEDBG CMSIS-DAP</i>.
+        <div class="row"><button class="primary" id="installnano" title="Writes hello through the board's own debugger (WebHID), and connects to it">Install on a Curiosity Nano</button>
+          <span id="nanopick" class="row" hidden></span></div></li>
+      <li>Try <code>++blink 200</code>, <code>++button</code>, or just type <code>hi</code>.</li>
     </ol>
 
     <h2>Write your own</h2>
@@ -639,6 +649,52 @@ $('installesp').onclick = () => installEsp(async (chip) => {
   return [img, `hello for ${boards.find(([id]) => id === b)[1]}`];
 });
 
+// ---------------------------------------------------------------- a Curiosity Nano, through its own debugger, and then its serial port
+const NANO = { vid: 0x03eb, pid: 0x2175, boards: { 'SAM E51': 'same51_cnano', 'PIC32CM MC': 'pic32cm_cnano' } };
+$('installnano').onclick = async () => {
+  if (busy) return log('wait: the board is busy', 'e');
+  if (!navigator.hid || !('serial' in navigator)) return log('This browser has no WebHID: use Chrome or Edge on a computer.', 'e');
+  const bar = $('progress');
+  let probe = null;
+  busy = true;
+  try {
+    const [probes, dap, swd, flash] = await Promise.all([probesMod(), import('./cmsisdap.js'), import('./swd.js'), import('./flash.js')]);
+    const known = (await navigator.hid.getDevices()).filter((d) => d.vendorId === NANO.vid && d.productId === NANO.pid);
+    const device = known.length === 1 ? known[0] : await probes.choose({ pick: 'hid' });
+    if (target) { await target.probe.close(); target = null; $('probetools').hidden = true; $('probeinfo').textContent = ''; }
+    probe = await dap.open(device);
+    await probe.speed(4000);
+    const t = await swd.attach(probe), board = NANO.boards[t.chip.name];
+    if (!board) throw new Error(`there is no hello for this board's chip yet (${t.chip.name})`);
+    const r = await fetch(`fw/hello-${board}.bin`);
+    if (!r.ok) throw new Error(`fw/hello-${board}.bin: ${r.status}`);
+    log(`installing hello on the ${t.chip.name} Curiosity Nano…`, 'i');
+    bar.style.display = 'block'; bar.value = 0;
+    const w = await flash.program(t, [[t.chip.flash, new Uint8Array(await r.arrayBuffer())]], { progress: (f) => (bar.value = f) });
+    await t.reset();
+    log(w.written ? `written and checked: ${w.kb} kB in ${w.seconds.toFixed(1)} s` : 'the board has this program already', 'i');
+    await probe.close(); probe = null; bar.style.display = 'none';
+    // Its serial port: at once when this page has been given it before
+    const ports = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return i.usbVendorId === NANO.vid && i.usbProductId === NANO.pid; });
+    if (!(link && ports.includes(link.port))) {
+      if (link) await disconnect('connecting to the new board instead');
+      let port = ports.length === 1 ? ports[0] : null;
+      if (!port) {
+        $('nanopick').replaceChildren(); log('one more click: Open its serial port', 'i');
+        await button('Open its serial port', $('nanopick'));
+        port = await navigator.serial.requestPort({ filters: [{ usbVendorId: NANO.vid, usbProductId: NANO.pid }] });
+      }
+      $('baud').value = '115200';
+      link = await openUsb(port, 115200);
+      state('connected');
+      const l = link; link.done.then(() => { if (link === l) disconnect('the device went away'); });
+    }
+    await hello();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') log('install: ' + e.message, 'e');
+  } finally { if (probe) await probe.close(); busy = false; bar.style.display = 'none'; }
+};
+
 // ---------------------------------------------------------------- an STM32 in its boot ROM's DFU mode (dfu.js)
 async function installDfu(file) {
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
@@ -689,16 +745,15 @@ async function probeRefresh() {
 }
 if (navigator.usb) {
   probeRefresh();
-  navigator.usb.addEventListener('connect', probeRefresh);
-  navigator.usb.addEventListener('disconnect', probeRefresh);
+  probesMod().then((p) => p.watch(probeRefresh));
 }
 $('probe').onclick = async () => {
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
   try {
     const [jlink, dap, swd, probes] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js'), probesMod()]);
     const pick = $('probesel').value;
-    if (pick === '' || !probeList[+pick]) log('probe: ' + probes.chooserHint(), 'i');
-    const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await navigator.usb.requestDevice({ filters: probes.FILTERS });
+    if (!probeList[+pick] || pick === '') log('probe: ' + probes.chooserHint(pick === 'hid' ? 'same51_cnano' : undefined), 'i');
+    const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await probes.choose({ pick });
     if (probes.info(device).hidden) return log(`probe: ${probes.info(device).label}: marked not to be used from these pages`, 'e');
     probes.used(device);
     if (target) { await target.probe.close(); target = null; }
@@ -717,6 +772,7 @@ $('probe').onclick = async () => {
     log(`probe: ${info} (debug port ${hex8(target.dpidr)})`, 'i');
     log('probe: ' + swd.lookText(await swd.look(target)), 'i');
     probes.remember(device, { chip: c.name });
+    if ('collections' in device && !link) log(`probe: to talk to the program, press Connect USB and pick “${probe.name}” there too: the board's serial port goes by its debugger's name`, 'i');
     probeRefresh();
   } catch (e) { if (e.name !== 'NotFoundError') log('probe: ' + e.message, 'e'); }
 };
@@ -780,7 +836,7 @@ function compiler() {
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
 // Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
-const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') || b.startsWith('simg') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : b.startsWith('max32') ? 'max32' : 'pico');
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') || b.startsWith('simg') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : b.startsWith('max32') ? 'max32' : b.endsWith('_cnano') ? 'sam' : 'pico');
 const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
 let shownBoard = board();
 $('board').onchange = async () => {

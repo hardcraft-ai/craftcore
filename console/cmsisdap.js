@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// A CMSIS-DAP (version 2, bulk endpoints) probe over WebUSB, with the same probe interface as jlink.js:
+// A CMSIS-DAP probe, version 2 (bulk endpoints) over WebUSB or version 1 (HID) over WebHID, with the same probe
+// interface as jlink.js:
 //   probe.transfer(list)  list of { ap, read, addr, value?, idle? } → { done, values, ack }
 //   probe.connect(), probe.wake(), probe.targetsel(id), probe.speed(khz), probe.reset(low), probe.close()
 //
@@ -23,6 +24,10 @@ export const FILTERS = [
   0x1fc9,   // NXP
   0x0451,   // Texas Instruments (XDS110, on the LaunchPads)
 ].map((vendorId) => ({ vendorId, classCode: VENDOR_CLASS }));
+// Version 1 probes, which a page reaches through navigator.hid
+export const HID_FILTERS = [
+  { vendorId: 0x03eb, productId: 0x2175 },   // Microchip's nEDBG, on the Curiosity Nano boards
+];
 
 const CMD = { INFO: 0x00, HOST_STATUS: 0x01, CONNECT: 0x02, DISCONNECT: 0x03, TRANSFER_CONFIGURE: 0x04, TRANSFER: 0x05,
   WRITE_ABORT: 0x08, SWJ_PINS: 0x10, SWJ_CLOCK: 0x11, SWJ_SEQUENCE: 0x12, SWD_CONFIGURE: 0x13, JTAG_SEQUENCE: 0x14,
@@ -46,7 +51,29 @@ function bits(parts) {
   return { n, bytes: out };
 }
 
-export async function open(device) {
+// The way to the probe: { packet, send(bytes), recv(), close() }
+async function overHid(device) {
+  if (!device.opened) await device.open();
+  const out = device.collections.flatMap((c) => c.outputReports ?? [])[0];
+  if (!out) throw new Error('no CMSIS-DAP on this HID device');
+  const packet = out.items.reduce((n, i) => n + i.reportSize * i.reportCount, 0) / 8 || 64, got = [];
+  let waiting = null;
+  device.oninputreport = ({ data }) => {
+    const b = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (waiting) { const w = waiting; waiting = null; w(b); } else got.push(b);
+  };
+  return {
+    packet,
+    send(bytes) { const b = new Uint8Array(packet); b.set(bytes); return device.sendReport(out.reportId, b); },
+    recv: () => (got.length ? Promise.resolve(got.shift()) : new Promise((ok, no) => {
+      const t = setTimeout(() => { waiting = null; no(new Error('the probe does not answer')); }, 5000);
+      waiting = (b) => { clearTimeout(t); ok(b); };
+    })),
+    close: () => { device.oninputreport = null; return device.close(); },
+  };
+}
+
+async function overUsb(device) {
   await device.open();
   if (device.configuration === null) await device.selectConfiguration(1);
   // The CMSIS-DAP v2 interface: named so, vendor class, a bulk endpoint each way
@@ -59,22 +86,31 @@ export async function open(device) {
     const eout = a.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk');
     if (ein && eout) { itf = i.interfaceNumber; inEp = ein; outEp = eout; break; }
   }
-  if (itf === undefined) throw new Error('no CMSIS-DAP v2 interface on this device (a v1 probe works over HID, which this page does not use)');
+  if (itf === undefined) throw new Error('no CMSIS-DAP v2 interface on this device (a Microchip Curiosity Nano: choose “A Curiosity Nano…” in the list of probes instead)');
   // a USB interface goes to one page or program at a time: name the likely holder rather than the browser's words
   await device.claimInterface(itf).catch((e) => {
     throw new Error(`the probe is in use by another page or program (another tab with a console or IDE, or the probe maker's own tools): close it there, or unplug the probe and plug it in again (${e.message})`);
   });
 
-  let size = inEp.packetSize, count = 1;
   const pad = (bytes) => { const b = new Uint8Array(Math.max(bytes.length, 1)); b.set(bytes); return b; };
-  const send = (bytes) => device.transferOut(outEp.endpointNumber, pad(bytes));
-  async function recv() {
-    for (;;) {
-      const r = await device.transferIn(inEp.endpointNumber, size);
-      // A reply that fills whole packets may be followed by an empty one that ends the transfer
-      if (r.data.byteLength) return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-    }
-  }
+  return {
+    packet: inEp.packetSize,
+    send: (bytes) => device.transferOut(outEp.endpointNumber, pad(bytes)),
+    async recv(size) {
+      for (;;) {
+        const r = await device.transferIn(inEp.endpointNumber, size);
+        // A reply that fills whole packets may be followed by an empty one that ends the transfer
+        if (r.data.byteLength) return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+      }
+    },
+    close: () => device.close(),
+  };
+}
+
+export async function open(device) {
+  const hid = 'collections' in device, way = await (hid ? overHid : overUsb)(device);
+  let size = way.packet, count = 1;
+  const { send } = way, recv = () => way.recv(size);
   async function cmd(bytes) {
     await send(bytes);
     const r = await recv();
@@ -98,12 +134,14 @@ export async function open(device) {
   const text = (b) => new TextDecoder().decode(b).replace(/\0.*$/, '');
 
   const raw = await info(INFO.SIZE);
-  size = (raw[0] | (raw[1] << 8)) || inEp.packetSize;
+  size = (raw[0] | (raw[1] << 8)) || way.packet;
+  if (hid) size = Math.min(size, way.packet);
   count = (await info(INFO.COUNT))[0] || 1;
   const caps = (await info(INFO.CAPS))[0] ?? 0;
   if (!(caps & 1)) throw new Error('this CMSIS-DAP probe has no SWD');
   const firmware = text(await info(INFO.FIRMWARE));
   const protocol = text(await info(INFO.PROTOCOL));
+  const serial = device.serialNumber ?? text(await info(INFO.SERIAL));      // the browser does not tell a HID device's
 
   if ((await cmd([CMD.CONNECT, 1]))[1] !== 1) throw new Error('CMSIS-DAP: the probe does not switch to SWD');
   let idleNow = -1;
@@ -163,7 +201,7 @@ export async function open(device) {
   const ACK_OK = 1;
 
   const probe = {
-    kind: 'CMSIS-DAP', name: device.productName || 'CMSIS-DAP', serial: device.serialNumber ?? '',
+    kind: 'CMSIS-DAP', name: device.productName || 'CMSIS-DAP', serial,
     version: [firmware && `firmware ${firmware}`, protocol && `CMSIS-DAP ${protocol}`].filter(Boolean).join(', '),
     async state() { return { vtref: NaN }; },               // most CMSIS-DAP probes do not measure the target supply
     async speed(khz) { await cmd([CMD.SWJ_CLOCK, ...le32(khz * 1000)]); },
@@ -197,6 +235,11 @@ export async function open(device) {
       await cmd([CMD.CONNECT, 1]);
     },
     async transfer(list) {
+      // Microchip's nEDBG clears the errors only by the command made for it, not by a transfer
+      if (hid && list.length === 1 && !list[0].ap && !list[0].read && list[0].addr === 0) {
+        await cmd([CMD.WRITE_ABORT, 0, ...le32(list[0].value)]);
+        return { done: 1, values: [], ack: ACK_OK };
+      }
       if (!onJtag) return probe.lines(list);
       const r = await probe.lines(list.map(forJtag));
       if (r.ack !== ACK_OK || !list.some((t) => t.ap)) return r;
@@ -237,7 +280,8 @@ export async function open(device) {
             const t = list[at];
             if (!t.read) continue;
             const value = u32(r, v); v += 4;
-            if (t.ap) { values.push(lastAp); lastAp = value; } else values.push(onJtag && (t.addr & 0xc) === 0xc ? lastAp : value);
+            if (t.ap) { values.push(lastAp); lastAp = value; }
+            else values.push((onJtag || hid) && (t.addr & 0xc) === 0xc ? lastAp : value);      // the nEDBG has read RDBUFF itself: again it may be 0
           }
           if (ack !== ACK_OK || ok !== spans[c]) {
             return { done: at, values, ack: ack & 0x08 ? 'parity' : ack & 7 };
@@ -256,7 +300,7 @@ export async function open(device) {
     }),
     async close() {
       try { await cmd([CMD.HOST_STATUS, 0, 0]); await cmd([CMD.DISCONNECT]); } catch { /* gone already */ }
-      try { await device.close(); } catch { /* gone already */ }
+      try { await way.close(); } catch { /* gone already */ }
     },
   };
   return probe;
