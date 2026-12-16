@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# On top of sdkconfig.defaults, for an ESP32 alone (IDF reads the file by its name). Its instruction RAM is small: with
+# both radios, the UART and SPI it overflowed. Wi-Fi's fast paths go to flash; they cost throughput only.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n

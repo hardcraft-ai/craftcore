@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [feather_esp32s3, esp32s3, esp32]
+        board: [feather_esp32s3, esp32s3, maker_esp32, esp32]
     runs-on: ubuntu-24.04
     container: espressif/idf:v5.5.7
     steps:

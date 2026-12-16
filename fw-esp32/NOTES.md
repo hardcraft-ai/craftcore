@@ -5,9 +5,15 @@
 - **PWM:** eight pins at four different frequencies. 13 bits at most: at the 14 the timer has, a duty of 100 % wraps to 0.
 - **Analog:** ESP32-S3 GPIO1 to 18, ESP32 GPIO32 to 39 and 0, 2, 4, 12 to 15, 25 to 27, in millivolts by the chip's own
   calibration. The range ends at about 3.1 V: the supply itself reads 3105 mV. Reading disconnects the pin for a moment;
-  its pull or level is put back before the measurement.
+  its pull or level is put back before the measurement. An ESP32 reads 130 to 150 mV for anything below that, and its
+  pins 0, 2, 4, 12 to 15 and 25 to 27 not at all while Wi-Fi is on (an error): measure on GPIO32 to 39.
 - **Interrupts** of pins, timers and UARTs run on the core that took them, which is the main task's: hal.c holds them off
   on that core alone, so use it from the main task.
+- **Instruction RAM** of an ESP32 is short: with both radios, the UART and SPI a program overflowed it by 2 kB. Wi-Fi's
+  fast paths are in flash there (sdkconfig.defaults.esp32), which leaves 23 kB.
+- **The loader in an ESP32's ROM** ends a compressed piece by writing the whole of its 32 kB buffer, over what follows
+  the piece: after the bootloader that is the stored settings. The console's installer sends an ESP32 its pieces
+  uncompressed, at 460800 baud. It also leaves the question for the chip's number (0x14) unanswered.
 - **Messages** of ESP-IDF are off. The ESP32-S3's ROM still prints a few lines on the USB port at each start, before
   the program: a reader skips what it did not ask for.
 
@@ -21,4 +27,14 @@ unconfirmed program at a restart; the watchdog; pulls and levels; ADC; PWM 50 Hz
 battery gauge; over Bluetooth from a Mac: pairing, commands, long answers, the bond after a restart; Wi-Fi: joining, a
 network that is not there, the settings after a restart and forgetting them, the TCP socket (a line and its answer 4 ms,
 at times 100 ms: the radio sleeps between beacons to share with Bluetooth) and the UDP answer, also to a broadcast. Not
-tried yet: an update over Bluetooth, the return after five minutes.
+tried yet: an update over Bluetooth.
+
+Cytron's Maker ESP32: LED GPIO2, the first of a row of LEDs on GPIO2, 16, 17, 18, 19, 21, 22, 23, 13, 12, 27, 25, 33 and
+32 (lit when high); buzzer GPIO15. Its USB bridge (1A86:55D4) loses a packet now and then when flash is read back in
+bulk, at any speed from 230400 baud up: read in pieces and compare.
+
+Measured on the Maker ESP32: install with the console's code 937 kB in 36 s, the same again in 1.7 s (1 of 16 pieces),
+the Wi-Fi settings kept; an update of 918 kB at 115200 baud in 141 s; a program for another board refused; the return of
+an unconfirmed program after five minutes; the watchdog; pulls and levels of every pin; ADC; PWM 50 Hz to 100 kHz, 0 and
+100 %; a timer at 1 kHz; UART 9600 to 1 M baud and SPI 1 to 20 MHz looped back inside. Over Bluetooth it is found and its
+state read; pairing not tried to the end. Not tried: Wi-Fi on a network, I2C with a device.
