@@ -193,6 +193,10 @@ jobs:
           cp -r console/ide site/ide
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
+          cp art/hello-*esp32*/hello-* site/fw/                  # these packages hold the files without a folder
+          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32}.bin; do
+            test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
+          done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
           tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
           gh release download "$tag" -p llvm.wasm.gz -D site/cc || echo "no release $tag yet: the page goes without the compiler"
