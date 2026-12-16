@@ -52,6 +52,6 @@ at 9600 to 3 000 000 baud, SPI looped back to 12 MHz and its four modes, a modul
 restarting a core left in a loop and one stopped by a fault.
 
 The same on a PIC32CM MC00 Curiosity Nano: 19 kB written in 8 s; PWM measured to 38 kHz; the ADC against the pin driven
-low and high, and the chip's core supply.
+low and high, and the chip's core supply; the button.
 
-Not tested: I2C and SPI with a device, the buttons, ADC1, the low-power modes.
+Not tested: I2C and SPI with a device, the SAM E51 board's button, ADC1, the low-power modes.
