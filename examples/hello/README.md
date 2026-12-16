@@ -10,7 +10,7 @@ The smallest device built on craftcore, made to be tried from a browser with not
 | --- | --- |
 | `++blink [ms]` | blinks the LED every ms milliseconds; `0` stops |
 | `++temp` | the chip's own temperature in °C (a few degrees above the room: the chip warms itself) |
-| `++adc N` | the voltage on ADC input N, 0..2 = GP26..GP28 |
+| `++adc N` | the voltage on ADC input N, 0..2 = GP26..GP28; on a Tiny 2040 also 3 = GP29 |
 | `++pin N [0\|1\|in\|up\|down]` | sets GPIO N high or low, or makes it an input with a pull; alone, reads it |
 | `++watch [ms]` | a line `temp 24.6` every ms milliseconds, until `++watch 0` |
 | `++bootsel` | restarts into the Pico's drive, for the next `.uf2` |
@@ -19,14 +19,16 @@ The smallest device built on craftcore, made to be tried from a browser with not
 And what every craftcore device has: `++id`, `++ver`, `++led`, `++fw`, `++rst`, `++help`; on a Pico W and Pico 2 W
 also `++wifi` and Bluetooth (the console's **Bluetooth** button).
 
-GP23, GP24, GP25 and GP29 run the board itself (power, USB sensing, LED, radio) and are only read. On a Pico 2 an
+GP23, GP24, GP25 and GP29 run the board itself (power, USB sensing, LED, radio) and are only read. A Pimoroni
+Tiny 2040 brings out GP0..GP7 and GP26..GP29, its LEDs are on GP18 (red), GP19 (green, the one `++led` and
+`++blink` use) and GP20 (blue), lit by a low pin, and its button on GP23 is only read. On a Pico 2 an
 input with a pull-down may still read 1: the RP2350's input pads can hold a pin high against a weak pull-down (an
 erratum of the chip); use an external resistor of 10 kΩ or less to ground, or a pull-up.
 
 ## Building
 
 ```sh
-cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico   # pico_w, pico2, pico2_w
+cmake -S examples/hello -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico   # pico_w, pico2, pico2_w, pimoroni_tiny2040_2mb
 ninja -C build
 ```
 

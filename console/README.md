@@ -50,8 +50,8 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   a change builds in a fraction of a second. **Build and install** then puts it on the Pico on USB: into BOOTSEL,
   only the flash sectors that changed are written (the user's object is linked last, so that a change moves little),
   and the console connects again. Errors come from clang, with its line and column. The compiler (about 20 MB) and
-  the bundle (2 to 4 MB) are loaded once. How both are made: [tools/webcc](../tools/webcc). Pico, Pico W, Pico 2 and
-  Pico 2 W; the downloadable `.uf2` of an RP2350 carries the block its erratum E10 asks for. STM32F042 and STM32F072
+  the bundle (2 to 4 MB) are loaded once. How both are made: [tools/webcc](../tools/webcc). Pico, Pico W, Pico 2,
+  Pico 2 W and Tiny 2040; the downloadable `.uf2` of an RP2350 carries the block its erratum E10 asks for. STM32F042 and STM32F072
   boards too, with [hello-stm32](../examples/hello-stm32): *Build and install* sends `++dfu` and writes the program
   through the chip's DFU bootloader (the first time, start the board in DFU with BOOT0). And the Seeed XIAO nRF52840, with
   [hello-nrf52](../examples/hello-nrf52): a 1200 baud touch takes it into its Adafruit bootloader, and

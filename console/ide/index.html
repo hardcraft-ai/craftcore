@@ -76,7 +76,7 @@
           <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
           <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
             Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; STM32F072 and STM32F042; Seeed XIAO nRF52840; through a debug probe, an EFR32MG22 (such as the xG22 Explorer Kit), an EFR32MG24 (the xG24 Pro Kit's 20 dBm radio board), a SiMG301 (the SixG301 Explorer Kit) and Nordic's nRF52 DK (nRF52832), each with its own J-Link.
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through a debug probe, an EFR32MG22 (such as the xG22 Explorer Kit), an EFR32MG24 (the xG24 Pro Kit's 20 dBm radio board), a SiMG301 (the SixG301 Explorer Kit) and Nordic's nRF52 DK (nRF52832), each with its own J-Link.
             Chrome or Edge on a computer (WebUSB and Web Serial).</li>
         </ul>
         <p id="reopen" hidden></p>
@@ -162,6 +162,7 @@ const hex8 = (v) => '0x' + (v >>> 0).toString(16).padStart(8, '0');
 const BOARDS = [
   { id: 'pico', name: 'Raspberry Pi Pico', chip: 'rp2040' },
   { id: 'pico_w', name: 'Raspberry Pi Pico W', chip: 'rp2040' },
+  { id: 'tiny2040', name: 'Pimoroni Tiny 2040', chip: 'rp2040' },
   { id: 'pico2', name: 'Raspberry Pi Pico 2', chip: 'rp2350' },
   { id: 'pico2_w', name: 'Raspberry Pi Pico 2 W', chip: 'rp2350' },
   { id: 'stm32f072', name: 'STM32F072', chip: 'stm32' },
@@ -1050,6 +1051,7 @@ const tools = [
 ];
 const NOTES = {
   rp2040: 'A Raspberry Pi Pico (RP2040, two Cortex-M0+ at 125 MHz, 264 kB RAM): the Pico SDK is there (hardware_gpio, hardware_adc, pico_stdlib …). Written through its boot ROM in BOOTSEL; the page restarts it there by itself when its serial port is open.',
+  tiny2040: 'A Pimoroni Tiny 2040 (RP2040, two Cortex-M0+ at 125 MHz, 264 kB RAM, 2 MB flash or more): the Pico SDK is there (hardware_gpio, hardware_adc, pico_stdlib …). It brings out only GP0–GP7 and GP26–GP29 (ADC 0–3); an RGB LED is on GP18 red, GP19 green and GP20 blue, lit by a low pin, and the button on GP23 reads low when pressed. Written through its boot ROM in BOOTSEL; the page restarts it there by itself when its serial port is open.',
   rp2350: 'A Raspberry Pi Pico 2 (RP2350, Cortex-M33 at 150 MHz, 520 kB RAM): the Pico SDK is there. Written through its boot ROM in BOOTSEL.',
   stm32: 'An STM32F0 (Cortex-M0 at 48 MHz): ST\'s CMSIS device headers, registers only (RCC, GPIOx, USART …), no HAL. Written through its ROM\'s DFU over USB.',
   nrf52: 'An nRF52840 (Cortex-M4F at 64 MHz) on a Seeed XIAO: Nordic\'s device headers (NRF_GPIO, NRF_SAADC …). Written through its bootloader over its USB serial port.',

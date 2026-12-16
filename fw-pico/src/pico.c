@@ -16,14 +16,19 @@
 #endif
 
 // The board's LED: on a Pico W it sits on the radio chip, on a Pico at PICO_DEFAULT_LED_PIN.
+// Some boards light it with a low pin (the green one of a Tiny 2040's three).
 #if CRAFT_RADIO
 void craft_led(bool on) { net_led(on); }
 bool craft_led_state(void) { return net_led_state(); }
 #elif defined(PICO_DEFAULT_LED_PIN)
+#ifndef PICO_DEFAULT_LED_PIN_INVERTED
+#define PICO_DEFAULT_LED_PIN_INVERTED 0
+#endif
 static bool led_on, led_ready;
 void craft_led(bool on) {
-    if (!led_ready) { gpio_init(PICO_DEFAULT_LED_PIN); gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT); led_ready = true; }
-    gpio_put(PICO_DEFAULT_LED_PIN, on);
+    if (!led_ready) gpio_init(PICO_DEFAULT_LED_PIN);
+    gpio_put(PICO_DEFAULT_LED_PIN, on != PICO_DEFAULT_LED_PIN_INVERTED);
+    if (!led_ready) { gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT); led_ready = true; }
     led_on = on;
 }
 bool craft_led_state(void) { return led_on; }

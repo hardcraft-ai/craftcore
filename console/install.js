@@ -165,7 +165,7 @@ async function installPico(ctx, r) {
       hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice });
     if (!target) { ctx.status('not written'); ctx.log('Nothing chosen, nothing written. If "RP2 Boot" was not in the list, the Pico is not in BOOTSEL: see above.', 'i'); return false; }
   }
-  if (target.chip !== r.chip) throw new Error(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico or Pico W' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
+  if (target.chip !== r.chip) throw new Error(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico, Pico W or Tiny 2040' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
   ctx.status('writing…'); ctx.progress(0);
   const w = await writeUf2(target.device, target.chip, r.uf2, ctx.progress, true);
   await afterWrite(ctx, t0, performance.now(), `written: ${w.written} of ${w.sectors} flash sectors changed`);
