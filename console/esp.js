@@ -14,6 +14,7 @@
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const CHIP_ID = { 0: 'esp32', 9: 'esp32s3' };
 const BLOCK = 0x400;                    // what the ROM takes at a time
+const FAST = 460800;                    // the line's speed through a bridge, once the loader answers
 const ESPRESSIF = 0x303a, SERIAL_JTAG = 0x1001;
 
 // The bridges boards commonly have in front of an ESP32 (Silicon Labs, WCH, FTDI), the S3's own port, and Adafruit's
@@ -69,8 +70,8 @@ async function deflate(bytes) {
 
 const u32 = (...v) => { const b = new DataView(new ArrayBuffer(4 * v.length)); v.forEach((x, i) => b.setUint32(4 * i, x >>> 0, true)); return new Uint8Array(b.buffer); };
 
-async function openLine(port) {
-  await port.open({ baudRate: 115200, bufferSize: 65536 });
+async function openLine(port, baudRate = 115200) {
+  await port.open({ baudRate, bufferSize: 65536 });
   const writer = port.writable.getWriter(), reader = port.readable.getReader();
   let frames = [], cur = null, esc = false, wake = null, gone = null;
   const pump = (async () => {
@@ -120,12 +121,12 @@ async function openLine(port) {
 
 // ---------------------------------------------------------------- the ROM's loader
 
-const CMD = { SYNC: 0x08, WRITE_REG: 0x09, READ_REG: 0x0a, SPI_PARAMS: 0x0b, SPI_ATTACH: 0x0d, DEFL_BEGIN: 0x10, DEFL_DATA: 0x11, MD5: 0x13, SECURITY: 0x14 };
+const CMD = { FLASH_BEGIN: 0x02, FLASH_DATA: 0x03, SYNC: 0x08, WRITE_REG: 0x09, READ_REG: 0x0a, SPI_PARAMS: 0x0b, SPI_ATTACH: 0x0d, BAUD: 0x0f, DEFL_BEGIN: 0x10, DEFL_DATA: 0x11, MD5: 0x13, SECURITY: 0x14 };
 
 export async function connect(port) {
   const info = port.getInfo ? port.getInfo() : {};
   const own = info.usbVendorId === ESPRESSIF && info.usbProductId === SERIAL_JTAG;
-  const line = await openLine(port);
+  let line = await openLine(port);
   const signals = async (dtr, rts, ms) => { await port.setSignals({ dataTerminalReady: dtr, requestToSend: rts }); if (ms) await wait(ms); };
 
   // One command and its answer: { value, data }. `size`: the bytes of data before the two of status
@@ -158,33 +159,44 @@ export async function connect(port) {
     return false;
   }
 
-  let chip = null;
-  try {
-    let there = false;
-    for (let i = 0; i < 4 && !there; i++) {
+  async function enter() {
+    for (let i = 0; i < 4; i++) {
       if (own) {                                    // DTR stands for BOOT and RTS for RESET, inside the chip
         await signals(false, false, 100); await signals(true, false, 100);
         await signals(true, true); await signals(false, true, 100); await signals(false, false, 50);
       } else {                                      // the two transistors of most boards: the same, both at once is neither
         await signals(false, true, 100); await signals(true, false, i % 2 ? 500 : 50); await signals(false, false, 50);
       }
-      there = await greet();
+      if (await greet()) return true;
     }
+    return false;
+  }
+
+  let chip = null;
+  try {
+    const there = await enter();
     if (!there) throw new Error('no answer from the chip\'s loader. Hold BOOT, press RESET, let go of both, and try again; the board may then show under another name');
-    try {
+    // An ESP32 is known by a number in its ROM; its loader leaves the question the others answer unanswered
+    if ((await readReg(0x40001000)) === 0x00f01d83) chip = 'esp32';
+    else {
       const { data } = await cmd(CMD.SECURITY, new Uint8Array(0), { size: 20 });
       const id = new DataView(data.buffer, data.byteOffset).getUint32(12, true);
       chip = CHIP_ID[id];
       if (!chip) throw new Error(`this is another chip of the family (number ${id}): an ESP32-S3 or ESP32 is what this page knows`);
-    } catch (e) {
-      if (!e.refused) throw e;                      // an ESP32 does not know the question; it has a number in its ROM
-      if ((await readReg(0x40001000)) !== 0x00f01d83) throw new Error('this is another chip of the family: an ESP32-S3 or ESP32 is what this page knows');
-      chip = 'esp32';
     }
     if (chip === 'esp32s3' && own) {
       // Reset through its own USB port leaves the watchdogs of the last program running: stop one, let the other feed itself
       await writeReg(0x600080b0, 0x50d83aa1); await writeReg(0x60008098, 0); await writeReg(0x600080b0, 0);
       await writeReg(0x600080b8, 0x8f1d312a); await writeReg(0x600080b4, ((await readReg(0x600080b4)) | 0x80000000) >>> 0); await writeReg(0x600080b8, 0);
+    }
+    if (!own) {                                     // through a bridge the line's speed is what takes the time
+      await cmd(CMD.BAUD, u32(FAST, 0));
+      await line.close(); line = await openLine(port, FAST);
+      await wait(50);
+      if (!(await greet())) {                       // a bridge that cannot, or opening the port restarted the board
+        await line.close(); line = await openLine(port);
+        if (!(await enter())) throw new Error('the board stopped answering; try again');
+      }
     }
     await cmd(CMD.SPI_ATTACH, u32(0, 0));
   } catch (e) { await line.close(); throw e; }
@@ -204,14 +216,18 @@ export async function connect(port) {
       for (const piece of pieces) {
         const [at, b] = piece;
         if (!(await same(piece))) {
-          const z = await deflate(b), n = Math.ceil(z.length / BLOCK);
+          // An ESP32's ROM ends a compressed piece with the whole of its 32 kB buffer, over what follows the piece (the
+          // stored settings, after the bootloader): there the pieces go as they are
+          const packed = chip !== 'esp32', z = packed ? await deflate(b) : b, n = Math.ceil(z.length / BLOCK);
           const begin = [Math.ceil(b.length / BLOCK) * BLOCK, n, BLOCK, at];
-          if (chip !== 'esp32') begin.push(0);      // not encrypted
-          await cmd(CMD.DEFL_BEGIN, u32(...begin), { ms: 20000 });
+          if (packed) begin.push(0);                // not encrypted
+          await cmd(packed ? CMD.DEFL_BEGIN : CMD.FLASH_BEGIN, u32(...begin), { ms: 20000 });
           for (let i = 0; i < n; i++) {
-            const part = z.subarray(i * BLOCK, (i + 1) * BLOCK), d = new Uint8Array(16 + part.length);
+            let part = z.subarray(i * BLOCK, (i + 1) * BLOCK);
+            if (!packed && part.length < BLOCK) { const full = new Uint8Array(BLOCK).fill(0xff); full.set(part); part = full; }
+            const d = new Uint8Array(16 + part.length);
             d.set(u32(part.length, i, 0, 0)); d.set(part, 16);
-            await cmd(CMD.DEFL_DATA, d, { ms: 10000, sum: part.reduce((x, c) => x ^ c, 0xef) });
+            await cmd(packed ? CMD.DEFL_DATA : CMD.FLASH_DATA, d, { ms: 10000, sum: part.reduce((x, c) => x ^ c, 0xef) });
             progress((done + b.length * (i + 1) / n) / all);
           }
           if (!(await same(piece))) throw new Error(`flash at 0x${at.toString(16)} reads back otherwise than written`);

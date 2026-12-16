@@ -1,7 +1,7 @@
 # craftcore on an ESP32-S3 or ESP32
 
 On Espressif's [ESP-IDF](https://github.com/espressif/esp-idf) v5.5, as one of its components. Tried on Adafruit's
-ESP32-S3 Feather (8 MB flash, no PSRAM); the plain ESP32 is built, not yet tried.
+ESP32-S3 Feather (8 MB flash, no PSRAM); the ESP32 on Cytron's Maker ESP32 (8 MB flash).
 
 | | ESP32-S3 | ESP32 |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ ESP32-S3 Feather (8 MB flash, no PSRAM); the plain ESP32 is built, not yet tried
 
 ```sh
 . /path/to/esp-idf/export.sh
-cmake -S examples/hello-esp32 -B build -G Ninja -DCRAFT_BOARD=feather_esp32s3      # or esp32s3, esp32
+cmake -S examples/hello-esp32 -B build -G Ninja -DCRAFT_BOARD=feather_esp32s3      # or maker_esp32, esp32s3, esp32
 ninja -C build
 ```
 
