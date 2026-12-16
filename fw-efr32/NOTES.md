@@ -7,11 +7,11 @@ What to know before wiring something to these chips or writing a driver. The API
 
 | Part | Pins |
 | --- | --- |
-| Digital, edges, I2C, SPI, PWM, UART | any pin: every part of the chip can be led to any pin |
+| Digital, edges, I2C, SPI, PWM | any pin |
 | `craft_adc` | any pin |
 | `craft_pwm` | three pins at a time, all of one frequency |
-| `craft_uart_open` | one; the line protocol has another |
-| `craft_spi_open` | one set of pins by the chip's own part, up to 10 MHz (EFR32MG22, EFR32MG24) or 19 MHz (SiMG301); a second set goes by the pins, slower |
+| `craft_uart_open` | one, on any pin (EFR32MG24, SiMG301), or on PA and PB only (EFR32MG22); the line protocol has another |
+| `craft_spi_open` | one set of pins by the chip's own part, up to 10 MHz (EFR32MG22, EFR32MG24) or 19 MHz (SiMG301); a second set goes by the pins, slower, and so do on a SiMG301 pins other than PC and PD |
 
 Not to be had: PA1 and PA2 (the debug port), and the serial port's and the LED's pins as the board sets them, nor a
 pin the board wants high (`CRAFT_HIGH`: PB0 on the xG24 Pro Kit).
@@ -19,6 +19,8 @@ pin the board wants high (`CRAFT_HIGH`: PB0 on the xG24 Pro Kit).
 ## Good to know
 
 - `craft_pin()` says no for pins the package does not have: a SiMG301M104LIL has PB0 to PB3 only, for one.
+- Not every part of these chips reaches every port, and one led to a port it does not reach says nothing: the UART stays
+  silent, the SPI waits for ever. craftcore refuses such pins or does without the part.
 - Edges: twelve interrupts, four for each group of pin numbers (0 to 3, 4 to 7, 8 to 11) over all ports. A fifth pin
   of one group is refused.
 - EFR32MG22 and EFR32MG24: the ADC measures against the chip's own reference up to 2.4 V, and a higher voltage against
@@ -37,4 +39,5 @@ pin the board wants high (`CRAFT_HIGH`: PB0 on the xG24 Pro Kit).
 - The settings of an EUSART, too, are taken only while it is off.
 - Tried on a SiMG301: pins, timers, ADC, PWM, and the UART and SPI through the parts' own loopback (115200 and 9600
   baud; 250 kHz to 12 MHz). Tried on an
-  EFR32MG24: the same (SPI 250 kHz to 10 MHz, UART to 1 Mbaud, I2C only with nothing answering). The EFR32MG22 is built only.
+  EFR32MG24: the same (SPI 250 kHz to 10 MHz, UART to 1 Mbaud, I2C only with nothing answering). Tried on an
+  EFR32BG22C224 with the EFR32MG22's program: the same, each part on pins of every port.

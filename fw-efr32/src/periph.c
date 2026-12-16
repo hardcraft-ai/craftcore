@@ -15,6 +15,7 @@
 #define PWM_ROUTE (&GPIO->TIMERROUTE[0])
 #define PWM_PIN0  GPIO_TIMER_ROUTEEN_CC0PEN
 #endif
+#define PORT_C 32                                        // PC0's number: A and B come before it
 #define PLACE(pin) ((uint32_t)((pin) >> 4) | (uint32_t)((pin) & 15) << 16)      // in a route register: port, pin
 
 // ---- the alarm
@@ -230,10 +231,10 @@ void craft_hal_uart_out(int u, uint8_t c) {
 
 #else
 
-// ---- the UART: USART1
+// ---- the UART: USART1, which reaches ports A and B only: led to another it stays silent
 
 int craft_hal_uart_open(int tx, int rx, uint32_t baud) {
-    if (uart_used || baud > BUS_HZ / 16) return -1;
+    if (uart_used || baud > BUS_HZ / 16 || tx >= PORT_C || rx >= PORT_C) return -1;
     uart_used = true;
     CMU->CLKEN0_SET = CMU_CLKEN0_USART1;
     USART1->EN_SET = USART_EN_EN;
@@ -271,8 +272,9 @@ void craft_hal_uart_out(int u, uint8_t c) {
 
 #ifdef CRAFT_SERIES3
 
+// EUSART2 reaches ports C and D only: with its clock led to another, a transfer never ends
 int craft_hal_spi_open(int sck, int mosi, int miso) {
-    if (spi_used) return -1;
+    if (spi_used || sck < PORT_C || (mosi >= 0 && mosi < PORT_C) || (miso >= 0 && miso < PORT_C)) return -1;
     spi_used = true;
     CMU->CLKEN1_SET = CMU_CLKEN1_EUSART2;
     craft_hal_spi_set(0, 0, 1000000);

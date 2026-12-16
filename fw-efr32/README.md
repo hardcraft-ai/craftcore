@@ -90,6 +90,9 @@ On an xG22 Explorer Kit (EFR32MG22E224F512IM40): installed with the console's de
 J-Link (8 kB in 0.8 s), `++ver`, `++id`, `++temp`, `++pin`, `++watch`, `++led` and `++rst` over the kit's serial
 port, and the watchdog restarting a core left in a loop.
 
+On a BG22 Explorer Kit (EFR32BG22C224, the same chip but for its radio's protocols, with the EFR32MG22's program as it is):
+the same, and program modules. Its LED was not seen to light.
+
 On an xG24 Pro Kit with the BRD4187C radio board (EFR32MG24B220F1536IM48): the same commands and the watchdog, the program
 written through the kit's J-Link (24 kB in 1.1 s) and run from RAM, and program modules loaded over the serial port
 ([tools/mod](../tools/mod/README.md)).
