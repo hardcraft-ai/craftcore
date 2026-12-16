@@ -473,7 +473,7 @@ async function update(fw) {
   await disconnect('installing: the device restarts with the new program…');
   if (!(await reconnect(port, 90000))) throw new Error('the device did not come back on USB; connect it again and see ++fw');
   const id = await ask('++id', { wait: 3000 });
-  if (!id || !id.includes(`fw-pico ${version}`)) throw new Error('the new program is not running: ' + (id || 'no answer') + '. The previous one comes back by itself.');
+  if (!id || !id.endsWith(` ${version}`)) throw new Error('the new program is not running: ' + (id || 'no answer') + '. The previous one comes back by itself.');
   log(id);
   r = await reply('++fw confirm');
   log('confirmed: ' + (r || ''), 'i');

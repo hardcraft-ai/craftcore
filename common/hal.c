@@ -28,6 +28,8 @@ static inline uint32_t lock(void) {
     uint32_t s;
 #ifdef __riscv
     __asm volatile("csrrci %0, mstatus, 8" : "=r"(s));
+#elif defined __XTENSA__
+    __asm volatile("rsil %0, 3" : "=a"(s) :: "memory");         // this core's; what is taken here runs on one core
 #else
     __asm volatile("mrs %0, primask\n cpsid i" : "=r"(s) :: "memory");
 #endif
@@ -36,6 +38,8 @@ static inline uint32_t lock(void) {
 static inline void unlock(uint32_t s) {
 #ifdef __riscv
     __asm volatile("csrs mstatus, %0" :: "r"(s & 8));
+#elif defined __XTENSA__
+    __asm volatile("wsr.ps %0\n rsync" :: "a"(s) : "memory");
 #else
     __asm volatile("msr primask, %0" :: "r"(s) : "memory");
 #endif
