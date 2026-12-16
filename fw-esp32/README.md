@@ -22,7 +22,8 @@ ninja -C build
 
 - `hello-full.bin` is the first installation, at address 0 (an ESP32: 0x1000):
   `python -m esptool -p PORT write_flash 0 build/hello-full.bin`. An ESP32-S3 goes into its ROM's download mode by
-  itself; a board whose program does not let it wants BOOT held while RESET is pressed.
+  itself; a board whose program does not let it wants BOOT held while RESET is pressed. The [console](../console) writes the same file
+  from the browser, nothing installed: **Install a file**, or **Install on an ESP32** for hello.
 - `hello.fw` is the program alone, for updates: `python3 fw-pico/tools/update.py PORT build/hello.fw`, or **Update** in
   the console.
 

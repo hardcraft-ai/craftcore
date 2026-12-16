@@ -140,6 +140,16 @@
     <p class="muted">Nothing is installed: the file is the Pico's whole program, and the browser talks to its USB port.
       <a href="https://github.com/hardcraft-ai/craftcore/tree/main/examples/hello">Its source</a> is short; make it yours.</p>
 
+    <h2>Or with an ESP32-S3</h2>
+    <ol>
+      <li>Plug the board in by its USB socket (the one marked <i>USB</i>, if it has two).</li>
+      <li>Press <b>Install on an ESP32</b>, choose the port (<i>USB JTAG/serial debug unit</i>), then your board:
+        <div class="row"><button class="primary" id="installesp" title="Writes hello through the loader in the chip's ROM (Web Serial)">Install on an ESP32</button>
+          <span id="esppick" class="row" hidden></span></div>
+        <span class="muted">If the board does not answer, hold <b>BOOT</b>, press and let go of <b>RESET</b>, let go of <b>BOOT</b>, and press Install again.</span></li>
+      <li>Press <b>Connect USB</b> and choose the same port. With Wi-Fi settings stored, it is on your network as well.</li>
+    </ol>
+
     <h2>Write your own</h2>
     <p class="muted"><b>Code</b> opens hello's <code>main.c</code>. <b>Build</b> compiles it with clang in this browser and links it
       with the rest of the firmware (the Pico SDK and craftcore, built beforehand); nothing is sent anywhere. <b>Build and install</b>
@@ -154,7 +164,7 @@
       <input type="file" id="fwfile" accept=".fw" hidden>
     </div>
     <div class="row">
-      <button id="installfile" title="A .uf2 onto a Pico in BOOTSEL or an nRF52840 board in its bootloader, or a .bin, .hex or .dfu onto an STM32 in its DFU mode">Install a file…</button>
+      <button id="installfile" title="A .uf2 onto a Pico in BOOTSEL or an nRF52840 board in its bootloader, a .bin, .hex or .dfu onto an STM32 in its DFU mode, or a whole .bin onto an ESP32">Install a file…</button>
       <input type="file" id="uf2file" accept=".uf2,.bin,.hex,.dfu" hidden>
       <span id="dfupick" hidden></span>
     </div>
@@ -560,8 +570,11 @@ $('installfile').onclick = () => $('uf2file').click();
 $('uf2file').onchange = async () => {
   const file = $('uf2file').files[0]; $('uf2file').value = '';
   if (!file) return;
-  if (!/\.uf2$/i.test(file.name)) return installDfu(file);
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!/\.uf2$/i.test(file.name)) {
+    const img = (await import('./esp.js')).parse(bytes);
+    return img ? installEsp(async () => [img, file.name]) : installDfu(file);
+  }
   const nrf = (await import('./nrfdfu.js')).fromUf2(bytes);
   if (nrf) {
     if (nrf.base !== 0x27000) return log(`${file.name}: an nRF52840 program for 0x${nrf.base.toString(16)}; this bootloader takes programs from 0x27000`, 'e');
@@ -570,6 +583,61 @@ $('uf2file').onchange = async () => {
   try { const { device, chip } = await bootselDevice(); await install(device, chip, bytes, file.name); }
   catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
+
+// ---------------------------------------------------------------- an ESP32-S3 or ESP32, through its ROM's loader (esp.js)
+const button = (label, host) => new Promise((ok) => {       // the browser's device chooser opens only from a click
+  const b = document.createElement('button'); b.textContent = label; b.className = 'primary';
+  b.onclick = () => { host.hidden = true; ok(); };
+  host.append(b); host.hidden = false;
+});
+
+// image(chip): [esp.js's parsed image, its name], or null when given up
+async function installEsp(image) {
+  if (!('serial' in navigator)) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  const bar = $('progress');
+  let e = null;
+  try {
+    const esp = await import('./esp.js');
+    let port = link && link.kind === 'usb' ? link.port : null;
+    if (port) await disconnect('the port is needed for the installation');
+    else {
+      if (!navigator.userActivation.isActive) { $('dfupick').replaceChildren(); await button('Choose the ESP32', $('dfupick')); }
+      port = await navigator.serial.requestPort({ filters: esp.FILTERS });
+    }
+    busy = true;
+    log('restarting the board into its loader…', 'i');
+    e = await esp.connect(port);
+    const got = await image(e.chip);
+    if (!got) { await e.run(); return log('nothing chosen, nothing written', 'i'); }
+    const [img, name] = got, t0 = performance.now();
+    log(`installing ${name}…`, 'i');
+    bar.style.display = 'block'; bar.value = 0;
+    const w = await e.write(img, (f) => (bar.value = f));
+    await e.run();
+    log(`written and checked: ${w.written} of ${w.pieces} pieces changed, ${w.kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The board starts the program; press Connect USB.`, 'i');
+  } catch (x) {
+    if (x.name !== 'NotFoundError') log('install: ' + x.message, 'e');
+  } finally { if (e) await e.close(); busy = false; bar.style.display = 'none'; }
+}
+
+$('installesp').onclick = () => installEsp(async (chip) => {
+  const boards = chip === 'esp32s3' ? [['feather_esp32s3', 'Adafruit ESP32-S3 Feather'], ['esp32s3', 'another ESP32-S3 board']] : [['esp32', 'an ESP32 board']];
+  log(`an ${chip === 'esp32s3' ? 'ESP32-S3' : 'ESP32'}: which board is it?`, 'i');
+  const b = await new Promise((ok) => {
+    $('esppick').replaceChildren(...[...boards, [null, 'Cancel']].map(([id, name]) => {
+      const el = document.createElement('button'); el.textContent = name;
+      el.onclick = () => { $('esppick').hidden = true; ok(id); };
+      return el;
+    }));
+    $('esppick').hidden = false;
+  });
+  if (!b) return null;
+  const r = await fetch(`fw/hello-${b}.bin`);
+  if (!r.ok) throw new Error(`fw/hello-${b}.bin: ${r.status}`);
+  const img = (await import('./esp.js')).parse(new Uint8Array(await r.arrayBuffer()));
+  if (!img) throw new Error(`fw/hello-${b}.bin is not a program for an ESP32`);
+  return [img, `hello for ${boards.find(([id]) => id === b)[1]}`];
+});
 
 // ---------------------------------------------------------------- an STM32 in its boot ROM's DFU mode (dfu.js)
 async function installDfu(file) {
