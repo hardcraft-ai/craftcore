@@ -1,0 +1,8 @@
+# hello-sam
+
+hello for Microchip's SAM E51 Curiosity Nano, to try craftcore with: `++blink`, `++button`, `++pin`, `++adc` and
+`++watch`, and every other line answered with "hello, ".
+
+Build it as [fw-sam's README](../../fw-sam/README.md) says, install `build/hello.bin` with the console's **Debug
+probe** section (**A Curiosity Nano…**, **Connect a probe**, **Write flash…**), then **Connect over USB** and pick the
+board's serial port (*nEDBG CMSIS-DAP*), at 115200 baud.

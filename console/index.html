@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="tiny2040">Tiny 2040</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="efr32mg24">xG24 Pro Kit (EFR32MG24)</option><option value="simg301">SixG301 Explorer Kit (SiMG301)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option><option value="max32657">MAX32657EVKIT</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="tiny2040">Tiny 2040</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="efr32mg24">xG24 Pro Kit (EFR32MG24)</option><option value="simg301">SixG301 Explorer Kit (SiMG301)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option><option value="max32657">MAX32657EVKIT</option><option value="same51_cnano">SAM E51 Curiosity Nano</option><option value="pic32cm_cnano">PIC32CM MC00 Curiosity Nano</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -689,16 +689,15 @@ async function probeRefresh() {
 }
 if (navigator.usb) {
   probeRefresh();
-  navigator.usb.addEventListener('connect', probeRefresh);
-  navigator.usb.addEventListener('disconnect', probeRefresh);
+  probesMod().then((p) => p.watch(probeRefresh));
 }
 $('probe').onclick = async () => {
   if (!navigator.usb) return log('This browser has no WebUSB: use Chrome or Edge on a computer.', 'e');
   try {
     const [jlink, dap, swd, probes] = await Promise.all([import('./jlink.js'), import('./cmsisdap.js'), import('./swd.js'), probesMod()]);
     const pick = $('probesel').value;
-    if (pick === '' || !probeList[+pick]) log('probe: ' + probes.chooserHint(), 'i');
-    const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await navigator.usb.requestDevice({ filters: probes.FILTERS });
+    if (!probeList[+pick] || pick === '') log('probe: ' + probes.chooserHint(pick === 'hid' ? 'same51_cnano' : undefined), 'i');
+    const device = pick !== '' && probeList[+pick] ? probeList[+pick] : await probes.choose({ pick });
     if (probes.info(device).hidden) return log(`probe: ${probes.info(device).label}: marked not to be used from these pages`, 'e');
     probes.used(device);
     if (target) { await target.probe.close(); target = null; }
@@ -780,7 +779,7 @@ function compiler() {
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
 // Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
-const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') || b.startsWith('simg') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : b.startsWith('max32') ? 'max32' : 'pico');
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') || b.startsWith('simg') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : b.startsWith('max32') ? 'max32' : b.endsWith('_cnano') ? 'sam' : 'pico');
 const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
 let shownBoard = board();
 $('board').onchange = async () => {

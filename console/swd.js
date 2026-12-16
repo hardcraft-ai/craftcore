@@ -49,7 +49,11 @@ export async function attach(probe, { ap = 0 } = {}) {
     await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR }]);
     select = -1; csw = -1;
     if (st.ack === 1 && st.values[0] & 0x20) throw new BusError('the bus refused an access');
-    if (++stuck > 500) throw new Error('SWD: the target keeps answering WAIT');
+    if (++stuck > 500) {                        // an access that never ends (no such register, its clock off): given up
+      await probe.transfer([{ ap: false, read: false, addr: DP.ABORT, value: CLEAR | 1 }]);
+      stuck = 0;
+      throw new BusError('the target keeps answering WAIT');
+    }
     return r;
   }
   // Runs a list in full, going on after a WAIT from the transaction that met it
@@ -325,6 +329,13 @@ async function identify(t) {
     const pages = await safe(0x10000014), size = await safe(0x10000010);
     return { family: 'nrf52', name: `nRF${part.toString(16).toUpperCase()}`, flash: 0, flashSize: pages * size, page: size };
   }
+  const did = await safe(0x41002018);                          // Microchip SAM D5x/E5x and PIC32CM MC: the DSU's DID (before the
+                                                               // STM32s: a read at their 0xE0042000 hangs its bus)
+  const sam = did !== null && { 0x6006: 'SAM D51', 0x6181: 'SAM E51', 0x6183: 'SAM E53', 0x6184: 'SAM E54', 0x1107: 'PIC32CM MC' }[did >>> 16];
+  if (sam) {                                                   // the flash's size and its pages from NVMCTRL PARAM
+    const param = await safe(0x41004008), page = 8 << ((param >>> 16) & 7), m0 = did >>> 28 === 1;
+    return { family: m0 ? 'pic32cm' : 'same5x', name: sam, flash: 0, flashSize: (param & 0xffff) * page, page: page * (m0 ? 4 : 16) };
+  }
   for (const [reg, sizeAt] of [[0x40015800, 0x1ffff7cc], [0xe0042000, 0x1fff7a22], [0xe0042000, 0x1fff75e0]]) {
     const id = await safe(reg);                                // STM32: DBGMCU IDCODE, the flash size in kB
     const dev = id & 0xfff;
@@ -389,6 +400,8 @@ export async function deviceSerial(t) {
       return [0n, 8n, 16n, 24n, 32n, 40n].map((s) => Number((v >> s) & 255n).toString(16).toUpperCase().padStart(2, '0')).join('');
     }).join('').slice(0, 22);
   }
+  if (c.family === 'same5x') return be(await t.read32(0x008061fc)) + (await t.read(0x00806010, 3)).map(be).join('');
+  if (c.family === 'pic32cm') return be(await t.read32(0x0080a00c)) + (await t.read(0x0080a040, 3)).map(be).join('');
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
 }
