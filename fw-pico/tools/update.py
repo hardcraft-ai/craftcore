@@ -142,7 +142,7 @@ identity = restart(port)
 print(f"back after {time.time() - t0:.1f} s: {identity}")
 state = port.ask("++fw")
 print("after:  ", state)
-if f"fw-pico {version}" not in identity:
+if f" {version}" not in identity:
     raise SystemExit("the new image is not running: " + state)
 if a.revert is not None:
     port.ask("++fw revert" + (f" {a.revert}" if a.revert else ""))

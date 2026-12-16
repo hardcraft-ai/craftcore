@@ -78,6 +78,28 @@ jobs:
             fw
             cc
 
+  # ESP32-S3 and ESP32, in Espressif's own container of ESP-IDF
+  hello-esp32:
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [feather_esp32s3, esp32s3, esp32]
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.7
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          cmake -S examples/hello-esp32 -B build -G Ninja -DCRAFT_BOARD=${{ matrix.board }}
+          ninja -C build
+          mkdir -p fw && cp build/hello-full.bin fw/hello-${{ matrix.board }}.bin && cp build/hello.fw fw/hello-${{ matrix.board }}.fw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hello-${{ matrix.board }}
+          path: fw
+
   # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU), nRF52840 boards
   # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader; for the nRF52 DK a .bin for the debug port) and EFR32MG22, EFR32MG24 and SiMG301 boards (examples/hello-efr32: a .bin to
   # install through the debug port), the CC2652R LaunchPad (examples/hello-cc26x2: a .hex, the same way), the MAX32657EVKIT
@@ -136,7 +158,7 @@ jobs:
 
   page:
     if: github.ref == 'refs/heads/main'
-    needs: [hello, hello-stm32]
+    needs: [hello, hello-esp32, hello-stm32]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -155,7 +177,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/fw site/cc
-          cp console/index.html console/webcc.js console/chat.js console/dfu.js console/nrfdfu.js console/jlink.js console/cmsisdap.js console/icepick.js console/swd.js console/flash.js console/cedit.js console/install.js console/projfs.js console/probes.js console/stm32.js console/wiring.js site/
+          cp console/index.html console/webcc.js console/chat.js console/dfu.js console/esp.js console/nrfdfu.js console/jlink.js console/cmsisdap.js console/icepick.js console/swd.js console/flash.js console/cedit.js console/install.js console/projfs.js console/probes.js console/stm32.js console/wiring.js site/
           cp -r console/efr32 site/efr32
           cp -r console/ide site/ide
           sh tools/chat/build.sh site

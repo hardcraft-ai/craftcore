@@ -18,6 +18,10 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   flash's pages come from the ROM's memory map; a page is erased and written only when it differs, the rest of a page
   the file ends in is kept, every page written is read back, and then the board starts the program. Windows needs
   the WinUSB driver for the DFU interface.
+- **ESP32-S3 and ESP32:** hello, or a whole `.bin` with **Install a file**, through the loader in the chip's ROM over Web
+  Serial ([esp.js](esp.js)). The page restarts the board into the loader itself. Only pieces that differ are written,
+  each is checked by its MD5, and the stored settings are left as they are. The browser's compiler does not build for
+  these chips.
 - **Debug probe:** any board, with or without a bootloader, through an SWD probe on its debug pins: a SEGGER J-Link
   ([jlink.js](jlink.js)) or a CMSIS-DAP v2 probe ([cmsisdap.js](cmsisdap.js); a Pico with
   [probe-pico](../examples/probe-pico) is one). [swd.js](swd.js) is the debug port and the core on top of either: the
