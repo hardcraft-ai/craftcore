@@ -22,6 +22,8 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   Serial ([esp.js](esp.js)). The page restarts the board into the loader itself. Only pieces that differ are written,
   each is checked by its MD5, and the stored settings are left as they are. The browser's compiler does not build for
   these chips.
+- **Microchip Curiosity Nano:** **Install on a Curiosity Nano** writes hello through the board's own debugger and opens its
+  serial port; nothing else is in the browser's lists.
 - **Debug probe:** any board, with or without a bootloader, through an SWD probe on its debug pins: a SEGGER J-Link
   ([jlink.js](jlink.js)) or a CMSIS-DAP v2 probe ([cmsisdap.js](cmsisdap.js); a Pico with
   [probe-pico](../examples/probe-pico) is one), or the CMSIS-DAP v1 probe of Microchip's Curiosity Nano boards, over

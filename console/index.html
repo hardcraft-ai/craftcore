@@ -150,6 +150,16 @@
       <li>Press <b>Connect USB</b> and choose the same port. With Wi-Fi settings stored, it is on your network as well.</li>
     </ol>
 
+    <h2>Or with a Microchip Curiosity Nano</h2>
+    <ol>
+      <li>Plug the board in (the SAM E51 one so far).</li>
+      <li>Press <b>Install on a Curiosity Nano</b>. The browser asks twice, for the board's debugger and for its serial port:
+        each time the list has just the one, <i>nEDBG CMSIS-DAP</i>.
+        <div class="row"><button class="primary" id="installnano" title="Writes hello through the board's own debugger (WebHID), and connects to it">Install on a Curiosity Nano</button>
+          <span id="nanopick" class="row" hidden></span></div></li>
+      <li>Try <code>++blink 200</code>, <code>++button</code>, or just type <code>hi</code>.</li>
+    </ol>
+
     <h2>Write your own</h2>
     <p class="muted"><b>Code</b> opens hello's <code>main.c</code>. <b>Build</b> compiles it with clang in this browser and links it
       with the rest of the firmware (the Pico SDK and craftcore, built beforehand); nothing is sent anywhere. <b>Build and install</b>
@@ -638,6 +648,52 @@ $('installesp').onclick = () => installEsp(async (chip) => {
   if (!img) throw new Error(`fw/hello-${b}.bin is not a program for an ESP32`);
   return [img, `hello for ${boards.find(([id]) => id === b)[1]}`];
 });
+
+// ---------------------------------------------------------------- a Curiosity Nano, through its own debugger, and then its serial port
+const NANO = { vid: 0x03eb, pid: 0x2175, boards: { 'SAM E51': 'same51_cnano' } };
+$('installnano').onclick = async () => {
+  if (busy) return log('wait: the board is busy', 'e');
+  if (!navigator.hid || !('serial' in navigator)) return log('This browser has no WebHID: use Chrome or Edge on a computer.', 'e');
+  const bar = $('progress');
+  let probe = null;
+  busy = true;
+  try {
+    const [probes, dap, swd, flash] = await Promise.all([probesMod(), import('./cmsisdap.js'), import('./swd.js'), import('./flash.js')]);
+    const known = (await navigator.hid.getDevices()).filter((d) => d.vendorId === NANO.vid && d.productId === NANO.pid);
+    const device = known.length === 1 ? known[0] : await probes.choose({ pick: 'hid' });
+    if (target) { await target.probe.close(); target = null; $('probetools').hidden = true; $('probeinfo').textContent = ''; }
+    probe = await dap.open(device);
+    await probe.speed(4000);
+    const t = await swd.attach(probe), board = NANO.boards[t.chip.name];
+    if (!board) throw new Error(`there is no hello for this board's chip yet (${t.chip.name})`);
+    const r = await fetch(`fw/hello-${board}.bin`);
+    if (!r.ok) throw new Error(`fw/hello-${board}.bin: ${r.status}`);
+    log(`installing hello on the ${t.chip.name} Curiosity Nano…`, 'i');
+    bar.style.display = 'block'; bar.value = 0;
+    const w = await flash.program(t, [[t.chip.flash, new Uint8Array(await r.arrayBuffer())]], { progress: (f) => (bar.value = f) });
+    await t.reset();
+    log(w.written ? `written and checked: ${w.kb} kB in ${w.seconds.toFixed(1)} s` : 'the board has this program already', 'i');
+    await probe.close(); probe = null; bar.style.display = 'none';
+    // Its serial port: at once when this page has been given it before
+    const ports = (await navigator.serial.getPorts()).filter((x) => { const i = x.getInfo(); return i.usbVendorId === NANO.vid && i.usbProductId === NANO.pid; });
+    if (!(link && ports.includes(link.port))) {
+      if (link) await disconnect('connecting to the new board instead');
+      let port = ports.length === 1 ? ports[0] : null;
+      if (!port) {
+        $('nanopick').replaceChildren(); log('one more click: Open its serial port', 'i');
+        await button('Open its serial port', $('nanopick'));
+        port = await navigator.serial.requestPort({ filters: [{ usbVendorId: NANO.vid, usbProductId: NANO.pid }] });
+      }
+      $('baud').value = '115200';
+      link = await openUsb(port, 115200);
+      state('connected');
+      const l = link; link.done.then(() => { if (link === l) disconnect('the device went away'); });
+    }
+    await hello();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') log('install: ' + e.message, 'e');
+  } finally { if (probe) await probe.close(); busy = false; bar.style.display = 'none'; }
+};
 
 // ---------------------------------------------------------------- an STM32 in its boot ROM's DFU mode (dfu.js)
 async function installDfu(file) {

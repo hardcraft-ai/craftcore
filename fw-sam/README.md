@@ -13,6 +13,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in four seconds.
 - The pins, edges, a timer, I2C, SPI, UART, ADC and PWM of [common/hal.h](../common/hal.h), and
   [modules](../tools/mod) loaded into the running program.
+- **Install on a Curiosity Nano** in the console writes hello and connects to it.
 - No update bootloader: a program goes in through the debug port. The console's **Debug probe** section writes the
   `.bin` at the start of the flash, or the `.hex`: choose **A Curiosity Nano…** in its list of probes, then
   *nEDBG CMSIS-DAP* in the browser's.

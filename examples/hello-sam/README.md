@@ -6,3 +6,5 @@ hello for Microchip's SAM E51 Curiosity Nano, to try craftcore with: `++blink`, 
 Build it as [fw-sam's README](../../fw-sam/README.md) says, install `build/hello.bin` with the console's **Debug
 probe** section (**A Curiosity Nano…**, **Connect a probe**, **Write flash…**), then **Connect over USB** and pick the
 board's serial port (*nEDBG CMSIS-DAP*), at 115200 baud.
+
+The console's **Install on a Curiosity Nano** does all of it with a hello built beforehand.
