@@ -11,4 +11,8 @@ include(${CRAFTCORE_PATH}/fw-sam/craftcore.cmake)
 
 add_executable(hello main.c)
 craft_firmware(hello VERSION ${HELLO_VERSION})
-target_compile_definitions(hello PRIVATE HELLO_BUTTON="PA15")       # the button of the SAM E51 Curiosity Nano
+set(HELLO_BUTTON PA15)                       # the board's button
+if(CRAFT_BOARD STREQUAL "pic32cm_cnano")
+    set(HELLO_BUTTON PA22)
+endif()
+target_compile_definitions(hello PRIVATE HELLO_BUTTON="${HELLO_BUTTON}")

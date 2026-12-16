@@ -135,6 +135,7 @@ jobs:
           - { example: hello-cc26x2, fw: fw-cc26x2, set: CRAFT_BOARD=cc2652, board: cc2652, files: hex }
           - { example: hello-max32, fw: fw-max32, set: CRAFT_BOARD=max32657, board: max32657, files: bin hex }
           - { example: hello-sam, fw: fw-sam, set: CRAFT_BOARD=same51_cnano, board: same51_cnano, files: bin hex }
+          - { example: hello-sam, fw: fw-sam, set: CRAFT_BOARD=pic32cm_cnano, board: pic32cm_cnano, files: bin hex }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -151,7 +152,7 @@ jobs:
           mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
       - name: modules
-        if: contains('max32657 cc2652 stm32f072 same51_cnano', matrix.board)
+        if: contains('max32657 cc2652 stm32f072 same51_cnano pic32cm_cnano', matrix.board)
         run: |
           p=${{ matrix.fw }}
           cmake -S examples/modules -B build-mod -G Ninja -DCRAFT_PLATFORM=${p#fw-} -D${{ matrix.set }} -DMODULES_RAM=4096 -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -DFETCHCONTENT_BASE_DIR=$PWD/deps
@@ -195,7 +196,7 @@ jobs:
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*esp32*/hello-* site/fw/                  # these packages hold the files without a folder
-          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano}.bin; do
+          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano}.bin; do
             test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
           done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true

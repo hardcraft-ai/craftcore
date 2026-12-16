@@ -49,7 +49,7 @@ the serial port of the LaunchPad's own XDS110, through which the console also in
 For Analog Devices' MAX32657, as on the MAX32657EVKIT (`fw-max32/`, [its README](fw-max32/README.md)): the same on a
 UART, the serial port of the kit's own J-Link, which installs programs too.
 
-For Microchip's SAM E51, as on its Curiosity Nano (`fw-sam/`, [its README](fw-sam/README.md)): the same on a UART, the
+For Microchip's SAM E51 and PIC32CM MC, as on their Curiosity Nano boards (`fw-sam/`, [its README](fw-sam/README.md)): the same on a UART, the
 serial port of the board's own debugger, which installs programs too.
 
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to

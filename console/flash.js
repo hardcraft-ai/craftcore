@@ -290,27 +290,25 @@ const same5x = {
 };
 const pic32cm = {
   chunk: 64,
-  async command(t, cmd, addr, what) {
-    await t.write32(NVMCTRL + 0x1c, addr >>> 1);
-    await t.write(NVMCTRL, [0xa500 | cmd], 1);
+  // The registers (and a page's words before them) in one go: the probe on these boards takes milliseconds a command
+  async command(t, cmd, addr, what, data = []) {
+    await t.writes([...data, [NVMCTRL + 0x1c, [addr >>> 1]], [NVMCTRL, [0xa500 | cmd]]]);
     await until(t, NVMCTRL + 0x14, 1, 1, what);
     const bad = (await t.read32(NVMCTRL + 0x18)) & 0x1c;
     if (!bad) return;
-    await t.write(NVMCTRL + 0x18, [bad], 1);
+    await t.write32(NVMCTRL + 0x18, bad);
     throw new Error(`flash ${bad & 8 ? 'write protected' : 'error'} at 0x${addr.toString(16)}`);
   },
   async erase(t, page) {
-    await until(t, NVMCTRL + 0x14, 1, 1, 'start');
-    await t.write(NVMCTRL + 0x18, [0x1c], 1);
-    const b = await t.read32(NVMCTRL + 4);
-    if (!(b & 0x80)) await t.write32(NVMCTRL + 4, (b | 0x80) >>> 0);         // CTRLB.MANW
+    if (!((await t.read32(NVMCTRL + 4)) & 0x80)) {                           // the first time: CTRLB.MANW, old errors and the page buffer cleared
+      await until(t, NVMCTRL + 0x14, 1, 1, 'start');
+      await t.write32(NVMCTRL + 4, ((await t.read32(NVMCTRL + 4)) | 0x80) >>> 0);
+      await t.write32(NVMCTRL + 0x18, 0x1c);
+      await this.command(t, 0x44, page, 'start');
+    }
     await this.command(t, 0x02, page, 'erase');
   },
-  async write(t, addr, data) {
-    await this.command(t, 0x44, addr, 'write');                              // the page buffer cleared
-    await t.write(addr, words(data));
-    await this.command(t, 0x04, addr, 'write');
-  },
+  write(t, addr, data) { return this.command(t, 0x04, addr, 'write', [[addr, words(data)]]); },
 };
 
 export const DRIVERS = { nrf52, stm32f0, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };

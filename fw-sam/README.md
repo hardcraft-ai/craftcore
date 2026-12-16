@@ -1,6 +1,7 @@
 # fw-sam
 
-craftcore for Microchip's SAM E51, as on the SAM E51 Curiosity Nano (EV76S68A).
+craftcore for Microchip's SAM E51 and PIC32CM MC, as on the SAM E51 Curiosity Nano (EV76S68A) and the PIC32CM MC00
+Curiosity Nano (EV10N93A).
 
 Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
 
@@ -18,21 +19,22 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   `.bin` at the start of the flash, or the `.hex`: choose **A Curiosity Nano…** in its list of probes, then
   *nEDBG CMSIS-DAP* in the browser's.
 
-The core runs at 120 MHz from a PLL on the chip's own 48 MHz oscillator, the parts at 48 MHz; no crystal is needed.
+A SAM E51's core runs at 120 MHz from a PLL on the chip's own 48 MHz oscillator, its parts at 48 MHz; a PIC32CM MC runs
+at 48 MHz altogether. No crystal is needed.
 
 ## Building
 
 ```sh
 cmake -S examples/hello-sam -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-sam/toolchain.cmake
-ninja -C build          # build/hello.bin and build/hello.hex
+ninja -C build          # build/hello.bin and build/hello.hex; for the other board -DCRAFT_BOARD=pic32cm_cnano
 ```
 
 | Setting | Default | |
 | --- | --- | --- |
-| `CRAFT_BOARD` | `same51_cnano` | the board; its name in `++fw`. Another name is a board of your own: say the rest |
-| `CRAFT_CHIP` | the board's | `same51j20a` |
-| `CRAFT_LED` | the board's, `PA14` | the LED's pin, `PA14-` for one that lights low, empty for none |
-| `CRAFT_UART` | the board's, `PB16,PB17` | TX and RX pins, on one SERCOM, TX on its pad 0 |
+| `CRAFT_BOARD` | `same51_cnano` | or `pic32cm_cnano`; its name in `++fw`. Another name is a board of your own: say the rest |
+| `CRAFT_CHIP` | the board's | `same51j20a` or `pic32cm1216mc00032` |
+| `CRAFT_LED` | the board's, `PA14` or `PA23-` | the LED's pin, `PA14-` for one that lights low, empty for none |
+| `CRAFT_UART` | the board's, `PB16,PB17` or `PA00,PA01` | TX and RX pins, on one SERCOM, TX on its pad 0 |
 
 The build fetches Arm's CMSIS core headers and the chip's device pack from Microchip, each checked against its SHA-256;
 see NOTICE. What each pin can do (`src/pins_*.h`) is written from the pack's names by [tools/pins.py](tools/pins.py).
@@ -47,5 +49,9 @@ On a SAM E51 Curiosity Nano, through its own nEDBG with the console's code: the 
 built by the browser's compiler too. Its commands over the serial port, the LED; inputs with pull-ups and pull-downs,
 the timer, PWM from 50 Hz to 100 kHz, the ADC against the chip's own DAC (within 1 % of full scale), a UART looped back
 at 9600 to 3 000 000 baud, SPI looped back to 12 MHz and its four modes, a module loaded and taken out, the watchdog
-restarting a core left in a loop and one stopped by a fault. Not tested: I2C and SPI with a device, the button, ADC1,
-the low-power modes.
+restarting a core left in a loop and one stopped by a fault.
+
+The same on a PIC32CM MC00 Curiosity Nano: 19 kB written in 8 s; PWM measured to 38 kHz; the ADC against the pin driven
+low and high, and the chip's core supply.
+
+Not tested: I2C and SPI with a device, the buttons, ADC1, the low-power modes.

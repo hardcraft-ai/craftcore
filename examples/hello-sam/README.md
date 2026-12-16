@@ -1,6 +1,6 @@
 # hello-sam
 
-hello for Microchip's SAM E51 Curiosity Nano, to try craftcore with: `++blink`, `++button`, `++pin`, `++adc` and
+hello for Microchip's SAM E51 and PIC32CM MC00 Curiosity Nano boards, to try craftcore with: `++blink`, `++button`, `++pin`, `++adc` and
 `++watch`, and every other line answered with "hello, ".
 
 Build it as [fw-sam's README](../../fw-sam/README.md) says, install `build/hello.bin` with the console's **Debug

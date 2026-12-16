@@ -9,7 +9,7 @@
 # The target gets identity, the watchdog and the LED. A program is installed through the debug port: <target>.bin or
 # <target>.hex.
 #
-#   CRAFT_BOARD   the board: same51_cnano (the default). Another name is a board of your own; say then
+#   CRAFT_BOARD   the board: same51_cnano (the default) or pic32cm_cnano. Another name is a board of your own; say then
 #   CRAFT_CHIP    its chip: same51j20a or pic32cm1216mc00032
 #   CRAFT_LED     the LED's pin, e.g. PA14, or PA14- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PB16,PB17 (any the chip has on one SERCOM, TX on its pad 0)
@@ -19,11 +19,15 @@
 
 set(CRAFTCORE_SAM ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(CRAFT_BOARD "same51_cnano" CACHE STRING "same51_cnano, or a name of your own")
+set(CRAFT_BOARD "same51_cnano" CACHE STRING "same51_cnano, pic32cm_cnano, or a name of your own")
 if(CRAFT_BOARD STREQUAL "same51_cnano")
     set(BOARD_CHIP same51j20a)
     set(BOARD_LED PA14)
     set(BOARD_UART PB16,PB17)
+elseif(CRAFT_BOARD STREQUAL "pic32cm_cnano")
+    set(BOARD_CHIP pic32cm1216mc00032)
+    set(BOARD_LED PA23-)
+    set(BOARD_UART PA00,PA01)
 endif()
 set(CRAFT_CHIP "${BOARD_CHIP}" CACHE STRING "same51j20a or pic32cm1216mc00032")
 set(CRAFT_LED "${BOARD_LED}" CACHE STRING "LED pin (PA14, or PA14- when it lights low); empty for none")

@@ -280,7 +280,8 @@ export async function open(device) {
             const t = list[at];
             if (!t.read) continue;
             const value = u32(r, v); v += 4;
-            if (t.ap) { values.push(lastAp); lastAp = value; } else values.push(onJtag && (t.addr & 0xc) === 0xc ? lastAp : value);
+            if (t.ap) { values.push(lastAp); lastAp = value; }
+            else values.push((onJtag || hid) && (t.addr & 0xc) === 0xc ? lastAp : value);      // the nEDBG has read RDBUFF itself: again it may be 0
           }
           if (ack !== ACK_OK || ok !== spans[c]) {
             return { done: at, values, ack: ack & 0x08 ? 'parity' : ack & 7 };

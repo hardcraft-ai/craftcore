@@ -152,7 +152,7 @@
 
     <h2>Or with a Microchip Curiosity Nano</h2>
     <ol>
-      <li>Plug the board in (the SAM E51 one so far).</li>
+      <li>Plug the board in: the SAM E51 or the PIC32CM MC00.</li>
       <li>Press <b>Install on a Curiosity Nano</b>. The browser asks twice, for the board's debugger and for its serial port:
         each time the list has just the one, <i>nEDBG CMSIS-DAP</i>.
         <div class="row"><button class="primary" id="installnano" title="Writes hello through the board's own debugger (WebHID), and connects to it">Install on a Curiosity Nano</button>
@@ -650,7 +650,7 @@ $('installesp').onclick = () => installEsp(async (chip) => {
 });
 
 // ---------------------------------------------------------------- a Curiosity Nano, through its own debugger, and then its serial port
-const NANO = { vid: 0x03eb, pid: 0x2175, boards: { 'SAM E51': 'same51_cnano' } };
+const NANO = { vid: 0x03eb, pid: 0x2175, boards: { 'SAM E51': 'same51_cnano', 'PIC32CM MC': 'pic32cm_cnano' } };
 $('installnano').onclick = async () => {
   if (busy) return log('wait: the board is busy', 'e');
   if (!navigator.hid || !('serial' in navigator)) return log('This browser has no WebHID: use Chrome or Edge on a computer.', 'e');
