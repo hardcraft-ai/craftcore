@@ -716,6 +716,7 @@ $('probe').onclick = async () => {
     log(`probe: ${info} (debug port ${hex8(target.dpidr)})`, 'i');
     log('probe: ' + swd.lookText(await swd.look(target)), 'i');
     probes.remember(device, { chip: c.name });
+    if ('collections' in device && !link) log(`probe: to talk to the program, press Connect USB and pick “${probe.name}” there too: the board's serial port goes by its debugger's name`, 'i');
     probeRefresh();
   } catch (e) { if (e.name !== 'NotFoundError') log('probe: ' + e.message, 'e'); }
 };
