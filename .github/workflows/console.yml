@@ -35,8 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
-        # Only Ubuntu's own archive is needed: a third-party list of the runner image that fails to load does not stop the build
-        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; sudo apt-get update -q || true; sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+        # A download that hangs is given up and tried again. Only Ubuntu's own archive is needed: a third-party list of the runner image that fails to load does not stop the build
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; for i in 1 2 3 4; do sudo timeout 60 apt-get update -q || true; if sudo timeout 240 apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build; then break; fi; done; arm-none-eabi-gcc --version
       - uses: actions/cache@v4
         with:
           path: pico-sdk
@@ -138,7 +138,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
-        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; sudo apt-get update -q || true; sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; for i in 1 2 3 4; do sudo timeout 60 apt-get update -q || true; if sudo timeout 240 apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build; then break; fi; done; arm-none-eabi-gcc --version
       - uses: actions/cache@v4
         with:
           path: deps
@@ -178,11 +178,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -206,5 +201,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  # On its own: GitHub does not list the site's package the moment it is sent, and a second package of the name, as when
+  # both are run again, is refused. Failed, this job alone is run again
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: page
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
