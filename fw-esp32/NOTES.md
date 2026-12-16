@@ -14,7 +14,8 @@
 Adafruit's ESP32-S3 Feather: LED GPIO13; power of the STEMMA QT connector and the I2C pull-ups GPIO7 (set it high), SDA
 GPIO3, SCL GPIO4, with the board's battery gauge at address 0x36; the RGB LED on GPIO33, its power on GPIO21.
 
-Measured on the Feather: install 291 kB; an update of 256 kB in 3.2 s and back on trial in 2.1 s; return of an
+Measured on the Feather: install 291 kB; install from the browser (Chrome on a Mac): 924 kB in 16.0 s, the same again in
+1.9 s (1 of 16 pieces written), the Wi-Fi settings kept; an update of 256 kB in 3.2 s and back on trial in 2.1 s; return of an
 unconfirmed program at a restart; the watchdog; pulls and levels; ADC; PWM 50 Hz to 100 kHz, 0 and 100 %; a timer at
 1 kHz; UART 9600 to 1 M baud in the part's own loopback; SPI 1 to 20 MHz looped through the pin matrix; I2C with the
 battery gauge; over Bluetooth from a Mac: pairing, commands, long answers, the bond after a restart; Wi-Fi: joining, a
