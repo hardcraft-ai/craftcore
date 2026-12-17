@@ -43,7 +43,7 @@ With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM, to try a change
 
 ## Tested
 
-On a NUCLEO-H563ZI, through its own ST-LINK with the console's code, run in Node: hello written to flash (11 kB in
+On a NUCLEO-H563ZI, through its own ST-LINK with the console's code (**Install on a Nucleo** in Chrome, the rest of it in Node): hello written to flash (11 kB in
 0.2 s), the whole 2 MB flash in 8.9 s, again with only the changed blocks, both banks of the flash and the border
 between them, and a program run from RAM; built by the browser's compiler too. hello's commands over the serial port
 the three LEDs and the button; inputs with pull-ups and pull-downs, edges, the timer, PWM from 50 Hz to 100 kHz, the ADC against
