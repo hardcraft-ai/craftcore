@@ -15,7 +15,9 @@
 
 // ---- pins
 
-#define CRAFT_PINS 64
+#ifndef CRAFT_PINS
+#define CRAFT_PINS 64               // a chip with more says so in its build, 128 at most
+#endif
 enum { CRAFT_PIN_IN, CRAFT_PIN_UP, CRAFT_PIN_DOWN, CRAFT_PIN_OUT };     // an input, with a pull-up, a pull-down; an output
 
 // The number of a pin by the chip's own name for it: "P0.13", "PA5", "DIO7", "GP4". -1 for none of that name, and for

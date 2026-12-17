@@ -76,7 +76,7 @@
           <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
           <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
             Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through a debug probe, an EFR32MG22 (such as the xG22 Explorer Kit), an EFR32MG24 (the xG24 Pro Kit's 20 dBm radio board), a SiMG301 (the SixG301 Explorer Kit) and Nordic's nRF52 DK (nRF52832), each with its own J-Link.
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through the debugger on the board: Silicon Labs' xG22 Explorer Kit, xG24 Pro Kit and SixG301 Explorer Kit, Nordic's nRF52 DK, TI's CC2652R LaunchPad, Analog Devices' MAX32657EVKIT, Microchip's SAM E51 and PIC32CM MC00 Curiosity Nano, and ST's NUCLEO-H563ZI.
             Chrome or Edge on a computer (WebUSB and Web Serial).</li>
         </ul>
         <p id="reopen" hidden></p>
@@ -176,6 +176,7 @@ const BOARDS = [
   { id: 'max32657', name: 'ADI MAX32657EVKIT', chip: 'max32' },
   { id: 'same51_cnano', name: 'Microchip SAM E51 Curiosity Nano', chip: 'sam' },
   { id: 'pic32cm_cnano', name: 'Microchip PIC32CM MC00 Curiosity Nano', chip: 'sam' },
+  { id: 'nucleo_h563zi', name: 'ST NUCLEO-H563ZI (STM32H563)', chip: 'stm32h5' },
 ];
 const boardOf = (id) => BOARDS.find((b) => b.id === id) || BOARDS[1];
 for (const sel of [$('board'), $('newboard')]) sel.replaceChildren(...BOARDS.map((b) => new Option(b.name, b.id)));
@@ -881,9 +882,8 @@ serialState('closed');
 // The probes in plain words (probes.js): what chip each was found on, what it is, a name of the user's own; the one
 // whose chip fits the project's board comes first.
 let target = null, probeList = [];
-const probeMods = () => Promise.all([import('../jlink.js'), import('../cmsisdap.js'), import('../swd.js')]);
-const CHIPS = { rp2040: /^RP2040/, rp2350: /^RP2350/, stm32: null, nrf52: /^nRF52/, efr32: /^(EFR32|Si[A-Z]G3)/, cc26x2: /^CC(13|26)/, max32: /^MAX32/, sam: /^(SAM|PIC32CM)/ };
-const BOARD_CHIP = { stm32f072: /^STM32F07/, stm32f042: /^STM32F04/, efr32mg22: /^EFR32[MB]G22/, efr32mg24: /^EFR32MG24/, simg301: /^SiMG301/, xiao_nrf52840: /^nRF52840/, nrf52dk: /^nRF52832/, cc2652: /^CC2652R/, max32657: /^MAX32657/, same51_cnano: /^SAM E51/, pic32cm_cnano: /^PIC32CM/ };
+const CHIPS = { rp2040: /^RP2040/, rp2350: /^RP2350/, stm32: null, nrf52: /^nRF52/, efr32: /^(EFR32|Si[A-Z]G3)/, cc26x2: /^CC(13|26)/, max32: /^MAX32/, sam: /^(SAM|PIC32CM)/, stm32h5: /^STM32H5/ };
+const BOARD_CHIP = { stm32f072: /^STM32F07/, stm32f042: /^STM32F04/, efr32mg22: /^EFR32[MB]G22/, efr32mg24: /^EFR32MG24/, simg301: /^SiMG301/, xiao_nrf52840: /^nRF52840/, nrf52dk: /^nRF52832/, cc2652: /^CC2652R/, max32657: /^MAX32657/, same51_cnano: /^SAM E51/, pic32cm_cnano: /^PIC32CM/, nucleo_h563zi: /^STM32H56/ };
 const preferred = () => BOARD_CHIP[board] || CHIPS[boardOf(board).chip] || undefined;
 async function probeRefresh(reset = false) {
   if (!navigator.usb) return;
@@ -912,7 +912,7 @@ $('pname').onclick = async () => {
 };
 async function probeConnect() {
   if (!navigator.usb) throw new Error('This browser has no WebUSB: use Chrome or Edge on a computer.');
-  const [jlink, dap, swd] = await probeMods();
+  const swd = await import('../swd.js');
   const pick = $('probesel').value;
   let device = probeList[+pick];
   if (pick === '' || !device) {
@@ -924,7 +924,7 @@ async function probeConnect() {
   probes.used(device);
   if (target) { await target.probe.close().catch(() => {}); target = null; $('preset').disabled = true; }
   $('probetila').textContent = 'connecting…'; $('probetila').className = '';
-  const probe = await (device.vendorId === 0x1366 ? jlink : dap).open(device);
+  const probe = await probes.open(device);
   probe.device = device;
   const { vtref } = await probe.state();
   log(`probe: ${probe.name} ${probe.serial}${isNaN(vtref) ? '' : `, the board's supply ${vtref.toFixed(2)} V`}`, 'i');
@@ -1062,6 +1062,7 @@ const NOTES = {
   max32: 'A MAX32657 (Cortex-M33 at 50 MHz with an FPU, 1 MB flash from 0x11000000, 256 kB RAM from 0x30000000, the program in the secure state) on Analog Devices\' MAX32657EVKIT: their register headers, included with max32.h, registers only (MXC_GPIO0->out_set, MXC_GCR->pclkdis0 …; a peripheral\'s clock is switched on by clearing its bit in pclkdis0 or pclkdis1 before use; an input pin, a peripheral\'s too, needs its bit in MXC_GPIO0->inen). Only port P0, pins 0 to 13. No USB on the chip: the line protocol goes on its UART (P0.9 TX, P0.5 RX) to the serial port of the kit\'s own J-Link, so do not use those pins. Green LED on P0.13, lit when high (the one of ++led); button SW2 on P0.12, low when pressed (it wants the pull-up: padctrl and pssel both 1); an ADXL367 accelerometer on P0.0 SCL, P0.1 SDA (I3C peripheral, I2C address 0x53). The chip has a Bluetooth LE radio, which craftcore does not use. Its flash is written 16 bytes at a time, each 16 once between erases of its 8 kB page, and blank flash reads as 0xFF but for 0xFD in the last byte of each 16: read it with max32_flash_read(). Written through the kit\'s J-Link over SWD.',
   same51_cnano: 'A SAM E51 (ATSAME51J20A, Cortex-M4F at 120 MHz, 1 MB flash from 0, 256 kB RAM) on Microchip\'s SAM E51 Curiosity Nano: Microchip\'s register headers, included with sam.h, registers only (PORT_REGS->GROUP[0].PORT_OUTSET, SERCOM0_REGS->USART_INT …; a part\'s clock is switched on in MCLK_REGS and with sam_gclk(ID) before use: 48 MHz). No USB in use: the line protocol goes on SERCOM5 (PB16 TX, PB17 RX) to the serial port of the board\'s own debugger, so do not use those pins. LED on PA14, lit when high (the one of ++led); the button on PA15, low when pressed (it wants the pull-up). Written through the board\'s own debugger (nEDBG) over SWD.',
   pic32cm_cnano: 'A PIC32CM1216MC00032 (Cortex-M0+ at 48 MHz, no FPU, 128 kB flash from 0, only 16 kB RAM) on Microchip\'s PIC32CM MC00 Curiosity Nano: Microchip\'s register headers, included with sam.h, registers only (PORT_REGS->GROUP[0].PORT_OUTSET, SERCOM0_REGS->USART_INT …; a part\'s clock is switched on in MCLK_REGS and with sam_gclk(ID) before use: 48 MHz). Only port A. No USB on the chip: the line protocol goes on SERCOM1 (PA0 TX, PA1 RX) to the serial port of the board\'s own debugger, so do not use those pins. LED on PA23, lit when low (the one of ++led); the button on PA22, low when pressed (it wants the pull-up). Written through the board\'s own debugger (nEDBG) over SWD.',
+  nucleo_h563zi: 'An STM32H563 (STM32H563ZI, Cortex-M33 at 250 MHz with an FPU, 2 MB flash from 0x08000000, 640 kB RAM from 0x20000000, TrustZone off) on ST\'s NUCLEO-H563ZI: ST\'s CMSIS device headers, included with stm32h5.h, registers only (RCC, GPIOx, TIMx, USARTx …; a part\'s clock is switched on in RCC before use, all buses and timers run at 250 MHz), no HAL library. The line protocol goes on USART3 (PD8 TX, PD9 RX) to the serial port of the board\'s own ST-LINK, so do not use those pins. LEDs lit when high: green PB0 (the one of ++led), yellow PF4, red PG4; the blue button on PC13, high when pressed. Several pins go to the network chip (PA1, PA2, PA7, PB15, PC1, PC4, PC5, PG11, PG13) and to the board\'s second USB-C socket (PA4, PA11, PA12). With the instruction cache on, the factory\'s data beside the flash (from 0x08FFF800) cannot be read: craft.h\'s ++id has the serial number. Written through the board\'s own ST-LINK over SWD.',
   simg301: 'A SiMG301 (Cortex-M33 at 38 MHz as it starts, with an FPU, 2 MB flash for code from 0x01000000, 512 kB RAM; the program is copied into RAM at the start and runs there), as on the SixG301 Explorer Kit (LED0 PD3, LED1 PD4, lit when high; BTN0 PC7, BTN1 PA5, low when pressed; Qwiic I2C0 SCL PC4, SDA PC5): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Its radio is an IEEE 802.15.4 sniffer that can also send, from the console with ++radio (++radio listen, scan, ch 25, send HEX). Written through a debug probe (the kit\'s J-Link) over SWD, by the chip\'s Secure Engine: some 15 s, so try a change with Run in RAM first; each write of a changed program takes one of some 65 000 one-time counters of the chip, so do not install in a loop.',
   efr32mg24: 'An EFR32MG24 (Cortex-M33 at 20 MHz as it starts, with an FPU, 1536 kB flash from 0x08000000, 256 kB RAM), as on the xG24 Pro Kit\'s 20 dBm radio board (LED0 PB2, LED1 PB4, lit when high; BTN0 PB1, BTN1 PB3, low when pressed): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). No USB on the chip: the line protocol goes on EUSART0 (PA8 TX, PA9 RX) to the serial port of the kit\'s own J-Link, joined to it while PB0 is high, so do not use those pins. USART0 runs from the core\'s 20 MHz; EUSART1, the timers and the ADC from a 19 MHz oscillator. The radio is not used. Written through a debug probe (the kit\'s J-Link) over SWD.',
   efr32: 'An EFR32MG22 or EFR32BG22 (Cortex-M33 at 20 MHz, no floating point used, 512 kB flash): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (J-Link) over SWD.',

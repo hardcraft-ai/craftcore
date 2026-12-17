@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A Cortex-M target through an SWD probe (jlink.js or cmsisdap.js): the debug port and the memory access port
+// A Cortex-M target through an SWD probe (jlink.js, cmsisdap.js or stlink.js): the debug port and the memory access port
 // (ADIv5), the core (halt, run, reset, registers), which chip it is, and writing its flash. Works the same in the
 // browser (WebUSB) and in Node (the usb package's WebUSB).
 //
@@ -11,7 +11,8 @@
 //
 // The probe sends lists of DP and AP transactions. Overrun detection is on, so after a WAIT or FAULT the target
 // ignores the rest of a list: the errors are cleared and the list goes on from where it stopped. AP reads are
-// posted (each returns the one before), so a block read ends with a read of RDBUFF.
+// posted (each returns the one before), so a block read ends with a read of RDBUFF. A probe that moves blocks of memory
+// itself (an ST-LINK: probe.memory) is asked for them instead.
 
 const DP = { ABORT: 0x0, CTRL: 0x4, SELECT: 0x8, RDBUFF: 0xc, DPIDR: 0x0 };
 const AP = { CSW: 0x00, TAR: 0x04, DRW: 0x0c, IDR: 0xfc };
@@ -122,13 +123,20 @@ export async function attach(probe, { ap = 0 } = {}) {
     }
   }
   await powerUp();
-  const apIdr = (await all([...sel(AP.IDR), { ap: true, read: true, addr: AP.IDR & 0xc }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
+  const idr = async () => (await all([...sel(AP.IDR), { ap: true, read: true, addr: AP.IDR & 0xc }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
+  let apIdr = await idr();
+  if (ap === 0 && (apIdr & 0x1e00f) === 0x10002) {             // an APB port, for the debug parts alone: the core is behind the next (STM32H5)
+    ap = 1;
+    apIdr = await idr();
+  }
   if (!apIdr) throw new Error(`no access port ${ap}`);
   cswBase = (await all([...sel(0), { ap: true, read: true, addr: AP.CSW }, { ap: false, read: true, addr: DP.RDBUFF }]))[1];
   csw = cswBase;
 
   // Memory: blocks stay within the 1 kB the address counter covers
+  const refused = (e) => { throw e.bus ? new BusError(e.message) : e; };
   async function read(addr, words) {
+    if (probe.memory) return probe.memory.read(ap, addr, words).catch(refused);
     const out = [];
     while (out.length < words) {
       const a = addr + out.length * 4;
@@ -146,6 +154,11 @@ export async function attach(probe, { ap = 0 } = {}) {
   // size 2: words, 1: half-words; inc false: every one to the same address (a register that takes a stream);
   // idle: clocks after each write, for a target that takes the next one only when the last is done
   async function write(addr, words, size = 2, inc = true, idle = 0) {
+    if (probe.memory) {
+      if (inc) return probe.memory.write(ap, addr, words, size).catch(refused);
+      for (const w of words) await probe.memory.write(ap, addr, [w], size).catch(refused);
+      return;
+    }
     const step = !inc ? 0 : size === 2 ? 4 : 2;
     for (let i = 0; i < words.length;) {
       const a = addr + i * step;
@@ -165,6 +178,10 @@ export async function attach(probe, { ap = 0 } = {}) {
   // Writes to several places in one go, each [address, words, idle clocks after its last]: a peripheral's registers in
   // their order, over and over, without a round trip of the probe between them
   async function writes(list) {
+    if (probe.memory) {
+      for (const [addr, words] of list) await probe.memory.write(ap, addr, words).catch(refused);
+      return;
+    }
     for (let i = 0; i < list.length; i += 96) {
       await all([...setCsw(2), ...list.slice(i, i + 96).flatMap(([addr, words, idle = 0]) => [...apw(AP.TAR, addr),
         ...words.map((v, k) => ({ ap: true, read: false, addr: AP.DRW, value: v >>> 0, idle: k === words.length - 1 ? idle : 0 }))])]);
@@ -308,6 +325,14 @@ export async function attach(probe, { ap = 0 } = {}) {
       await run();
     };
   }
+  if (t.chip.family === 'stm32h5') {
+    // Its watchdog, once started, counts on while the core is stopped, unless it is told to wait for the debugger
+    const halt = t.halt;
+    t.halt = async () => {
+      await write32(0x44024008, ((await read32(0x44024008)) | 0x1000) >>> 0);       // DBGMCU APB1FZR1, the IWDG
+      await halt();
+    };
+  }
   return t;
 }
 
@@ -356,6 +381,7 @@ async function identify(t) {
     const id = await safe(reg), c = id !== null && STM32_CHIPS[id & 0xfff];
     if (!c || STM32_FAMILIES[c[0]].idcode !== reg) continue;
     const fam = STM32_FAMILIES[c[0]], kb = ((await safe(fam.flashSize)) ?? 0) & 0xffff;
+    if (c[0] === 'H5') return { family: 'stm32h5', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
     return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
   const ti = await safe(0x50001318);                           // CC13x2, CC26x2: FCFG1 ICEPICK_DEVICE_ID, USER_ID
