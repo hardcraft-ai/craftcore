@@ -22,7 +22,7 @@ export const FAMILIES = {
   "WL": { idcode: 0xE0042000, uid: 0x1FFF7590, flashSize: 0x1FFF75E0 },
   "WBA": { idcode: 0xE0044000, uid: 0x0BF90700, flashSize: 0x0BF907A0 },
   "U5": { idcode: 0xE0044000, uid: 0x0BFA0700, flashSize: 0x0BFA07A0 },
-  "H5": { idcode: 0xE0044000, uid: 0x08FFF800, flashSize: 0x08FFF80C },
+  "H5": { idcode: 0x44024000, uid: 0x08FFF800, flashSize: 0x08FFF80C },
   "L5": { idcode: 0xE0044000, uid: 0x0BFA0590, flashSize: 0x0BFA05E0 },
   "WL3": { uid: 0x10001EF0, flashStart: 0x10040000 },
 };

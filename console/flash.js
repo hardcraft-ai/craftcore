@@ -311,7 +311,45 @@ const pic32cm = {
   write(t, addr, data) { return this.command(t, 0x04, addr, 'write', [[addr, words(data)]]); },
 };
 
-export const DRIVERS = { nrf52, stm32f0, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+// STM32H5: FLASH, its non-secure registers. Two banks of 8 kB sectors; what is written goes in by 16 bytes, once each
+// between erases.
+const stm32h5 = {
+  async start(t) {
+    await until(t, FLASH + 0x20, 0xb, 0, 'start');
+    if ((await t.read32(FLASH + 0x50)) >>> 31) throw new Error('the banks of the flash are swapped (option SWAP_BANK): not written from here');
+    if ((await t.read32(FLASH + 0x28)) & 1) {
+      await t.write32(FLASH + 0x04, 0x45670123);
+      await t.write32(FLASH + 0x04, 0xcdef89ab);
+      if ((await t.read32(FLASH + 0x28)) & 1) throw new Error('the flash stays locked');
+    }
+    await t.write32(FLASH + 0x30, 0xff0000);                 // old errors cleared
+  },
+  async end(t, what, addr) {
+    await until(t, FLASH + 0x20, 0xb, 0, what);
+    const bad = (await t.read32(FLASH + 0x20)) & 0xfe0000;
+    await t.write32(FLASH + 0x30, 0xff0000);
+    await t.write32(FLASH + 0x28, 0);
+    if (bad) throw new Error(`flash ${bad & 0x20000 ? 'write protected' : `error 0x${bad.toString(16)}`} at 0x${addr.toString(16)}`);
+  },
+  async erase(t, page) {
+    const n = (page - t.chip.flash) / t.chip.page, bank = t.chip.flashSize / t.chip.page / 2;
+    const cr = (4 | (n % bank) << 6 | (n >= bank ? 1 << 31 : 0)) >>> 0;
+    await this.start(t);
+    await t.write32(FLASH + 0x28, cr);
+    await t.write32(FLASH + 0x28, (cr | 0x20) >>> 0);
+    await this.end(t, 'erase', page);
+  },
+  async write(t, addr, data) {
+    const w = words(data);
+    while (w.length & 3) w.push(0xffffffff);
+    await this.start(t);
+    await t.write32(FLASH + 0x28, 2);
+    await t.write(addr, w);
+    await this.end(t, 'write', addr);
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, stm32h5, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;

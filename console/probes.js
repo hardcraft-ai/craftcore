@@ -10,14 +10,16 @@
 //   const list = await probes.fill(select, { prefer: /^EFR32MG22/, reset }); // the options; the one to use first chosen
 //   const d = list[+select.value];                                        // undefined: "Another probe…"
 //   const d = await probes.choose({ board, pick: select.value });         // the browser's own chooser, from a click
+//   const probe = await probes.open(d);                                   // by what it speaks: for swd.js
 //   probes.watch(refresh);                                                // called when a probe comes or goes
 //   probes.info(d) -> { key, serial, kind, chip, name, hidden, label }
 //   probes.remember(d, { chip, runs }); probes.setName(d, name, hidden); probes.used(d)
 
 import { FILTERS as JLINK } from './jlink.js';
 import { FILTERS as DAP, HID_FILTERS } from './cmsisdap.js';
+import { FILTERS as STLINK } from './stlink.js';
 
-export const FILTERS = [...JLINK, ...DAP];
+export const FILTERS = [...JLINK, ...DAP, ...STLINK];
 const STORE = 'craftcore.devices', LAST = 'craftcore.probe';
 
 const all = () => { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } };
@@ -41,6 +43,7 @@ export const KINDS = [
   { vid: 0x03eb, pid: 0x2175, kind: 'Curiosity Nano' },
   { vid: 0x03eb, kind: 'Microchip probe' },
   { vid: 0x1fc9, kind: 'NXP probe' },
+  { vid: 0x0483, kind: 'ST-LINK on a Nucleo or Discovery' },
   { vid: 0x0451, kind: 'XDS110 on a LaunchPad' },
   { vid: 0x1209, kind: 'open-hardware probe' },
 ];
@@ -52,21 +55,21 @@ export function kindOf(d) {
 // What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
 // shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
 export const KIT_PROBE = { efr32mg22: 'J-Link OB', efr32mg24: 'J-Link Pro OB', simg301: 'J-Link OB', nrf52dk: 'J-Link', cc2652: 'XDS110', max32657: 'J-Link',
-  same51_cnano: 'nEDBG CMSIS-DAP', pic32cm_cnano: 'nEDBG CMSIS-DAP' };
+  same51_cnano: 'nEDBG CMSIS-DAP', pic32cm_cnano: 'nEDBG CMSIS-DAP', nucleo_h563zi: 'STLINK-V3' };
 const OVER_HID = ['same51_cnano', 'pic32cm_cnano'];            // kits whose probe is reached over HID, in a chooser of its own
 const KIT_MORE = {
   nrf52dk: ' Other J-Links show as “J-Link” too: when there are several, pick one, and the page says which chip it found.',
 };
 // Said when a probe picked for a dev kit finds no chip: it may be another probe of the same name
 export function notTheKit(board, d) {
-  if (!KIT_PROBE[board] || /on a (dev kit|LaunchPad)$|^Curiosity/.test(kindOf(d))) return '';
+  if (!KIT_PROBE[board] || /on a (dev kit|LaunchPad|Nucleo)|^Curiosity/.test(kindOf(d))) return '';
   return ` This ${d.productName || 'probe'} (${serialOf(d)}) is a probe of its own, not the kit's: choose “Another probe…” and pick another “${KIT_PROBE[board]}” in the browser's list.`;
 }
 export function chooserHint(board) {
   const name = KIT_PROBE[board];
   return name
     ? `In the browser's list pick “${name}”: the kit's own probe. Other names there are other probes or boards.${KIT_MORE[board] || ''}`
-    : `In the browser's list pick your probe: a J-Link, or a CMSIS-DAP probe (a Debug Probe, a Pico as a probe).`;
+    : `In the browser's list pick your probe: a J-Link, an STLINK-V3, or a CMSIS-DAP probe (a Debug Probe, a Pico as a probe).`;
 }
 
 export function info(d) {
@@ -93,7 +96,7 @@ export async function list({ prefer } = {}) {
   return (await navigator.usb.getDevices())
     .filter((d) => FILTERS.some((f) => d.vendorId === f.vendorId))
     .filter((d) => !HID_FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId))
-    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|XDS110|probe/i.test(d.productName ?? ''))   // not a Pico board
+    .filter((d) => d.vendorId === 0x1366 || /CMSIS-DAP|DAPLink|XDS110|ST-?LINK|probe/i.test(d.productName ?? ''))   // not a Pico board
     .concat(hid.filter((d) => HID_FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId)))
     .sort((a, b) => score(b) - score(a));
 }
@@ -121,6 +124,11 @@ export async function choose({ board, pick } = {}) {
   const [d] = await navigator.hid.requestDevice({ filters: HID_FILTERS });
   if (!d) throw new DOMException('no device chosen', 'NotFoundError');
   return d;
+}
+
+export async function open(d) {
+  const m = await (d.vendorId === 0x1366 ? import('./jlink.js') : d.vendorId === 0x0483 ? import('./stlink.js') : import('./cmsisdap.js'));
+  return m.open(d);
 }
 
 export function watch(refresh) {
