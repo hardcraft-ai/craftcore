@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Which pins reach which parts of the stm32h563z; written by tools/pins.py from ST's open pin data
+// Which pins reach which parts of the stm32h563z; written by fw-stm32h5/tools/pins.py from ST's open pin data
 // { the pin, its alternate function, the number of the part, the line or channel }
 static const struct route uart_pins[] = {       // 0 TX, 1 RX
     { PA( 0),  8,  4,  0 },

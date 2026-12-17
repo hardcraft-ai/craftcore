@@ -349,12 +349,53 @@ const stm32h5 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, stm32h5, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+// STM32G0: FLASH. Pages of 2 kB, written by 8 bytes, once each between erases. One bank: not for an STM32G0B1.
+const stm32g0 = {
+  async start(t) {
+    await until(t, FLASH + 0x10, 0x50000, 0, 'start');
+    if ((await t.read32(FLASH + 0x14)) >>> 31) {
+      await t.write32(FLASH + 0x08, 0x45670123);
+      await t.write32(FLASH + 0x08, 0xcdef89ab);
+      if ((await t.read32(FLASH + 0x14)) >>> 31) throw new Error('the flash stays locked');
+    }
+    await t.write32(FLASH + 0x10, 0xc3fb);                   // old errors cleared
+  },
+  async end(t, what, addr) {
+    await until(t, FLASH + 0x10, 0x50000, 0, what);
+    const bad = (await t.read32(FLASH + 0x10)) & 0x3fa;
+    await t.write32(FLASH + 0x10, 0xc3fb);
+    await t.write32(FLASH + 0x14, 0);
+    if (bad) throw new Error(`flash ${bad & 0x10 ? 'write protected' : `error 0x${bad.toString(16)}`} at 0x${addr.toString(16)}`);
+  },
+  async erase(t, page) {
+    const cr = 2 | ((page - t.chip.flash) / t.chip.page) << 3;
+    await this.start(t);
+    await t.write32(FLASH + 0x14, cr);
+    await t.write32(FLASH + 0x14, cr | 0x10000);
+    await this.end(t, 'erase', page);
+  },
+  async write(t, addr, data) {
+    const w = words(data);
+    if (w.length & 1) w.push(0xffffffff);
+    await this.start(t);
+    await t.write32(FLASH + 0x14, 1);
+    await t.write(addr, w, 2, true, 130);                    // 8 bytes take some 85 µs: idle clocks for them (at 4 MHz)
+    await this.end(t, 'write', addr);
+  },
+  // A chip whose flash was empty when it got its power starts its ROM at a reset, until this says otherwise
+  async done(t) {
+    const acr = await t.read32(FLASH);
+    if (acr & 0x10000) await t.write32(FLASH, (acr & ~0x10000) >>> 0);
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;
   if (!d) throw new Error(`no flash writing for ${t.chip.name} yet`);
   if (!d.erase) throw new Error(`${t.chip.name}: its flash is erased a region at a time, as a program is written`);
+  await t.halt();                                           // a program running from the flash would hold the bus
   for (let a = from & ~(page - 1); a < to; a += page) await d.erase(t, a);
 }
 
@@ -401,6 +442,7 @@ export async function program(t, pieces, { progress = () => {} } = {}) {
       }
       progress(++done / order.length);
     }
+    await d.done?.(t);
   } catch (e) {
     // Nothing erased yet: the program in the chip is whole, so it runs on. Otherwise the core stays stopped.
     if (!erased && !e.flashErased) { await t.run().catch(() => {}); e.message += ' (nothing was changed, the program runs on)'; }

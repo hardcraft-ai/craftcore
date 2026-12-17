@@ -86,7 +86,7 @@
   <section class="term">
     <div id="code" hidden>
       <div class="bar">
-        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="tiny2040">Tiny 2040</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="efr32mg24">xG24 Pro Kit (EFR32MG24)</option><option value="simg301">SixG301 Explorer Kit (SiMG301)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option><option value="max32657">MAX32657EVKIT</option><option value="same51_cnano">SAM E51 Curiosity Nano</option><option value="pic32cm_cnano">PIC32CM MC00 Curiosity Nano</option><option value="nucleo_h563zi">NUCLEO-H563ZI (STM32H563)</option></select>
+        <select id="board" title="The board to build for"><option value="pico">Pico</option><option value="pico_w">Pico W</option><option value="pico2">Pico 2</option><option value="pico2_w">Pico 2 W</option><option value="tiny2040">Tiny 2040</option><option value="stm32f072">STM32F072</option><option value="stm32f042">STM32F042</option><option value="xiao_nrf52840">XIAO nRF52840</option><option value="efr32mg22">xG22 Explorer Kit (EFR32MG22)</option><option value="efr32mg24">xG24 Pro Kit (EFR32MG24)</option><option value="simg301">SixG301 Explorer Kit (SiMG301)</option><option value="nrf52dk">nRF52 DK (nRF52832)</option><option value="cc2652">CC2652R LaunchPad</option><option value="max32657">MAX32657EVKIT</option><option value="same51_cnano">SAM E51 Curiosity Nano</option><option value="pic32cm_cnano">PIC32CM MC00 Curiosity Nano</option><option value="nucleo_h563zi">NUCLEO-H563ZI (STM32H563)</option><option value="nucleo_g071rb">NUCLEO-G071RB (STM32G071)</option></select>
         <button id="build" title="Compile and link here, in this browser (Ctrl+S)">Build</button>
         <button class="primary" id="buildinstall" title="Build, then write it onto the board on USB (Ctrl+Enter)">Build and install</button>
         <span id="buildinfo"></span>
@@ -162,10 +162,10 @@
 
     <h2>Or with an ST Nucleo</h2>
     <ol>
-      <li>Plug the NUCLEO-H563ZI in by the USB-C socket of its ST-LINK, the one at the end with the jumpers, not the one
-        beside the network socket. With a cable that only charges, its ST-LINK lights up but the board is not in the list.</li>
+      <li>Plug the board in by the USB socket of its ST-LINK. A NUCLEO-G071RB has no other; on a NUCLEO-H563ZI it is the one
+        at the end with the jumpers, not the one beside the network socket. With a cable that only charges, its ST-LINK lights up but the board is not in the list.</li>
       <li>Press <b>Install on a Nucleo</b>. The browser asks twice, for the board's debugger and for its serial port: both
-        are called <i>STLINK-V3</i>.
+        are called <i>STLINK-V3</i>, or <i>STM32 STLink</i> on the G071RB.
         <div class="row"><button class="primary" id="installnucleo" title="Writes hello through the board's own ST-LINK (WebUSB), and connects to it">Install on a Nucleo</button>
           <span id="nucleopick" class="row" hidden></span></div></li>
       <li>Try <code>++blink 200</code>, <code>++button</code> (the blue one; the black one restarts the board), or just type <code>hi</code>.</li>
@@ -288,13 +288,13 @@ async function gather(line, ms) {
 
 async function openUsb(port, baud) {
   await port.open({ baudRate: baud, bufferSize: 65536 });
-  const writer = port.writable.getWriter();
+  const writer = port.writable.getWriter(), write = (await probesMod()).writing(port, writer);
   const reader = port.readable.getReader();
   const dec = new TextDecoder();
   let closing = false;
   const l = {
     kind: 'usb', port,
-    write: (t) => writer.write(enc.encode(t)),
+    write: (t) => write(enc.encode(t)),
     async close() { closing = true; try { await reader.cancel(); } catch {} reader.releaseLock(); writer.releaseLock(); try { await port.close(); } catch {} },
   };
   l.done = (async () => {
@@ -662,7 +662,7 @@ $('installesp').onclick = () => installEsp(async (chip) => {
 
 // ---------------------------------------------------------------- a board with a debugger of its own: through that, and then its serial port
 const NANO = { name: 'Curiosity Nano', vid: 0x03eb, pids: [0x2175], hid: true, pick: 'nanopick', boards: { 'SAM E51': 'same51_cnano', 'PIC32CM MC': 'pic32cm_cnano' } };
-const NUCLEO = { name: 'Nucleo', vid: 0x0483, pids: [0x374e, 0x374f, 0x3753, 0x3754], pick: 'nucleopick', boards: { 'STM32H562/563/573': 'nucleo_h563zi' } };
+const NUCLEO = { name: 'Nucleo', vid: 0x0483, pids: [0x374e, 0x374f, 0x3753, 0x3754, 0x374b, 0x3752], pick: 'nucleopick', boards: { 'STM32H562/563/573': 'nucleo_h563zi', 'STM32G07x/08x': 'nucleo_g071rb' } };
 $('installnano').onclick = () => installKit(NANO);
 $('installnucleo').onclick = () => installKit(NUCLEO);
 async function installKit(kit) {
@@ -853,7 +853,7 @@ function compiler() {
 const board = () => $('board').value;
 $('board').value = localStorage.getItem('craft-code-board') || 'pico_w';
 // Each family of chips keeps its own code: a Pico's main.c does not build for an STM32
-const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') || b.startsWith('simg') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : b.startsWith('max32') ? 'max32' : b.endsWith('_cnano') ? 'sam' : b.startsWith('nucleo_h5') ? 'stm32h5' : 'pico');
+const family = (b = board()) => (b.startsWith('stm32') ? 'stm32' : b.includes('nrf52') ? 'nrf52' : b.startsWith('efr32') || b.startsWith('simg') ? 'efr32' : b.startsWith('cc26') ? 'cc26x2' : b.startsWith('max32') ? 'max32' : b.endsWith('_cnano') ? 'sam' : b.startsWith('nucleo_h5') ? 'stm32h5' : b.startsWith('nucleo_g0') ? 'stm32g0' : 'pico');
 const codeKey = (b = board()) => (family(b) === 'pico' ? 'craft-code' : `craft-code-${family(b)}`);
 let shownBoard = board();
 $('board').onchange = async () => {

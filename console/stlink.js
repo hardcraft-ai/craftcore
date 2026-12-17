@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// ST's STLINK-V3, as on the newer Nucleo and Discovery boards, over WebUSB: the few commands of its USB protocol that
-// SWD needs. Gives the probe interface swd.js uses (see jlink.js), and memory in whole blocks:
+// ST's STLINK-V3 and ST-LINK/V2-1, as on the Nucleo and Discovery boards, over WebUSB: the few commands of their USB
+// protocol that SWD needs. Gives the probe interface swd.js uses (see jlink.js), and memory in whole blocks:
 //   probe.transfer(list)                 DP and AP registers one by one
 //   probe.memory.read(ap, addr, words), probe.memory.write(ap, addr, words, size)
 //   probe.connect(), probe.speed(khz), probe.reset(low), probe.state(), probe.close()
@@ -13,12 +13,12 @@
 // has the probe at a time. Its drive and its serial port go on meanwhile.
 
 const VID = 0x0483;
-const V3 = [0x374e, 0x374f, 0x3753, 0x3754];
-export const FILTERS = V3.map((productId) => ({ vendorId: VID, productId }));
+const V3 = [0x374e, 0x374f, 0x3753, 0x3754], V21 = [0x374b, 0x3752];
+export const FILTERS = [...V3, ...V21].map((productId) => ({ vendorId: VID, productId }));
 
 const DEBUG = 0xf2;
 const CMD = { READ32: 0x07, WRITE32: 0x08, EXIT: 0x21, ENTER: 0x30, STATUS: 0x3e, NRST: 0x3c, READ_REG: 0x45, WRITE_REG: 0x46,
-  WRITE16: 0x48, INIT_AP: 0x4b, CLOSE_AP: 0x4c, SET_FREQ: 0x61, GET_FREQ: 0x62 };
+  SPEED_V2: 0x43, WRITE16: 0x48, INIT_AP: 0x4b, CLOSE_AP: 0x4c, SET_FREQ: 0x61, GET_FREQ: 0x62 };
 const SWD = 0xa3;                               // ENTER: SWD, without a reset
 const DP_PORT = 0xffff;
 const OK = 0x80, WAITS = [0x10, 0x14], FAULTS = [0x11, 0x12, 0x15, 0x16, 0x18];
@@ -26,6 +26,8 @@ const WHY = { 0x04: 'no chip answers', 0x09: 'no chip answers', 0x10: 'the chip 
   0x12: 'an access port error', 0x18: 'the bus refused an access', 0x14: 'the chip keeps it waiting', 0x15: 'a debug port fault', 0x16: 'a debug port error' };
 // CSW 31..8 of the memory accesses: privileged data, past the chip's cache (which refuses the factory's data beside the flash)
 const PROT = [0x00, 0x00, 0x23];
+// A V2-1's speeds: kHz and the number that asks for each
+const SPEEDS_V2 = [[4000, 0], [1800, 1], [1200, 2], [950, 3], [480, 7], [240, 15], [125, 31], [100, 40]];
 const BLOCK = 1024;                             // bytes: within the stretch the chip's address counter covers
 
 const le16 = (v) => [v & 0xff, (v >>> 8) & 0xff];
@@ -66,9 +68,17 @@ export async function open(device) {
   }
 
   // Which ST-LINK: in an update or a drive mode it takes no debug commands before it has left that
-  const ver = await ask([0xfb], 12);
-  const version = `STLINK-V${ver.getUint8(0)}J${ver.getUint8(2)}M${ver.getUint8(3)}`;
-  if (ver.getUint8(0) !== 3) { await device.close(); throw new Error(`${version}: an STLINK-V3 is needed`); }
+  const v3 = V3.includes(device.productId);
+  let version, prot = PROT;
+  if (v3) {
+    const v = await ask([0xfb], 12);
+    version = `STLINK-V${v.getUint8(0)}J${v.getUint8(2)}M${v.getUint8(3)}`;
+  } else {                                      // one number: 4 bits, 6 and 6
+    const v = (await ask([0xf1], 6)).getUint16(0), j = v >> 6 & 63;
+    version = `ST-LINK V${v >> 12}J${j}M${v & 63}`;
+    if (j < 28) { await device.close(); throw new Error(`${version}: too old a program in the ST-LINK; ST's STSW-LINK007 updates it`); }
+    if (j < 32) prot = [];                      // it does not choose the kind of access yet
+  }
   const mode = (await ask([0xf5], 2)).getUint8(0);
   if (mode === 0) await send([0xf3, 0x07]);
 
@@ -112,7 +122,7 @@ export async function open(device) {
       const out = [];
       while (out.length < words) {
         const a = addr + out.length * 4, n = Math.min(words - out.length, (BLOCK - (a & (BLOCK - 1))) >> 2);
-        const d = await debug(CMD.READ32, [...le32(a), ...le16(n * 4), ap, ...PROT], n * 4);
+        const d = await debug(CMD.READ32, [...le32(a), ...le16(n * 4), ap, ...prot], n * 4);
         await settled(a);
         if (d.byteLength !== n * 4) throw new Error('the ST-LINK gave less than was asked');
         for (let i = 0; i < n; i++) out.push(d.getUint32(i * 4, true));
@@ -125,7 +135,7 @@ export async function open(device) {
       for (let i = 0; i < words.length;) {
         const a = addr + i * step, n = Math.min(words.length - i, (most - (a & (most - 1))) / step);
         const some = words.slice(i, i + n), data = size === 2 ? new Uint32Array(some) : new Uint16Array(some);
-        await send([DEBUG, size === 2 ? CMD.WRITE32 : CMD.WRITE16, ...le32(a), ...le16(n * step), ap, ...PROT]);
+        await send([DEBUG, size === 2 ? CMD.WRITE32 : CMD.WRITE16, ...le32(a), ...le16(n * step), ap, ...prot]);
         await device.transferOut(outEp, data.buffer);
         await settled(a);
         i += n;
@@ -141,6 +151,11 @@ export async function open(device) {
     },
     async wake() { await this.connect(); },
     async speed(khz) {                          // the fastest it has that is no faster
+      if (!v3) {
+        const [, n] = SPEEDS_V2.find(([f]) => f <= khz) ?? SPEEDS_V2.at(-1);
+        await debug(CMD.SPEED_V2, le16(n), 2);
+        return;
+      }
       const r = await debug(CMD.GET_FREQ, [0], 52), all = [];
       for (let i = 0; i < Math.min(r.getUint8(8), 10); i++) all.push(r.getUint32(12 + 4 * i, true));
       const fits = all.filter((f) => f <= khz);

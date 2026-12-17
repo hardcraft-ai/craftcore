@@ -55,7 +55,7 @@ export function kindOf(d) {
 // What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
 // shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
 export const KIT_PROBE = { efr32mg22: 'J-Link OB', efr32mg24: 'J-Link Pro OB', simg301: 'J-Link OB', nrf52dk: 'J-Link', cc2652: 'XDS110', max32657: 'J-Link',
-  same51_cnano: 'nEDBG CMSIS-DAP', pic32cm_cnano: 'nEDBG CMSIS-DAP', nucleo_h563zi: 'STLINK-V3' };
+  same51_cnano: 'nEDBG CMSIS-DAP', pic32cm_cnano: 'nEDBG CMSIS-DAP', nucleo_h563zi: 'STLINK-V3', nucleo_g071rb: 'STM32 STLink' };
 const OVER_HID = ['same51_cnano', 'pic32cm_cnano'];            // kits whose probe is reached over HID, in a chooser of its own
 const KIT_MORE = {
   nrf52dk: ' Other J-Links show as “J-Link” too: when there are several, pick one, and the page says which chip it found.',
@@ -69,7 +69,7 @@ export function chooserHint(board) {
   const name = KIT_PROBE[board];
   return name
     ? `In the browser's list pick “${name}”: the kit's own probe. Other names there are other probes or boards.${KIT_MORE[board] || ''}`
-    : `In the browser's list pick your probe: a J-Link, an STLINK-V3, or a CMSIS-DAP probe (a Debug Probe, a Pico as a probe).`;
+    : `In the browser's list pick your probe: a J-Link, an ST-LINK, or a CMSIS-DAP probe (a Debug Probe, a Pico as a probe).`;
 }
 
 export function info(d) {
@@ -129,6 +129,24 @@ export async function choose({ board, pick } = {}) {
 export async function open(d) {
   const m = await (d.vendorId === 0x1366 ? import('./jlink.js') : d.vendorId === 0x0483 ? import('./stlink.js') : import('./cmsisdap.js'));
   return m.open(d);
+}
+
+// How to write to a board's serial port. The one of an ST-LINK/V2-1 (found with its program V2J31M21) passes nothing on any
+// more after a multiple of 16 bytes sent at once, or some 300 or more, until its USB is plugged in anew: there the bytes
+// go in pieces, each a moment after the one before.
+export function writing(port, writer) {
+  const { usbVendorId, usbProductId } = port.getInfo();
+  if (usbVendorId !== 0x0483 || ![0x374b, 0x3752].includes(usbProductId)) return (bytes) => writer.write(bytes);
+  let last = Promise.resolve();
+  return (bytes) => (last = last.catch(() => {}).then(async () => {
+    for (let at = 0; at < bytes.length;) {
+      let n = Math.min(bytes.length - at, 255);
+      if (n % 16 === 0) n--;
+      await writer.write(bytes.subarray(at, at + n));
+      at += n;
+      await new Promise((ok) => setTimeout(ok, 8 + n / 11.52));       // as long as they take at 115200 baud
+    }
+  }));
 }
 
 export function watch(refresh) {

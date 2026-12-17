@@ -35,7 +35,16 @@ class Port:
         self.rest = b""                     # and half a line of a program that restarted in the middle of it
 
     def ask(self, line, wait=3.0, until=lambda s: False):
-        os.write(self.fd, line.encode() + b"\n")
+        data = line.encode() + b"\n"
+        # The serial port of an ST-LINK/V2-1 stops for good at a multiple of 16 bytes sent at once, and at some 300 or more
+        while data:
+            n = min(len(data), 255)
+            if n % 16 == 0:
+                n -= 1
+            os.write(self.fd, data[:n])
+            data = data[n:]
+            if data:
+                time.sleep(0.008 + n / 11520)
         lines, end = [], time.monotonic() + wait
         while time.monotonic() < end:
             if select.select([self.fd], [], [], 0.05)[0]:
