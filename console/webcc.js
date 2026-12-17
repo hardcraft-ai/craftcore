@@ -333,7 +333,7 @@ function apart(parts) {
 async function pack(meta, fs, app, base, parts) {
   if (meta.chip === 'cc26x2') return { base, ...apart(parts) };
   if (meta.chip === 'stm32') return { bin: app, base };                  // for DFU: the program and where it goes
-  if (meta.chip === 'efr32' || meta.chip === 'max32' || meta.chip === 'sam' || meta.chip === 'stm32h5') return { bin: app, base };   // for the debug probe: the same
+  if (meta.chip === 'efr32' || meta.chip === 'max32' || meta.chip === 'sam' || meta.chip === 'stm32h5' || meta.chip === 'stm32g0') return { bin: app, base };   // for the debug probe: the same
   if (meta.chip === 'nrf52') return base ? { bin: app, base, uf2: uf2([[base, app]], FAMILY.nrf52, 0) }  // the bootloader's serial DFU, or its drive
                                          : { bin: app, base };     // from 0, no bootloader (the nRF52 DK): for the debug probe
   // a board without the update bootloader: the program alone
@@ -350,7 +350,7 @@ async function pack(meta, fs, app, base, parts) {
 
 // ---------------------------------------------------------------- to run from RAM
 // The chips a debug probe can start a program in RAM on: an interrupt table that can be moved there (VTOR)
-const RAM_CHIPS = ['efr32', 'cc26x2', 'nrf52', 'max32', 'sam', 'stm32h5'];
+const RAM_CHIPS = ['efr32', 'cc26x2', 'nrf52', 'max32', 'sam', 'stm32h5', 'stm32g0'];
 // The linker script with the program in the first three quarters of the RAM, its data and stack in the last, as
 // common/ramrun.cmake does it
 function ramScript(text) {
