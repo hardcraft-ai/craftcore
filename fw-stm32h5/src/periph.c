@@ -184,7 +184,7 @@ int craft_hal_spi_open(int sck, int mosi, int miso) {
     return -1;
 }
 void craft_hal_spi_close(int n) {
-    spi[n]->CR1 = 0;
+    spi[n]->CR1 = SPI_CR1_SSI;                                      // off; without SSI it would take itself for a second controller
     spi_clock(n, false);
     spi_taken &= (uint8_t)~(1 << n);
 }
