@@ -46,9 +46,9 @@ With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM, to try a change
 On a NUCLEO-H563ZI, through its own ST-LINK with the console's code, run in Node: hello written to flash (11 kB in
 0.2 s), the whole 2 MB flash in 8.9 s, again with only the changed blocks, both banks of the flash and the border
 between them, and a program run from RAM; built by the browser's compiler too. hello's commands over the serial port
-and the three LEDs; inputs with pull-ups and pull-downs, edges, the timer, PWM from 50 Hz to 100 kHz, the ADC against
+the three LEDs and the button; inputs with pull-ups and pull-downs, edges, the timer, PWM from 50 Hz to 100 kHz, the ADC against
 the chip's own DAC (within 0.5 %), a UART looped back inside the chip at 1200 to 10 000 000 baud, SPI looped back to
 50 MHz and its four modes, a module loaded and taken out, the watchdog restarting a core left in a loop and one
 stopped by a fault.
 
-Not tested: I2C and SPI with a device, the button pressed, ADC2, the low-power modes.
+Not tested: I2C and SPI with a device, ADC2, the low-power modes.

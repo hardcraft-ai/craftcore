@@ -21,7 +21,7 @@ was asked.
 
 - PB0 (green LED), PD8 and PD9 (the serial port), PA13 and PA14 (the debug port) are refused by `craft_pin()`.
 - PF4 (yellow LED) and PG4 (red LED): usable, and lit when high.
-- PC13: the blue button, high when pressed.
+- PC13: the blue button, high when pressed. The black one is the reset.
 - PA1, PA2, PA7, PB15, PC1, PC4, PC5, PG11, PG13 go to the network chip.
 - PA11 and PA12 are the second USB-C socket, the chip's own; PA4 measures that socket's supply through a divider, so it
   is no good as an analog output.
