@@ -12,12 +12,13 @@
 # craft_init() once and craft_poll() for ever.
 #
 #   CRAFT_BOARD   feather_esp32s3 (the default): Adafruit's ESP32-S3 Feather; maker_esp32: Cytron's
-#                 Maker ESP32; esp32s3 or esp32: any board with the chip, no LED
+#                 Maker ESP32; xiao_esp32c3, xiao_esp32c6: Seeed's XIAO boards (their LEDs are left alone);
+#                 esp32s3, esp32, esp32c3 or esp32c6: any board with the chip, no LED
 #
 # craft_images() adds <project>-full.bin (bootloader, partition table and program, for the first installation at
 # address 0, or 0x1000 on an ESP32) and <project>.fw (the program alone, for ++fw).
 set(CRAFTCORE_ESP32 ${CMAKE_CURRENT_LIST_DIR})
-set(CRAFT_BOARD "feather_esp32s3" CACHE STRING "feather_esp32s3, maker_esp32, esp32s3 or esp32")
+set(CRAFT_BOARD "feather_esp32s3" CACHE STRING "feather_esp32s3, maker_esp32, xiao_esp32c3, xiao_esp32c6, esp32s3, esp32, esp32c3 or esp32c6")
 set(CRAFT_LED "")
 if(CRAFT_BOARD STREQUAL "feather_esp32s3")
     set(CRAFT_CHIP esp32s3)
@@ -25,10 +26,14 @@ if(CRAFT_BOARD STREQUAL "feather_esp32s3")
 elseif(CRAFT_BOARD STREQUAL "maker_esp32")
     set(CRAFT_CHIP esp32)
     set(CRAFT_LED 2)
-elseif(CRAFT_BOARD STREQUAL "esp32s3" OR CRAFT_BOARD STREQUAL "esp32")
+elseif(CRAFT_BOARD STREQUAL "xiao_esp32c3")
+    set(CRAFT_CHIP esp32c3)
+elseif(CRAFT_BOARD STREQUAL "xiao_esp32c6")
+    set(CRAFT_CHIP esp32c6)
+elseif(CRAFT_BOARD MATCHES "^esp32(s3|c3|c6)?$")
     set(CRAFT_CHIP ${CRAFT_BOARD})
 else()
-    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: feather_esp32s3, maker_esp32, esp32s3 or esp32")
+    message(FATAL_ERROR "CRAFT_BOARD ${CRAFT_BOARD}: feather_esp32s3, maker_esp32, xiao_esp32c3, xiao_esp32c6, esp32s3, esp32, esp32c3 or esp32c6")
 endif()
 if(NOT CRAFT_VERSION)
     message(FATAL_ERROR "set(CRAFT_VERSION x.y.z) before craftcore.cmake")

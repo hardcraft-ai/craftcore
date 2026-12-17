@@ -122,7 +122,7 @@ bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty) {
 
 // ---- UART1 and 2
 
-static intr_handle_t uart_intr[2];
+static intr_handle_t uart_intr[CRAFT_UARTS];        // UART1 on, UART0 being the chip's own
 
 static void uart_in(void *arg) {
     const int u = (int)(intptr_t)arg;
@@ -137,7 +137,8 @@ static void uart_in(void *arg) {
 }
 
 int craft_hal_uart_open(int tx, int rx, uint32_t baud) {
-    int u = !uart_intr[0] ? 0 : !uart_intr[1] ? 1 : -1;
+    int u = -1;
+    for (int i = CRAFT_UARTS - 1; i >= 0; i--) if (!uart_intr[i]) u = i;
     if (u < 0) return -1;
     const uart_port_t n = (uart_port_t)(u + 1);
     uart_dev_t *hw = UART_LL_GET_HW(u + 1);
