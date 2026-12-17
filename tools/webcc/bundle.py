@@ -238,6 +238,7 @@ boot = os.path.join(B, "craft-boot.bin")
 meta = {
     "board": a.board, "target": a.target,
     "chip": "stm32" if "CRAFT_SYSMEM" in defines else "nrf52" if "CRAFT_APP" in defines
+            else "stm32h5" if "fw-stm32h5" in defines.get("CRAFT_FW", "")
             else "sam" if "fw-sam" in defines.get("CRAFT_FW", "")
             else "efr32" if "CRAFT_CHIP_HEADER" in defines
             else "cc26x2" if "fw-cc26x2" in defines.get("CRAFT_FW", "")
