@@ -19,7 +19,10 @@
 <header class="bar">
   <a class="merkki" href="https://github.com/hardcraft-ai/craftcore" title="craftcore on GitHub">craftcore <small>IDE</small></a>
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
-  <select id="board" title="The board this project is built for (kept in its craft.json)"></select>
+  <select id="buildsel" title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
+  <select id="board" title="The board this build is for (kept in its build.toml)"></select>
+  <button id="connect" title="Plug a board in and press this: the page finds which board it is and opens the project's build for it, or the board's demo">Connect a device</button>
+  <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
   <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Build and write</button>
@@ -65,18 +68,25 @@
       </div>
       <div id="tervetuloa">
         <h1>Firmware for a small board, in the browser.</h1>
-        <p>A project is a few C files on <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>. The page builds them with clang
+        <p>A project is one program (<code>app/</code>) on <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>, with a build for each
+          piece of hardware it runs on (<code>builds/</code>): a board, and the modules wired to it. The page builds them with clang
           for the project's board in under a second, writes the program onto the board over USB, and talks to it on its serial port.
           Claude, on your own Anthropic key, can write, build and try it with you.</p>
+        <ol class="askeleet">
+          <li>Plug the board in with its USB cable.</li>
+          <li>Press <b>Connect a device</b> and choose its port: the page finds which board it is and opens its demo.</li>
+          <li>Change the program, and press <b>Build and write</b>.</li>
+        </ol>
         <div class="rivi">
-          <button class="paa" id="wnew">New project</button>
+          <button class="paa" id="wconnect">Connect a device</button>
+          <button id="wnew">New project</button>
           <button id="wfolder">Open a folder on the disk</button>
         </div>
         <ul>
           <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
           <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
             Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through the debugger on the board: Silicon Labs' xG22 Explorer Kit, xG24 Pro Kit and SixG301 Explorer Kit, Nordic's nRF52 DK, TI's CC2652R LaunchPad, Analog Devices' MAX32657EVKIT, Microchip's SAM E51 and PIC32CM MC00 Curiosity Nano, and ST's NUCLEO-H563ZI and NUCLEO-G071RB.
+          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through the debugger on the board: Silicon Labs' xG22 Explorer Kit, xG24 Pro Kit and SixG301 Explorer Kit, Nordic's nRF52 DK, TI's CC2652R LaunchPad, Analog Devices' MAX32657EVKIT, Microchip's SAM E51 and PIC32CM MC00 Curiosity Nano, and ST's NUCLEO-H563ZI and NUCLEO-G071RB; Espressif's chips on Cytron's Maker ESP32, Adafruit's ESP32-S3 Feather and Seeed's XIAO ESP32-C3 and ESP32-C6.
             Chrome or Edge on a computer (WebUSB and Web Serial).</li>
         </ul>
         <p id="reopen" hidden></p>
@@ -136,6 +146,25 @@
   </form>
 </dialog>
 
+<dialog id="devdlg">
+  <form method="dialog">
+    <h3 id="devtitle">The device</h3>
+    <p id="devwhy" class="huom"></p>
+    <label id="devpicklabel">Which board is it? <select id="devpick"></select></label>
+    <p id="devwhat"></p>
+    <div class="rivi" id="devbuttons"></div>
+  </form>
+</dialog>
+
+<dialog id="builddlg">
+  <form method="dialog">
+    <h3>A new build</h3>
+    <p class="huom">The same program on other hardware: a board of its own, and later the modules wired to it.</p>
+    <label>Board <select id="buildboard"></select></label>
+    <div class="rivi"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="paa">Add</button></div>
+  </form>
+</dialog>
+
 <dialog id="probedlg">
   <form method="dialog">
     <h3>This probe</h3>
@@ -152,6 +181,8 @@ import * as pfs from '../projfs.js';
 import { install, method } from '../install.js';
 import * as probes from '../probes.js';
 import * as wiring from '../wiring.js';
+import * as prj from '../project.js';
+import * as ident from '../identify.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -184,7 +215,7 @@ const BOARDS = [
   { id: 'xiao_esp32c6', name: 'Seeed XIAO ESP32-C6', chip: 'esp32c6' },
 ];
 const boardOf = (id) => BOARDS.find((b) => b.id === id) || BOARDS[1];
-for (const sel of [$('board'), $('newboard')]) sel.replaceChildren(...BOARDS.map((b) => new Option(b.name, b.id)));
+for (const sel of [$('board'), $('newboard'), $('buildboard'), $('devpick')]) sel.replaceChildren(...BOARDS.map((b) => new Option(b.name, b.id)));
 $('newboard').value = localStorage.getItem('craft-ide.board') || 'pico_w';
 
 // ------------------------------------------------------------------ the output
@@ -219,6 +250,8 @@ if (!navigator.usb || !navigator.serial) log('This page writes boards over WebUS
 // ------------------------------------------------------------------ the editor and the open files
 const editor = cedit($('src'), { gutter: true });
 let proj = null, board = 'pico_w';
+let desc = { layout: 'empty', builds: [] }, build = null;   // what the project is (project.js), and the build in use
+const projectLayout = () => desc.layout === 'project';
 const files = new Map();     // path -> { text, saved, sel, scroll }   (the files open in tabs)
 let current = null, diagnostics = [];
 const dirty = (f) => f.text !== f.saved;
@@ -320,7 +353,7 @@ $('src').addEventListener('input', () => {
   files.get(current).text = $('src').value;
   built = null;
   clearTimeout(typing);
-  typing = setTimeout(() => { drawTabs(); drawTree(); if (current === 'wiring.toml') wiringRefresh(); }, 150);
+  typing = setTimeout(() => { drawTabs(); drawTree(); if (current === wiringPath()) wiringRefresh(); }, 150);
 });
 $('src').addEventListener('keydown', (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
@@ -383,8 +416,10 @@ async function deleteFile(path) {
 // wiring.toml says which module pin goes to which board pin; the view draws it, checks it, and keeps board_pins.h
 // (the pins as C constants) in step. Changes go into the editor like any other, saved when the user saves.
 let wview = false, wstate = null, wfull = false;
-const WIRING = 'wiring.toml';
-const hasWiring = () => listed.includes(WIRING) || files.has(WIRING);
+// in a project the wiring is the build's own (builds/<build>/wiring.toml); in a project of the old layout, at the top
+const wiringPath = () => (projectLayout() && build ? prj.wiringFile(build) : 'wiring.toml');
+const inBuild = (name) => (projectLayout() && build ? prj.buildDir(build) + name : name);
+const hasWiring = () => listed.includes(wiringPath()) || files.has(wiringPath());
 const moduleOf = (id) => wiring.moduleFrom(id, { read: (p) => fileText(p) });
 function hideWiring() { if (!wview) return; wview = false; $('wview').hidden = true; drawTabs(); }
 async function showWiring() {
@@ -410,7 +445,7 @@ function wiringRefresh() { return (wbusy = wbusy.then(wiringDraw, wiringDraw)); 
 async function wiringDraw() {
   if (!proj) return;
   const box = $('wsvg'), tila = $('wtila');
-  const text = hasWiring() ? await fileText(WIRING).catch(() => null) : null;
+  const text = hasWiring() ? await fileText(wiringPath()).catch(() => null) : null;
   if (text == null) {
     wstate = null;
     const ctrl = wiring.CONTROLLER[board];
@@ -419,7 +454,7 @@ async function wiringDraw() {
     if (ctrl) {
       d.innerHTML = '<p>No wiring yet. Start one, then add the modules on jumper wires: the page picks the pins, draws the wires and writes their pins into <code>board_pins.h</code> for the program.</p>';
       const b = document.createElement('button'); b.className = 'paa'; b.textContent = 'Start the wiring';
-      b.onclick = async () => { await setText(WIRING, wiring.start(ctrl, { title: proj.name })); await wiringRefresh(); };
+      b.onclick = async () => { await setText(wiringPath(), wiring.start(ctrl, { title: proj.name })); await wiringRefresh(); };
       d.append(b);
     } else d.innerHTML = `<p>ModuleCraft has no description of the ${boardOf(board).name} yet, and wiring needs one: for now a Raspberry Pi Pico, a Pico W or a Nordic nRF52 DK.</p>`;
     box.append(d);
@@ -447,9 +482,9 @@ async function wiringDraw() {
   $('wremove').replaceChildren(new Option('− remove…', ''), ...Object.values(wstate.parts).filter((p) => p.id !== wstate.ctrl)
     .map((p) => new Option(`${p.label || p.m.name} (${p.m.name})`, p.id)));
   // board_pins.h follows wiring.toml
-  const hp = wstate.build.pins_header || 'board_pins.h';
+  const hp = inBuild(wstate.build.pins_header || 'board_pins.h');
   const now = await fileText(hp).catch(() => null);
-  if (now !== wstate.header) { await setText(hp, wstate.header); log(`${hp} follows ${WIRING} (in the editor, not saved yet)`, 'i'); }
+  if (now !== wstate.header) { await setText(hp, wstate.header); log(`${hp} follows ${wiringPath()} (in the editor, not saved yet)`, 'i'); }
 }
 let catalogueFill = null;    // one fill at a time: a click raises both pointerdown and focus
 function fillCatalogue() {
@@ -470,17 +505,17 @@ async function fillCatalogueNow() {
 $('wadd').addEventListener('focus', fillCatalogue);
 $('wadd').addEventListener('pointerdown', fillCatalogue);
 async function wiringAdd(id, label) {
-  const text = await fileText(WIRING);
+  const text = await fileText(wiringPath());
   const w = await wiring.resolve(text, { module: moduleOf });
   const m = await moduleOf(id);
   const next = wiring.add(text, w, m, { label });
-  await setText(WIRING, next);
+  await setText(wiringPath(), next);
   await wiringRefresh();
   return next;
 }
 async function wiringRemove(pid) {
-  const text = await fileText(WIRING);
-  await setText(WIRING, wiring.remove(text, pid));
+  const text = await fileText(wiringPath());
+  await setText(wiringPath(), wiring.remove(text, pid));
   await wiringRefresh();
 }
 $('wadd').onchange = async () => {
@@ -494,7 +529,7 @@ $('wremove').onchange = async () => {
   const pid = $('wremove').value; $('wremove').value = '';
   if (pid) try { await wiringRemove(pid); } catch (e) { log('wiring: ' + e.message, 'e'); }
 };
-$('wsrc').onclick = () => openFile(WIRING);
+$('wsrc').onclick = () => openFile(wiringPath());
 $('wfit').onclick = () => { wfull = !wfull; $('wfit').textContent = wfull ? 'fit' : 'full size'; $('wsvg').classList.toggle('koko', wfull); };
 
 // ------------------------------------------------------------------ projects
@@ -506,22 +541,57 @@ async function listProjects(selectId) {
   if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
   return all;
 }
-async function useProject(p) {
+// The builds of the project in the list beside it; the one in use chosen
+function drawBuilds() {
+  const sel = $('buildsel');
+  sel.hidden = !proj || !projectLayout();
+  if (sel.hidden) return;
+  sel.replaceChildren(...desc.builds.map((b) => new Option(`${b.id}${b.board ? '' : ' (no board)'}`, b.id)), new Option('New build…', '+new'));
+  sel.value = build || '';
+}
+async function useBuild(id, { quiet = false } = {}) {
+  const b = desc.builds.find((x) => x.id === id) || desc.builds[0];
+  build = b ? b.id : null;
+  board = boardOf((b && b.board) || localStorage.getItem('craft-ide.board') || 'pico_w').id;
+  $('board').value = board;
+  built = null; $('dl').hidden = true; wstate = null;
+  if (proj && build) localStorage.setItem('craft-ide.build.' + proj.id, build);
+  drawBuilds(); updateMethod(); drawTabs();
+  if (wview) wiringRefresh();
+  if (!target) probeRefresh(true);
+  if (!quiet && proj) status(`${proj.name} · ${build} · ${boardOf(board).name}`);
+}
+async function useProject(p, { build: want } = {}) {
   if (anyDirty() && !confirm('Some files have changes that are not saved. Leave them?')) { $('projsel').value = proj ? proj.id : ''; return; }
   proj = p; files.clear(); current = null; diagnostics = []; built = null; wstate = null; hideWiring();
   localStorage.setItem('craft-ide.project', p.id);
-  const s = await p.settings();
-  board = boardOf(s.board || localStorage.getItem('craft-ide.board') || 'pico_w').id;
-  $('board').value = board;
+  desc = await prj.describe(p);
+  // a project of the old layout (files at the top, craft.json): in the browser it is converted at once; a folder on
+  // the disk is someone's own files, so the page asks first
+  if (desc.layout === 'flat' && (p.where === 'browser' || confirm(`${p.name} is in the old layout (files at the top, craft.json). Move it into the project layout (app/ and builds/)? Nothing is lost: the files move into folders.`))) {
+    try {
+      const r = await prj.convert(p);
+      log(`${p.name}: into the project layout: the program in app/, the build ${r.build} in builds/${r.build}/ (${r.moved} files moved)`, 'i');
+      desc = await prj.describe(p);
+    } catch (e) { log(`${p.name}: could not convert it: ${e.message}`, 'e'); }
+  }
+  if (projectLayout()) {
+    await useBuild(want || localStorage.getItem('craft-ide.build.' + p.id), { quiet: true });
+  } else {
+    build = null; drawBuilds();
+    const s = await p.settings();
+    board = boardOf(s.board || localStorage.getItem('craft-ide.board') || 'pico_w').id;
+    $('board').value = board;
+  }
   $('where').textContent = p.where === 'disk' ? `folder ${p.name} on the disk` : `${p.name}, in this browser`;
   $('zip').hidden = false; $('forget').hidden = false;
   $('tervetuloa').hidden = true;
   await listProjects(p.id);
   await drawTree(true);
-  const first = listed.includes('main.c') ? 'main.c' : listed.find((x) => /\.c$/.test(x)) || listed[0];
+  const first = ['app/main.c', 'main.c'].find((x) => listed.includes(x)) || listed.find((x) => /\.c$/.test(x)) || listed[0];
   if (first) await openFile(first); else drawTabs();
   updateMethod();
-  status(`${p.name} · ${boardOf(board).name}`);
+  status(`${p.name}${build ? ' · ' + build : ''} · ${boardOf(board).name}`);
 }
 async function example(b) {
   status('loading the example…');
@@ -561,7 +631,7 @@ async function newProject() {
       // the example, with the modules' pins at hand
       main = main.replace(/(#include\s+"craft\.h"[^\n]*\n)/, '$1#include "board_pins.h"   // the pins of the modules wired on (made from wiring.toml)\n');
     }
-    const p = await pfs.create($('newname').value, { 'main.c': main, 'craft.json': JSON.stringify({ board: b }, null, 2) + '\n', ...more });
+    const p = await pfs.create($('newname').value, prj.layout($('newname').value.trim(), b, main, more).files);
     localStorage.setItem('craft-ide.board', b);
     await useProject(p);
     if (from) showWiring();
@@ -605,9 +675,24 @@ $('board').onchange = async () => {
   drawTabs();
   if (wview) wiringRefresh();
   if (!proj) return;
-  // the board is the project's own setting, in its craft.json: changed here, so written there
-  try { await proj.setSettings({ ...(await proj.settings()), board }); await drawTree(true); } catch (e) { log('craft.json: ' + e.message, 'e'); }
-  status(`${proj.name} · ${boardOf(board).name}`);
+  // the board is the build's own setting (its build.toml), or in a project of the old layout its craft.json
+  try {
+    if (projectLayout() && build) {
+      const t = await prj.setBoard(proj, build, board, fileText);
+      if (files.has(prj.buildFile(build))) { const f = files.get(prj.buildFile(build)); f.text = f.saved = t; if (current === prj.buildFile(build)) $('src').value = t; }
+      desc = await prj.describe(proj, undefined, fileText);
+      drawBuilds();
+    } else await proj.setSettings({ ...(await proj.settings()), board });
+    await drawTree(true);
+  } catch (e) { log('board: ' + e.message, 'e'); }
+  status(`${proj.name}${build ? ' · ' + build : ''} · ${boardOf(board).name}`);
+};
+$('buildsel').onchange = async () => {
+  const v = $('buildsel').value;
+  if (v !== '+new') return useBuild(v);
+  $('buildsel').value = build || '';
+  const id = await newBuild();
+  if (id) await useBuild(id);
 };
 
 // ------------------------------------------------------------------ the compiler (webcc.js in a worker)
@@ -635,17 +720,28 @@ async function learnHeaders(b) {
   if (cat) editor.learn(cat); else learned.delete(b);
 }
 // what is built: every .c and .h of the project, as the editor has them (changes not saved yet included)
+// in the project layout: app/ and the build's own folder laid over each other, lib/ beside them (project.js); the
+// compiler's file names are taken back to the project's own paths for the errors (srcFrom)
+let srcFrom = {};
 async function sources() {
   keepView();
+  if (projectLayout() && build) {
+    const edited = new Map([...files].map(([p, f]) => [p, f.text]));
+    const r = await prj.sources(proj, listed, build, edited);
+    srcFrom = r.from;
+    return r.files;
+  }
   const out = {};
   for (const p of listed) if (/\.(c|h)$/i.test(p)) out[p] = files.has(p) ? files.get(p).text : await proj.read(p);
   for (const [p, f] of files) if (/\.(c|h)$/i.test(p)) out[p] = f.text;
+  srcFrom = {};
   return out;
 }
 function parseDiagnostics(text) {
   const out = [];
   for (const m of text.matchAll(/^(.+?):(\d+):(\d+): (error|warning|fatal error): (.*)$/gm)) {
-    out.push({ file: m[1], line: +m[2], col: +m[3], kind: m[4] === 'warning' ? 'warning' : 'error', message: m[5] });
+    const name = m[1].replace(/^\/work\//, '');
+    out.push({ file: srcFrom[name] || name, line: +m[2], col: +m[3], kind: m[4] === 'warning' ? 'warning' : 'error', message: m[5] });
   }
   return out;
 }
@@ -764,9 +860,15 @@ async function serialOpen(p, bare = false) {
   return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) }) : greet();
 }
 // a craftcore device answers ++id: then its ++help gives a button for each of its commands
+let lastId = null;     // what the device on the port answered to ++id
 async function greet(id) {
   id ??= await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) });
   craft = !!id && /fw-/.test(id);
+  lastId = craft ? id : null;
+  if (port) {     // what it is, when that is sure without asking
+    const pid = ident.parseId(lastId), f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
+    if (f.board) showDevice(f.board, pid);
+  }
   if (craft) {
     serialState(id.split(',')[0], true);
     const got = []; lineTaps.add(got); await sendRaw('++help'); await wait(600); lineTaps.delete(got);
@@ -811,7 +913,8 @@ async function matchSerial() {
 }
 async function serialClose() {
   const p = port, r = reader, w = writer;
-  closing = true; port = null; writer = null; reader = null; craft = false;
+  closing = true; port = null; writer = null; reader = null; craft = false; lastId = null;
+  $('device').hidden = true;
   for (const x of waiters) { clearTimeout(x.timer); x.ok(null); }
   waiters = [];
   try { await r?.cancel(); } catch {}
@@ -883,6 +986,120 @@ $('line').onkeydown = (ev) => {
   else if (ev.key === 'ArrowDown') { back = Math.min(history.length, back + 1); $('line').value = history[back] || ''; ev.preventDefault(); }
 };
 serialState('closed');
+
+// ------------------------------------------------------------------ connect a device: which board, then its build
+// The user plugs a board in and presses Connect: the browser lists the serial ports and the user picks one (a page
+// cannot open a port of its own accord the first time). The page opens it, asks ++id, and identify.js puts together
+// the port's USB ids, the answer and what this browser remembers of the device. Then: the project's build for that
+// board, a new build for it, or the board's demo as a new project.
+function showDevice(b, id) {
+  const d = $('device');
+  d.textContent = `${boardOf(b).name}${id ? ` · ${id.app} ${id.version}` : ''}`;
+  d.title = id ? `${id.name}, serial ${id.serial}, ${id.fw} ${id.version}` : 'no craftcore program answered on its serial port';
+  d.hidden = false;
+}
+// one dialog: what was found, which board when that is not sure, and what to do: buttons [label, value, main]
+async function devDialog({ title, why, boards, board: b, what, buttons }) {
+  $('devtitle').textContent = title;
+  $('devwhy').textContent = why;
+  const pick = $('devpick');
+  $('devpicklabel').hidden = !boards;
+  if (boards) {
+    pick.replaceChildren(...(boards.length ? boards : BOARDS.map((x) => x.id)).map((id) => new Option(boardOf(id).name, id)));
+    if (b) pick.value = b;
+  }
+  $('devwhat').textContent = what || '';
+  $('devbuttons').replaceChildren(...buttons.map(([label, value, main]) => {
+    const x = document.createElement('button'); x.value = value; x.textContent = label; if (main) x.className = 'paa'; return x;
+  }));
+  $('devdlg').showModal();
+  const answer = await new Promise((ok) => ($('devdlg').onclose = () => ok($('devdlg').returnValue)));
+  return { answer, board: boards ? pick.value : b };
+}
+async function demoProject(b) {
+  const all = await pfs.projects();
+  let name = `${b}-demo`, n = 2;
+  while (all.some((x) => x.name === name)) name = `${b}-demo-${n++}`;
+  const main = await example(b);
+  const p = await pfs.create(name, prj.layout(name, b, main).files);
+  localStorage.setItem('craft-ide.board', b);
+  await useProject(p);
+  return p;
+}
+async function newBuild(b) {
+  if (!proj || !projectLayout()) return null;
+  if (!b) {
+    $('buildboard').value = board;
+    $('builddlg').showModal();
+    const answer = await new Promise((ok) => ($('builddlg').onclose = () => ok($('builddlg').returnValue)));
+    if (answer !== 'ok') return null;
+    b = $('buildboard').value;
+  }
+  const id = await prj.addBuild(proj, listed, b);
+  desc = await prj.describe(proj);
+  await drawTree(true);
+  log(`a new build ${id} for the ${boardOf(b).name}: builds/${id}/build.toml`, 'i');
+  return id;
+}
+let connecting = false;
+async function connectDevice() {
+  if (connecting) return;
+  if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  connecting = true;
+  try {
+    if (!port) {
+      status('choose the board\'s port in the browser\'s list');
+      let p;
+      try { p = await navigator.serial.requestPort(); } catch (e) { status(''); if (e.name !== 'NotFoundError') log('connect: ' + e.message, 'e'); return; }
+      status('asking the device…');
+      await serialOpen(p);
+    } else if (!lastId) await greet();
+    const usb = ident.fromPort(port.getInfo()), id = ident.parseId(lastId);
+    const found = ident.identify({ usb, id });
+    let b = found.board;
+    const why = [`${usb ? usb.what : 'a serial port'}${id ? '' : ': no craftcore program answered (a new board, or one running something else)'}`,
+      ...found.why.slice(usb ? 1 : 0)].join('\n');
+    const has = (x) => projectLayout() && desc.builds.find((y) => y.board === x);
+    if (!b) {
+      // not sure which: the user picks once, kept with the device's serial number
+      const r = await devDialog({ title: 'Which board is it?', why, boards: found.boards, board: found.boards[0],
+        what: id ? 'The page remembers the answer for this device.' : '', buttons: [['Cancel', 'cancel'], ['This one', 'ok', true]] });
+      if (r.answer !== 'ok') { status(''); return; }
+      b = r.board;
+    }
+    if (id) ident.remember(id.serial, { board: b });
+    showDevice(b, id);
+    localStorage.setItem('craft-ide.board', b);
+    // the project's build for this board, when it has one
+    const same = has(b);
+    if (same) {
+      if (same.id !== build) await useBuild(same.id);
+      log(`${boardOf(b).name} connected: the build ${same.id} of ${proj.name}`, 'ok');
+      status(`${boardOf(b).name}: press Build and write`, 'ok');
+      return;
+    }
+    const buttons = [['Cancel', 'cancel']];
+    if (proj && projectLayout()) buttons.push([`Add a build for it to ${proj.name}`, 'build']);
+    buttons.push([`Open its demo`, 'demo', true]);
+    const what = proj && projectLayout()
+      ? `${proj.name} has no build for the ${boardOf(b).name}. Its demo is the board's own example as a new project; a new build makes ${proj.name}'s program for this board too.`
+      : `Its demo is the board's own example, as a new project in this browser: build it, write it, and change it from there.`;
+    const r = await devDialog({ title: boardOf(b).name, why, what, buttons });
+    if (r.answer === 'demo') {
+      const p = await demoProject(b);
+      if (id) ident.remember(id.serial, { project: p.id });
+      log(`${boardOf(b).name}: its demo is open as ${p.name}. Press Build and write to put it on the board.`, 'ok');
+      status('press Build and write', 'ok');
+    } else if (r.answer === 'build') {
+      const nb = await newBuild(b);
+      if (nb) await useBuild(nb);
+      log(`${boardOf(b).name}: the build ${nb} of ${proj.name}. Press Build and write.`, 'ok');
+    } else status('');
+  } catch (e) { log('connect: ' + e.message, 'e'); status('not connected', 'virhe'); }
+  finally { connecting = false; }
+}
+$('connect').onclick = connectDevice;
+$('wconnect').onclick = connectDevice;
 
 // ------------------------------------------------------------------ the debug probe
 // The probes in plain words (probes.js): what chip each was found on, what it is, a name of the user's own; the one
@@ -1022,7 +1239,7 @@ const tools = [
     run: async ({ ms = 2000 }) => { if (!port) throw new Error('the serial port is not open'); return (await taking(lineTaps, () => wait(Math.min(ms, 15000)))).join('\n') || '(nothing)'; } },
   { name: 'board', description: 'The project, its board and how it is written, whether the serial port is open (and what answered ++id), and the debug probe and its chip.',
     input_schema: none, run: async () => JSON.stringify({
-      project: proj && { name: proj.name, where: proj.where }, board: boardOf(board), writes_by: method(boardOf(board).chip, $('viaprobe').checked || !!boardOf(board).probe),
+      project: proj && { name: proj.name, where: proj.where, layout: desc.layout, builds: desc.builds, build }, board: boardOf(board), writes_by: method(boardOf(board).chip, $('viaprobe').checked || !!boardOf(board).probe),
       serial: port ? { open: true, device: $('serialtila').textContent, craftcore: craft } : { open: false },
       probe: target ? { chip: target.chip.name, core: target.core, flash: hex8(target.chip.flash ?? 0), flash_kb: (target.chip.flashSize || 0) / 1024 } : null }) },
   { name: 'wiring', description: 'How the modules are wired to the board (wiring.toml): every wire as a table, the checks, the pins as board_pins.h has them, and the modules ModuleCraft has that can be added (id, name, what).',
@@ -1041,7 +1258,7 @@ const tools = [
       if (!hasWiring()) {
         const ctrl = wiring.CONTROLLER[board];
         if (!ctrl) throw new Error(`ModuleCraft has no description of the ${boardOf(board).name}: no wiring for it yet`);
-        await setText(WIRING, wiring.start(ctrl, { title: proj.name }));
+        await setText(wiringPath(), wiring.start(ctrl, { title: proj.name }));
       }
       await wiringAdd(module, label);
       if (!wview) await showWiring();
@@ -1089,7 +1306,9 @@ async function system() {
   }
   return `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board as a project of a few C files. The page builds every .c of the project with clang in the browser (the project's folder is on the include path), writes the program onto the board over USB, and talks to the board on its serial port.
 
-The board: ${b.name}. ${NOTES[b.id] || NOTES[b.chip]}
+${projectLayout() ? `The project's layout: craft.toml names it; app/ is the program, the same for every build; builds/<build>/ is one way to make the device (build.toml says the board, wiring.toml the modules wired to it, board_pins.h their pins, and a .c or .h there takes the place of the one of app/ with the same name); lib/ holds drivers (#include "lib/x.h"). A build is compiled from app/ and its own folder laid over each other. The builds: ${desc.builds.map((x) => `${x.id} (${x.board})`).join(', ')}; in use now: ${build}. Keep the program in app/ free of one board's pins: those go in the build.
+
+` : ''}The board: ${b.name}. ${NOTES[b.id] || NOTES[b.chip]}
 ${wired}
 craftcore is the program's base: one line protocol on the serial port (++ commands), the device's name and serial number, a watchdog. Keep the craft_device_t, craft_init() and a main loop that calls craft_poll() often: the watchdog restarts a chip that does not. Never block the loop for long: time things with craft_ms(), as the example does.
 
@@ -1124,6 +1343,7 @@ $('aichat-open').onclick = async (ev) => {
 // ------------------------------------------------------------------ start: the project open last time
 (async () => {
   $('src').readOnly = true;
+  $('buildsel').hidden = true;
   const all = await listProjects();
   const last = localStorage.getItem('craft-ide.project'), p = all.find((x) => x.id === last);
   if (!p) return;

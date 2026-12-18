@@ -153,3 +153,12 @@ dialog .rivi { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 .wtyhja { padding: 6vh 8%; background: var(--pinta); color: var(--himmea); height: 100%; box-sizing: border-box; }
 .wtyhja .virhe { color: var(--virhe); font-family: var(--mono); }
 #tabs button.wtab { color: var(--korostus); font-weight: 600; }
+
+/* the device on the serial port, and the steps of the start */
+#device { font: 12.5px/1.3 var(--mono); color: var(--korostus); white-space: nowrap; }
+#device::before { content: "● "; }
+#tervetuloa ol.askeleet { padding-left: 20px; max-width: 44rem; }
+#tervetuloa ol.askeleet li { margin: 4px 0; }
+#tervetuloa #wconnect { font-size: 15px; padding: 8px 16px; }
+dialog .huom { margin: 0; color: var(--himmea); font: 12.5px/1.45 var(--mono); white-space: pre-line; }
+#devbuttons { flex-wrap: wrap; }

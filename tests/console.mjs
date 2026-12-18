@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Hardcraft
+//
+// Tests of the console's project layout (project.js) and device identification (identify.js), in Node: a project
+// in memory stands for the browser's storage.   node tests/console.mjs
+import assert from 'node:assert/strict';
+
+globalThis.localStorage = (() => {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+})();
+const prj = await import('../console/project.js');
+const ident = await import('../console/identify.js');
+
+function memory(name, init = {}) {
+  const f = new Map(Object.entries(init));
+  return {
+    name, files: f,
+    list: async () => [...f.keys()].sort(),
+    read: async (p) => { if (!f.has(p)) throw new Error(`${p}: no such file`); return f.get(p); },
+    bytes: async (p) => f.get(p),
+    write: async (p, t) => { f.set(p, t); },
+    remove: async (p) => { f.delete(p); },
+    rename: async (a, b) => { f.set(b, f.get(a)); f.delete(a); },
+  };
+}
+
+let n = 0;
+const test = async (what, fn) => { await fn(); n++; console.log('ok', what); };
+
+await test('a new project in the layout', async () => {
+  const { files, build } = prj.layout('thermo', 'pico_w', 'int main(void){}\n', { 'wiring.toml': 'w', 'board_pins.h': 'h' });
+  assert.equal(build, 'pico_w');
+  assert.deepEqual(Object.keys(files).sort(), ['app/main.c', 'builds/pico_w/board_pins.h', 'builds/pico_w/build.toml', 'builds/pico_w/wiring.toml', 'craft.toml']);
+  const p = memory('thermo', files);
+  const d = await prj.describe(p);
+  assert.equal(d.layout, 'project');
+  assert.equal(d.name, 'thermo');
+  assert.equal(d.version, '0.1.0');
+  assert.deepEqual(d.builds.map((b) => [b.id, b.board]), [['pico_w', 'pico_w']]);
+});
+
+await test('the old layout is converted, nothing lost', async () => {
+  const p = memory('old', {
+    'craft.json': '{ "board": "maker_esp32" }\n', 'main.c': 'M', 'sensor.c': 'S', 'sensor.h': 'H', 'lib/drv.c': 'D',
+    'wiring.toml': '[build]\npins_header = "pins.h"\n', 'pins.h': 'P', 'README.md': 'R',
+  });
+  assert.equal((await prj.describe(p)).layout, 'flat');
+  const r = await prj.convert(p);
+  assert.equal(r.build, 'maker_esp32');
+  assert.deepEqual(await p.list(), ['README.md', 'app/main.c', 'app/sensor.c', 'app/sensor.h', 'builds/maker_esp32/build.toml',
+    'builds/maker_esp32/pins.h', 'builds/maker_esp32/wiring.toml', 'craft.toml', 'lib/drv.c']);
+  const d = await prj.describe(p);
+  assert.deepEqual(d.builds.map((b) => b.board), ['maker_esp32']);
+});
+
+await test('a build is app/ and its own folder laid over each other, lib/ beside', async () => {
+  const p = memory('x', {
+    'craft.toml': prj.craftToml({ name: 'x' }), 'app/main.c': 'MAIN', 'app/pins.h': 'APP PINS', 'app/sub/a.c': 'A',
+    'lib/sht4x.c': 'L', 'builds/b1/build.toml': 'board = "pico"\n', 'builds/b1/pins.h': 'B1 PINS', 'builds/b2/build.toml': 'board = "pico_w"\n',
+    'notes.txt': 'n',
+  });
+  const r1 = await prj.sources(p, await p.list(), 'b1');
+  assert.deepEqual(r1.files, { 'main.c': 'MAIN', 'pins.h': 'B1 PINS', 'sub/a.c': 'A', 'lib/sht4x.c': 'L' });
+  assert.equal(r1.from['pins.h'], 'builds/b1/pins.h');
+  assert.equal(r1.from['main.c'], 'app/main.c');
+  const r2 = await prj.sources(p, await p.list(), 'b2', new Map([['app/main.c', 'EDITED']]));
+  assert.equal(r2.files['main.c'], 'EDITED');
+  assert.equal(r2.files['pins.h'], 'APP PINS');
+});
+
+await test('builds: added with names of their own, board set in build.toml', async () => {
+  const p = memory('x', prj.layout('x', 'pico_w', 'M').files);
+  const id = await prj.addBuild(p, await p.list(), 'pico_w');
+  assert.equal(id, 'pico_w-2');
+  await prj.setBoard(p, id, 'nucleo_g071rb');
+  const d = await prj.describe(p);
+  assert.deepEqual(d.builds.map((b) => [b.id, b.board]), [['pico_w', 'pico_w'], ['pico_w-2', 'nucleo_g071rb']]);
+});
+
+await test('++id is read', async () => {
+  assert.deepEqual(ident.parseId('hello-6e7ecb, serial 680947E3CF70, fw-esp32 0.1.0'),
+    { name: 'hello-6e7ecb', app: 'hello', serial: '680947E3CF70', fw: 'fw-esp32', version: '0.1.0' });
+  assert.equal(ident.parseId('error: unknown'), null);
+});
+
+await test('a board is found from its port and its answer', async () => {
+  // a Maker ESP32: its CH9102 bridge alone says it
+  const ch = ident.fromPort({ usbVendorId: 0x1a86, usbProductId: 0x55d4 });
+  assert.equal(ident.identify({ usb: ch }).board, 'maker_esp32');
+  // a Nucleo's ST-LINK could be either Nucleo; craftcore's answer tells which
+  const st = ident.fromPort({ usbVendorId: 0x0483, usbProductId: 0x374b });
+  assert.equal(ident.identify({ usb: st }).board, null);
+  assert.deepEqual(ident.identify({ usb: st }).boards, ['nucleo_g071rb', 'nucleo_h563zi']);
+  assert.equal(ident.identify({ usb: st, id: ident.parseId('hello-1a2b3c, serial 0033001D3232, fw-stm32g0 0.1.0') }).board, 'nucleo_g071rb');
+  // a Pico: which of the five is asked once, then known by its serial number
+  const pico = ident.fromPort({ usbVendorId: 0x2e8a, usbProductId: 0x000a });
+  const id = ident.parseId('hello-aa11bb, serial E665385447347D38, fw-pico 0.1.0');
+  assert.equal(ident.identify({ usb: pico, id }).board, null);
+  ident.remember(id.serial, { board: 'pico_w' });
+  assert.equal(ident.identify({ usb: pico, id }).board, 'pico_w');
+  // a port the page does not know: no guess
+  const odd = ident.fromPort({ usbVendorId: 0x1234, usbProductId: 1 });
+  assert.equal(ident.identify({ usb: odd }).board, null);
+});
+
+console.log(`${n} tests passed`);
