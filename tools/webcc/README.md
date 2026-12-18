@@ -5,8 +5,20 @@ put on the console's site by CI.
 
 **The compiler**: [build.sh](build.sh) builds LLVM's clang, ld.lld and llvm-objcopy for Arm only, as one WebAssembly
 program for WASI (`llvm`, the tool chosen by the name it is run as). It is LLVM with the changes it needs to run under
-WASI (YoWASP's branch) and two fixes of ours in [patches](patches). About 62 MB, 19 MB gzipped; a build takes an hour
-or more. The [webcc workflow](../../.github/workflows/webcc.yml) builds it when the recipe changes and publishes it
+WASI (YoWASP's branch) and fixes of ours in [patches](patches). About 62 MB, 19 MB gzipped; a build takes an hour
+or more. `ESP=1` builds the same for Espressif's chips instead, into `wasm-esp` (about 70 MB): RISC-V for the ESP32-C3
+and C6, and Xtensa for the ESP32 and S3, with Xtensa in ld.lld from an LLVM pull request not merged yet, fetched and
+checked by hash. Our patches make that work with what ESP-IDF builds with GCC: clang takes `-mcpu=esp32` and
+`esp32s3` (register windows, as ESP-IDF calls), constant pools go where an L32R reaches them, and ld.lld takes the
+radio libraries' older relocations and makes GNU's expandable calls direct, as GNU ld does.
+
+Tried with ESP-IDF 5.5.7's hello for all four chips: main.c compiled by this clang, the rest as GCC built it, all
+linked by this ld.lld. Differences from GNU ld that a bundle has to take care of: a number assigned to `.` inside an
+output section is an offset for GNU ld and an address for ld.lld (the linker scripts are rewritten); ld.lld keeps
+the C++ library's destructor tables, which GNU ld's garbage collection drops (they are discarded); GNU ld lets
+sections overlap that ESP-IDF overlaps on purpose (`--no-check-sections`); and without GNU's relaxation an Xtensa
+program is larger: an ESP32-S3's hello 128 kB more code in flash and 14 kB more in IRAM. On a Cytron Maker ESP32
+the result started, answered, read the ADC and scanned with Wi-Fi. The [webcc workflow](../../.github/workflows/webcc.yml) builds it when the recipe changes and publishes it
 as a pre-release named by the recipe's hash.
 
 **A board's bundle**: [bundle.py](bundle.py) takes a finished build of a device (CMake and Ninja, gcc) and packs what

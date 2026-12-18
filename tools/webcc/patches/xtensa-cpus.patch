@@ -1,0 +1,41 @@
+clang took only "generic" as an Xtensa processor, whose code uses no register windows: what ESP-IDF builds for the
+ESP32 and S3 calls with them. It takes the backend's processors now, and an esp32s3: the ESP32's options without its
+accelerator of doubles, which the S3 does not have.
+
+diff --git a/clang/lib/Basic/Targets/Xtensa.h b/clang/lib/Basic/Targets/Xtensa.h
+index 79783dddd..bd2dc373f 100644
+--- a/clang/lib/Basic/Targets/Xtensa.h
++++ b/clang/lib/Basic/Targets/Xtensa.h
+@@ -97,7 +97,13 @@ public:
+   }
+ 
+   bool isValidCPUName(StringRef Name) const override {
+-    return llvm::StringSwitch<bool>(Name).Case("generic", true).Default(false);
++    return llvm::StringSwitch<bool>(Name)
++        .Cases({"generic", "esp32", "esp32s3", "esp8266"}, true)
++        .Default(false);
++  }
++
++  void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override {
++    Values.append({"generic", "esp32", "esp32s3", "esp8266"});
+   }
+ 
+   bool setCPU(const std::string &Name) override {
+diff --git a/llvm/lib/Target/Xtensa/XtensaProcessors.td b/llvm/lib/Target/Xtensa/XtensaProcessors.td
+index 0faf07d99..2e0cd6be7 100644
+--- a/llvm/lib/Target/Xtensa/XtensaProcessors.td
++++ b/llvm/lib/Target/Xtensa/XtensaProcessors.td
+@@ -22,6 +22,13 @@ def : Proc<"esp32", [FeatureDensity, FeatureSingleFloat, FeatureLoop, FeatureMAC
+                      FeatureInterrupt, FeatureDataCache, FeatureRelocatableVector, FeatureTimers3, FeaturePRID, FeatureRegionProtection, FeatureMiscSR,
+                      FeatureMINMAX, FeatureCLAMPS]>;
+ 
++// The ESP32-S3: the ESP32's options but for its accelerator of doubles.
++def : Proc<"esp32s3", [FeatureDensity, FeatureSingleFloat, FeatureLoop, FeatureMAC16, FeatureWindowed, FeatureBoolean, FeatureSEXT,
++                     FeatureNSA, FeatureMul16, FeatureMul32, FeatureMul32High, FeatureS32C1I, FeatureTHREADPTR, FeatureDiv32,
++                     FeatureDebug, FeatureException, FeatureHighPriInterrupts, FeatureHighPriInterruptsLevel7, FeatureCoprocessor,
++                     FeatureInterrupt, FeatureDataCache, FeatureRelocatableVector, FeatureTimers3, FeaturePRID, FeatureRegionProtection, FeatureMiscSR,
++                     FeatureMINMAX, FeatureCLAMPS]>;
++
+ def : Proc<"esp8266", [FeatureDensity, FeatureNSA, FeatureMul16, FeatureMul32, FeatureExtendedL32R, FeatureDebug, FeatureException,
+                        FeatureHighPriInterrupts, FeatureHighPriInterruptsLevel3, FeatureInterrupt, FeatureRelocatableVector, FeatureTimers1,
+ 					   FeatureRegionProtection, FeaturePRID]>;

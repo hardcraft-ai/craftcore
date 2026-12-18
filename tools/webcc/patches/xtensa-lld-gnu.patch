@@ -1,0 +1,111 @@
+ld.lld for Xtensa (fetched from llvm/llvm-project#202926) and what ESP-IDF's GNU-built objects need of it:
+
+- R_XTENSA_32 of older GNU assemblers, which the radio libraries of ESP-IDF (shipped as binaries) use for every
+  data word, was refused: its addend is in the word or in r_addend, never both. It is the word plus S + r_addend,
+  as in GNU ld.
+- A call GNU's assembler could not make directly is "l32r aN, literal; callxM aN", the l32r marked with
+  R_XTENSA_ASM_EXPAND naming the callee; GNU ld makes it a direct call when the callee is in reach. Code at fixed
+  places, ESP-IDF's interrupt vectors, depends on that: their literals come after them, out of an L32R's reach,
+  which is backwards only. The same is done here in place, without shrinking: "nop; callM callee".
+
+diff --git a/lld/ELF/Arch/Xtensa.cpp b/lld/ELF/Arch/Xtensa.cpp
+--- a/lld/ELF/Arch/Xtensa.cpp
++++ b/lld/ELF/Arch/Xtensa.cpp
+@@ -7,8 +7,11 @@
+ //===----------------------------------------------------------------------===//
+ 
+ #include "InputFiles.h"
++#include "InputSection.h"
++#include "OutputSections.h"
+ #include "Symbols.h"
+ #include "Target.h"
++#include "llvm/ADT/DenseSet.h"
+ #include <bitset>
+ #include <iostream>
+ #include <string>
+@@ -28,6 +31,7 @@
+                      const uint8_t *loc) const override;
+   void relocate(uint8_t *loc, const Relocation &rel,
+                 uint64_t val) const override;
++  void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
+ };
+ } // namespace
+ 
+@@ -37,14 +41,10 @@
+                            const uint8_t *loc) const {
+   switch (type) {
+   case R_XTENSA_32:
+-    // GNU R_XTENSA_32 is partial_inplace: the assembler stores the addend
+-    // in the relocated word and leaves r_addend as 0. LLD cannot apply that
+-    // encoding correctly alongside LLVM objects, which keep the addend in
+-    // r_addend. Use R_XTENSA_32_ABS for the LLVM encoding.
+-    Err(ctx) << getErrorLoc(ctx, loc)
+-             << "GNU-style R_XTENSA_32 relocation found which cannot be "
+-                "handled properly";
+-    return R_NONE;
++    // GNU R_XTENSA_32 is partial_inplace: older GNU assemblers (those of
++    // libraries that come only as binaries) keep the addend in the relocated
++    // word or in r_addend. relocate() adds the word to S + r_addend, as GNU ld
++    // does.
+   case R_XTENSA_32_ABS:
+     return R_ABS;
+   case R_XTENSA_SLOT0_OP:
+@@ -146,6 +146,9 @@
+ 
+ void Xtensa::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
+   switch (rel.type) {
++  case R_XTENSA_32:
++    write32le(loc, read32le(loc) + val);
++    break;
+   case R_XTENSA_32_ABS:
+     write32le(loc, val);
+     break;
+@@ -211,4 +214,48 @@
+   }
+ }
+ 
++// GNU's assembler makes a call it cannot reach directly an "l32r aN, literal"
++// followed by "callxM aN", and marks the l32r with R_XTENSA_ASM_EXPAND naming
++// the callee. GNU ld's relaxation turns that into a direct call when the
++// callee is in reach. Here the same is done in place, without shrinking the
++// code: "nop; callM callee", and the literal is no longer loaded. That matters
++// beyond size: code at fixed places (ESP-IDF's interrupt vectors) has its
++// literals after it, where an L32R, which loads only from below, cannot reach.
++void Xtensa::relocateAlloc(InputSection &sec, uint8_t *buf) const {
++  uint64_t secAddr = sec.getOutputSection()->addr + sec.outSecOff;
++  llvm::DenseSet<uint64_t> direct;
++  for (const Relocation &rel : sec.relocs()) {
++    if (rel.type != R_XTENSA_ASM_EXPAND || !rel.sym ||
++        rel.offset + 6 > sec.getSize())
++      continue;
++    uint8_t *l = buf + rel.offset, *c = l + 3;
++    unsigned reg = l[0] >> 4;
++    if ((l[0] & 0x0f) != 0x1)                                   // l32r aN
++      continue;
++    if ((c[0] & 0xcf) != 0xc0 || c[1] != reg || c[2] != 0)      // callxM aN
++      continue;
++    uint64_t p = secAddr + rel.offset + 3;
++    uint64_t dest = rel.sym->getVA(ctx, rel.addend);
++    int64_t off = static_cast<int64_t>(dest) -
++                  static_cast<int64_t>((p & ~uint64_t(3)) + 4);
++    if ((dest & 3) || !isInt<20>(off))
++      continue;
++    const int64_t t = off >> 2;
++    l[0] = 0xf0, l[1] = 0x20, l[2] = 0x00;                     // nop
++    c[0] = 0x05 | (c[0] & 0x30) | ((t & 3) << 6);               // callM
++    c[1] = t >> 2;
++    c[2] = t >> 10;
++    direct.insert(rel.offset);
++  }
++  for (const Relocation &rel : sec.relocs()) {
++    if (rel.expr == R_RELAX_HINT ||
++        (rel.type == R_XTENSA_SLOT0_OP && direct.contains(rel.offset)))
++      continue;
++    uint8_t *loc = buf + rel.offset;
++    uint64_t val = SignExtend64(
++        sec.getRelocTargetVA(ctx, rel, secAddr + rel.offset), 32);
++    relocate(loc, rel, val);
++  }
++}
++
+ void elf::setXtensaTargetInfo(Ctx &ctx) { ctx.target.reset(new Xtensa(ctx)); }
