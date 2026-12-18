@@ -78,13 +78,13 @@ jobs:
             fw
             cc
 
-  # ESP32-S3 and ESP32, with Espressif's ESP-IDF from its repository (the container on Docker Hub is at times refused
+  # ESP32-S3, ESP32, ESP32-C3 and ESP32-C6, with Espressif's ESP-IDF from its repository (the container on Docker Hub is at times refused
   # to GitHub's machines), kept in the cache
   hello-esp32:
     strategy:
       fail-fast: false
       matrix:
-        board: [feather_esp32s3, esp32s3, maker_esp32, esp32]
+        board: [feather_esp32s3, esp32s3, maker_esp32, esp32, xiao_esp32c3, xiao_esp32c6]
     runs-on: ubuntu-24.04
     env:
       IDF_VERSION: v5.5.7
@@ -96,12 +96,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/idf
-          key: idf-v5.5.7-esp32-esp32s3-ubuntu-24.04
+          key: idf-v5.5.7-esp32-esp32s3-esp32c3-esp32c6-ubuntu-24.04
       - name: ESP-IDF
         if: steps.idf.outputs.cache-hit != 'true'
         run: |
           git clone -q --depth 1 -b $IDF_VERSION --recurse-submodules --shallow-submodules -j 4 https://github.com/espressif/esp-idf.git ~/idf/esp-idf
-          ~/idf/esp-idf/install.sh esp32,esp32s3
+          ~/idf/esp-idf/install.sh esp32,esp32s3,esp32c3,esp32c6
           rm -rf $IDF_TOOLS_PATH/dist
       - name: build
         shell: bash

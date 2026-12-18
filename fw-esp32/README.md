@@ -1,7 +1,10 @@
-# craftcore on an ESP32-S3 or ESP32
+# craftcore on an ESP32-S3, ESP32, ESP32-C3 or ESP32-C6
 
 On Espressif's [ESP-IDF](https://github.com/espressif/esp-idf) v5.5, as one of its components. Tried on Adafruit's
-ESP32-S3 Feather (8 MB flash, no PSRAM); the ESP32 on Cytron's Maker ESP32 (8 MB flash).
+ESP32-S3 Feather (8 MB flash, no PSRAM); the ESP32 on Cytron's Maker ESP32 (8 MB flash). The ESP32-C3 and ESP32-C6
+(RISC-V; Seeed's XIAO boards, `xiao_esp32c3` and `xiao_esp32c6`, or `esp32c3` and `esp32c6` for others) build, with
+their own USB serial port for the line protocol and one UART for programs; not yet tried on a board, and the console
+does not install them yet.
 
 | | ESP32-S3 | ESP32 |
 | --- | --- | --- |
@@ -16,7 +19,7 @@ ESP32-S3 Feather (8 MB flash, no PSRAM); the ESP32 on Cytron's Maker ESP32 (8 MB
 
 ```sh
 . /path/to/esp-idf/export.sh
-cmake -S examples/hello-esp32 -B build -G Ninja -DCRAFT_BOARD=feather_esp32s3      # or maker_esp32, esp32s3, esp32
+cmake -S examples/hello-esp32 -B build -G Ninja -DCRAFT_BOARD=feather_esp32s3      # or maker_esp32, xiao_esp32c3, xiao_esp32c6, esp32s3, esp32, esp32c3, esp32c6
 ninja -C build
 ```
 

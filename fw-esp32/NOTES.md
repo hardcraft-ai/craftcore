@@ -1,6 +1,6 @@
 # The ESP32's parts behind common/hal.h
 
-- **UART:** two (UART1 and 2), on any pins.
+- **UART:** two (UART1 and 2), on any pins; one (UART1) on an ESP32-C3 or C6, which have two in all.
 - **SPI:** two (SPI2 and 3), on any pins, up to 40 MHz; 64 bytes go at a time, without DMA.
 - **PWM:** eight pins at four different frequencies. 13 bits at most: at the 14 the timer has, a duty of 100 % wraps to 0.
 - **Analog:** ESP32-S3 GPIO1 to 18, ESP32 GPIO32 to 39 and 0, 2, 4, 12 to 15, 25 to 27, in millivolts by the chip's own
@@ -38,3 +38,8 @@ the Wi-Fi settings kept; an update of 918 kB at 115200 baud in 141 s; a program 
 an unconfirmed program after five minutes; the watchdog; pulls and levels of every pin; ADC; PWM 50 Hz to 100 kHz, 0 and
 100 %; a timer at 1 kHz; UART 9600 to 1 M baud and SPI 1 to 20 MHz looped back inside. Over Bluetooth it is found and its
 state read; pairing not tried to the end. Not tried: Wi-Fi on a network, I2C with a device.
+
+ESP32-C3 and ESP32-C6 (built, not yet tried on a board): the line protocol on the chip's own USB serial port, as on an
+ESP32-S3. Pins kept from programs: the USB pins and those of the SPI flash, on a C3 GPIO12 to 19, on a C6 GPIO12, 13
+and 24 to 30. Analog through the chip's ADC1 (a C3 has ADC2 too, which ESP-IDF does not offer for this). The PWM driver
+picks its own clock: a C6 has no APB clock for it.
