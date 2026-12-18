@@ -114,7 +114,7 @@ button:disabled { opacity: .45; cursor: default; }
 .ala .otsake select, .ala .otsake button { font-size: 12px; padding: 3px 7px; }
 #probesel { max-width: 11rem; }
 #serialtila, #probetila { font: 12px/1.3 var(--mono); color: var(--himmea); }
-#serialtila.ok, #probetila.ok { color: var(--korostus); } #probetila.virhe { color: var(--virhe); }
+#serialtila.ok, #probetila.ok, #live.ok { color: var(--korostus); } #probetila.virhe { color: var(--virhe); }
 #quick { display: flex; gap: 4px; flex-wrap: wrap; }
 #quick button { font-size: 11.5px; padding: 2px 6px; }
 #log, #serlog { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

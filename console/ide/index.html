@@ -101,6 +101,7 @@
           <button id="serial" title="Open the board's serial port">Serial port</button>
           <button id="serialpick" title="Choose the port yourself from the browser's list of every serial port">…</button>
           <span id="serialtila">closed</span>
+          <button id="live" hidden title="Send this device's readings to live.hardcraft.ai, where anyone can watch them: the page makes the device there once and keeps its key in this browser">Send to live</button>
           <span class="kasva"></span>
           <span id="quick"></span>
           <button id="serclear" title="Clear the serial lines">Clear</button>
@@ -816,7 +817,8 @@ function serialState(text, ok = false) {
   $('serialtila').textContent = text; $('serialtila').className = ok ? 'ok' : '';
   $('line').disabled = $('send').disabled = !writer;
   $('serial').textContent = writer ? 'Close' : 'Serial port';
-  if (!writer) $('quick').replaceChildren();
+  if (!writer) { $('quick').replaceChildren(); deviceCmds = []; liveStop(); }
+  $('live').hidden = !writer || !craft;
 }
 function received(text) {
   partial += text;
@@ -827,20 +829,21 @@ function received(text) {
     for (const t of lineTaps) t.push(line);
     const w = waiters.find((x) => x.match(line));
     if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); }
-    if (!hush) serLog(line, /^error/.test(line) ? 'e' : '');
+    if (!hush && !w?.quiet) serLog(line, /^error/.test(line) ? 'e' : '');
   }
 }
-function ask(line, { wait: ms = 2000, match = () => true } = {}) {
+// quiet: neither the line nor its answer goes to the serial lines (the readings sent to live every few seconds)
+function ask(line, { wait: ms = 2000, match = () => true, quiet = false } = {}) {
   return new Promise((ok) => {
-    const w = { match, ok };
+    const w = { match, ok, quiet };
     w.timer = setTimeout(() => { waiters = waiters.filter((x) => x !== w); ok(null); }, ms);
     waiters.push(w);
-    sendRaw(line).catch(() => {});
+    sendRaw(line, quiet).catch(() => {});
   });
 }
-async function sendRaw(line) {
+async function sendRaw(line, quiet = false) {
   if (!writer) throw new Error('the serial port is not open: ask the user to press "Serial port" under the editor');
-  if (!hush) serLog('> ' + line, 's');
+  if (!hush && !quiet) serLog('> ' + line, 's');
   await write(enc.encode(line + '\n'));
 }
 async function serialOpen(p, bare = false) {
@@ -872,11 +875,84 @@ async function greet(id) {
   if (craft) {
     serialState(id.split(',')[0], true);
     const got = []; lineTaps.add(got); await sendRaw('++help'); await wait(600); lineTaps.delete(got);
-    const cmds = [...new Set(got.join(' ').match(/\+\+[a-z]+/g) || [])];
+    const cmds = [...new Set(got.join(' ').match(/\+\+[a-z0-9_]+/g) || [])];
+    deviceCmds = cmds; $('live').hidden = false;
     $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.title = 'Send it (double-click), or put it in the line'; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => sendRaw(c); return b; }));
   }
   return id;
 }
+// ------------------------------------------------------------------ live.hardcraft.ai
+// The readings of the device on the serial port, for anyone to watch: each module with a widget on live (its [host]
+// command, e.g. "++si1151 json") is asked every few seconds and its answer sent. The device is made there on the first
+// press, and its key kept in this browser by the board's serial number, so the next press sends to the same page.
+const LIVE = localStorage.getItem('craft-ide.live-url') || 'https://live.hardcraft.ai';
+const LIVE_EVERY = 5000;
+let deviceCmds = [], liveRun = null;
+function liveButton() {
+  $('live').textContent = liveRun ? 'Live ●' : 'Send to live';
+  $('live').classList.toggle('ok', !!liveRun);
+}
+function liveStop(why) {
+  if (!liveRun) return;
+  liveRun.stopped = true; clearTimeout(liveRun.timer); liveRun = null;
+  liveButton();
+  if (why) log(`live: stopped, ${why}`, 'i');
+}
+async function liveCall(method, p, body, key) {
+  const r = await fetch(LIVE + p, { method, headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+    body: body == null ? undefined : JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || `${r.status}`); e.status = r.status; throw e; }
+  return data;
+}
+async function liveStart() {
+  if (!writer || !craft) return log('live: open the serial port of a board that runs craftcore first', 'w');
+  const pid = ident.parseId(lastId);
+  let mods;
+  try { mods = await liveCall('GET', '/api/modules'); }
+  catch (e) { return log(`live: ${LIVE} does not answer (${e.message})`, 'e'); }
+  const use = mods.filter((m) => deviceCmds.includes(m.command.split(/\s+/)[0]));
+  if (!use.length) {
+    return log(`live: none of this device's modules has a widget on live. It shows: ${mods.map((m) => `${m.name} (${m.command.split(/\s+/)[0]})`).join(', ')}. ` +
+      'Load one with ++insmod, or add it to the wiring and build.', 'w');
+  }
+  const drivers = use.map((m) => m.driver), store = `craft-ide.live.${pid?.serial || board}`;
+  let dev = JSON.parse(localStorage.getItem(store) || 'null');
+  if (dev && (dev.url !== LIVE || drivers.some((d) => !dev.modules.includes(d)))) dev = null;
+  if (dev) { try { await liveCall('GET', `/api/devices/${dev.id}`); } catch { dev = null; } }
+  if (!dev) {
+    const name = (proj?.name && proj.name !== 'demo' ? proj.name : `${boardOf(board).name} · ${use.map((m) => m.name).join(', ')}`).slice(0, 60);
+    try {
+      const made = await liveCall('POST', '/api/devices', { name, board: boardOf(board).name, about: pid ? `${pid.app} ${pid.version}` : '', modules: drivers });
+      dev = { url: LIVE, id: made.id, key: made.key, modules: drivers };
+      localStorage.setItem(store, JSON.stringify(dev));
+      log(`live: made the device "${name}" (its key is kept in this browser; it expires after a week without readings)`, 'ok');
+    } catch (e) { return log(`live: could not make the device: ${e.message}`, 'e'); }
+  }
+  const run = (liveRun = { dev, use, sent: 0, stopped: false });
+  liveButton();
+  const page = `${LIVE}/d/${dev.id}`;
+  log(`live: sending ${use.map((m) => m.name).join(', ')} every ${LIVE_EVERY / 1000} s to ${page} (open it)`, 'ok', () => window.open(page, '_blank', 'noopener'));
+  const tick = async () => {
+    if (run.stopped) return;
+    const body = {};
+    for (const m of use) {
+      const line = await ask(m.command, { wait: 2000, quiet: true, match: (l) => l.startsWith(`{"${m.driver}"`) || /^error/.test(l) });
+      try { Object.assign(body, JSON.parse(line)); } catch {}
+    }
+    if (run.stopped) return;
+    if (Object.keys(body).length) {
+      try { await liveCall('POST', `/api/devices/${dev.id}/readings`, body, dev.key); run.sent++; }
+      catch (e) {
+        if ([401, 404, 410].includes(e.status)) { localStorage.removeItem(store); return liveStop(`live no longer knows this device (${e.message}): press again to make it anew`); }
+        if (e.status !== 429) log(`live: ${e.message}`, 'w');
+      }
+    }
+    run.timer = setTimeout(tick, LIVE_EVERY);
+  };
+  tick();
+}
+$('live').onclick = () => (liveRun ? liveStop('as asked') : liveStart());
 // The browser tells a page nothing of a serial port but its USB vendor and product, the same for every J-Link. The
 // chip on the probe tells its serial number, and a craftcore program gives the same number in its ++id: the port
 // whose program answers with it is the chip's own. Only ports this page was allowed are tried; one that another
