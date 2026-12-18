@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // The console's compiler, as a Web Worker: clang and ld.lld for Arm (one WebAssembly program, cc/llvm.wasm.gz, made
-// by tools/webcc/build.sh) run on a board's bundle (cc/BOARD.pack.gz, made by tools/webcc/bundle.py): its headers,
-// the objects of the rest of the firmware, the libraries and the linker script. The user's main.c is compiled and
-// linked against them as the device's own build does, and the program is packed the way tools/fwimage.py packs it.
+// by tools/webcc/build.sh; for the ESP32 chips, RISC-V and Xtensa, cc/llvm-esp.wasm.gz, its ESP=1 build) run on a
+// board's bundle (cc/BOARD.pack.gz, made by tools/webcc/bundle.py): its headers, the objects of the rest of the
+// firmware, the libraries and the linker script. The user's main.c is compiled and linked against them as the
+// device's own build does, and the program is packed the way tools/fwimage.py packs it (an ESP32's as esptool makes
+// its image and fw-esp32/tools/pack.py packs that).
 //
 // To the page: postMessage({ build: { board, files } }) -> { progress: text } ..., then   (files: { 'main.c': text, … },
 //   or source: main.c's text alone)
 //   { result: { ok, log, times, size, fw, uf2, bin, base, chip } }  (fw, uf2 and bin are Uint8Arrays, missing when it
 //   failed; an STM32's is bin, for DFU at base, an EFR32's bin at base for a debug probe; an nRF52's bin at base and its uf2, or only the bin when
-//   it starts at 0, for a debug probe)
+//   it starts at 0, for a debug probe; an ESP32's fw for ++fw over its serial port, and bin its -full.bin at base,
+//   for its ROM's loader)
 //   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
 //   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
 //   postMessage({ cat: { board, path } }) -> { cat: text or null }
@@ -256,6 +259,111 @@ function elfToBin(elf, wanted = () => true) {
   return { base, bin, parts };
 }
 
+// ---------------------------------------------------------------- an ESP32's program, as esptool's elf2image makes it
+// The image ESP-IDF's bootloader loads: a header, then segments (address, length, bytes), a checksum and a SHA-256.
+// Segments in flash are mapped by the cache in pages of 64 kB, so each stands in the file at its address's offset in
+// a page: the gaps are filled with the start of a RAM segment, or with an empty one.
+const ESP_PAGE = 0x10000;
+// Each chip's address map (from its technical reference manual): where flash is mapped (code, data) and the kinds of
+// memory, by which sections next to each other are taken as one segment
+const ESP_MAP = {
+  esp32: { flash: [[0x400d0000, 0x40400000], [0x3f400000, 0x3f800000]], kinds: [[0, 0x10000, 'pad'], [0x3f400000, 0x3f800000, 'drom'], [0x3f800000, 0x3fc00000, 'extram'], [0x3ff80000, 0x3ff82000, 'rtcdram'], [0x3ff90000, 0x40000000, 'byte'], [0x3ffae000, 0x40000000, 'dram'], [0x3ffe0000, 0x3ffffffc, 'didram'], [0x40000000, 0x40070000, 'irom'], [0x40070000, 0x40078000, 'cachepro'], [0x40078000, 0x40080000, 'cacheapp'], [0x40080000, 0x400a0000, 'iram'], [0x400a0000, 0x400bfffc, 'diiram'], [0x400c0000, 0x400c2000, 'rtciram'], [0x400d0000, 0x40400000, 'irom'], [0x50000000, 0x50002000, 'rtcdata']] },
+  esp32s3: { flash: [[0x42000000, 0x44000000], [0x3c000000, 0x3e000000]], kinds: [[0, 0x10000, 'pad'], [0x3c000000, 0x3d000000, 'drom'], [0x3d000000, 0x3e000000, 'extram'], [0x600fe000, 0x60100000, 'rtcdram'], [0x3fc88000, 0x3fd00000, 'byte'], [0x3fc88000, 0x403e2000, 'internal'], [0x3fc88000, 0x3fd00000, 'dram'], [0x40000000, 0x4001a100, 'iromrom'], [0x40370000, 0x403e0000, 'iram'], [0x600fe000, 0x60100000, 'rtciram'], [0x42000000, 0x42800000, 'irom'], [0x50000000, 0x50002000, 'rtcdata']] },
+  esp32c3: { flash: [[0x42000000, 0x42800000], [0x3c000000, 0x3c800000]], kinds: [[0, 0x10000, 'pad'], [0x3c000000, 0x3c800000, 'drom'], [0x3fc80000, 0x3fce0000, 'dram'], [0x3fc88000, 0x3fd00000, 'byte'], [0x3ff00000, 0x3ff20000, 'dromrom'], [0x40000000, 0x40060000, 'iromrom'], [0x42000000, 0x42800000, 'irom'], [0x4037c000, 0x403e0000, 'iram'], [0x50000000, 0x50002000, 'rtciram'], [0x50000000, 0x50002000, 'rtcdram'], [0x600fe000, 0x60100000, 'internal2']] },
+  esp32c6: { flash: [[0x42000000, 0x42800000], [0x42800000, 0x43000000]], kinds: [[0, 0x10000, 'pad'], [0x42000000, 0x43000000, 'drom'], [0x40800000, 0x40880000, 'dram'], [0x40800000, 0x40880000, 'byte'], [0x4004ac00, 0x40050000, 'dromrom'], [0x40000000, 0x4004ac00, 'iromrom'], [0x42000000, 0x43000000, 'irom'], [0x40800000, 0x40880000, 'iram'], [0x50000000, 0x50004000, 'rtciram'], [0x50000000, 0x50004000, 'rtcdram'], [0x600fe000, 0x60100000, 'internal2']] },
+};
+const fromHex = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
+async function espImage(elf, chip, esp) {
+  const map = ESP_MAP[chip], v = new DataView(elf.buffer, elf.byteOffset, elf.byteLength);
+  const inFlash = (a) => map.flash.some(([s, e]) => a >= s && a < e);
+  const kinds = (a) => map.kinds.filter(([s, e]) => a >= s && a < e).map((k) => k[2]).join();
+  const pad4 = (d) => { if (!(d.length & 3)) return d; const p = new Uint8Array((d.length + 3) & ~3); p.set(d); return p; };
+  // the sections with contents and an address (programs, init and fini arrays), in the ELF file's order
+  const shoff = v.getUint32(32, true), shsize = v.getUint16(46, true), shnum = v.getUint16(48, true), shstr = v.getUint16(50, true);
+  const strOff = v.getUint32(shoff + shstr * shsize + 16, true);
+  const nameAt = (o) => { let e = strOff + o; while (elf[e]) e++; return new TextDecoder().decode(elf.subarray(strOff + o, e)); };
+  let segs = [];
+  for (let i = 0; i < shnum; i++) {
+    const o = shoff + i * shsize, type = v.getUint32(o + 4, true), addr = v.getUint32(o + 12, true), off = v.getUint32(o + 16, true), size = v.getUint32(o + 20, true);
+    if (!addr || !size || ![1, 14, 15, 16].includes(type)) continue;
+    segs.push({ name: nameAt(v.getUint32(o, true)), addr, data: pad4(elf.subarray(off, off + size)) });
+  }
+  // a section that starts where the one before it ends, in memory of the same kind, joins it
+  const joined = [];
+  for (let i = segs.length - 1; i > 0; i--) {
+    const a = segs[i - 1], b = segs[i];
+    if (kinds(a.addr) === kinds(b.addr) && b.addr === a.addr + a.data.length) {
+      const d = new Uint8Array(a.data.length + b.data.length); d.set(a.data); d.set(b.data, a.data.length); a.data = d;
+    } else joined.unshift(b);
+  }
+  if (segs.length) joined.unshift(segs[0]);
+  segs = joined;
+  const byAddr = (x, y) => x.addr - y.addr;
+  const flash = segs.filter((s) => inFlash(s.addr)).sort(byAddr), ram = segs.filter((s) => !inFlash(s.addr)).sort(byAddr);
+  const desc = flash.findIndex((s) => s.name === '.flash.appdesc');   // the program's description first (a C6 maps code before data)
+  if (desc > 0) flash.unshift(...flash.splice(desc, 1));
+  for (let i = 1; i < flash.length; i++) {
+    if (Math.floor(flash[i].addr / ESP_PAGE) === Math.floor(flash[i - 1].addr / ESP_PAGE)) throw new Error(`two parts of the program in flash share the 64 kB page of 0x${flash[i].addr.toString(16)}`);
+  }
+  const sha = esp.elfSha256At ? new Uint8Array(await crypto.subtle.digest('SHA-256', elf)) : null;
+  let out = new Uint8Array(Math.max(elf.length, 0x10000)), pos = 0, count = 0, sum = 0xef;
+  const put = (d) => {
+    if (pos + d.length > out.length) { const n = new Uint8Array(Math.max(out.length * 2, pos + d.length)); n.set(out.subarray(0, pos)); out = n; }
+    out.set(d, pos); pos += d.length;
+  };
+  const head = fromHex(esp.header); new DataView(head.buffer).setUint32(4, v.getUint32(24, true), true);   // the entry point
+  put(head);
+  const save = (addr, data) => {
+    if (sha && esp.elfSha256At >= pos && esp.elfSha256At < pos + data.length) {   // the ELF file's SHA-256 in the description
+      const at = esp.elfSha256At - pos - 8;
+      data = Uint8Array.from(data); data.set(sha, at);
+    }
+    const h = new Uint8Array(8), hv = new DataView(h.buffer); hv.setUint32(0, addr, true); hv.setUint32(4, data.length, true);
+    put(h); put(data); count++;
+    for (const x of data) sum ^= x;
+  };
+  while (flash.length) {
+    const s = flash[0];
+    let pad = ESP_PAGE - (pos % ESP_PAGE) + (s.addr % ESP_PAGE) - 8;
+    if (pad === 0 || pad === ESP_PAGE) pad = 0;
+    else { pad -= 8; if (pad < 0) pad += ESP_PAGE; }
+    if (pad > 0) {
+      if (ram.length && pad > 8) {
+        const r = ram[0];
+        save(r.addr, r.data.subarray(0, pad));
+        r.data = r.data.subarray(pad); r.addr += pad;
+        if (!r.data.length) ram.shift();
+      } else save(0, new Uint8Array(pad));
+      continue;
+    }
+    let data = s.data;
+    if (chip === 'esp32') {        // the ESP32's bootloader maps a last page only when more than 0x24 bytes of it are used
+      const rest = (pos + data.length + 8) % ESP_PAGE;
+      if (rest < 0x24) { const d = new Uint8Array(data.length + 0x24 - rest); d.set(data); data = d; }
+    }
+    save(s.addr, data);
+    flash.shift();
+  }
+  for (const r of ram) save(r.addr, r.data);
+  put(new Uint8Array(15 - (pos % 16)));
+  put(Uint8Array.of(sum));
+  out[1] = count;
+  if (head[23]) put(new Uint8Array(await crypto.subtle.digest('SHA-256', out.subarray(0, pos))));
+  return out.slice(0, pos);
+}
+// The program for ++fw, and the -full.bin of fw-esp32/tools/pack.py: the bootloader, the partition table, which
+// program starts and the program, from the bootloader's address
+async function espPack(meta, fs, elf) {
+  const app = await espImage(elf, meta.chip, meta.esp);
+  if (app.length > 0x1C0000) throw new Error(`the program is ${app.length} bytes, the limit is ${0x1C0000}`);
+  const header = new Uint8Array(96); header.set(await described(app, meta.version, meta.craftTarget, 'BCFW'));
+  const fw = new Uint8Array(96 + app.length); fw.set(header); fw.set(app, 96);
+  const parts = [...meta.esp.flash.map(([at, path]) => [at, fs.get(path)]), [meta.esp.app, app]], base = parts[0][0];
+  const end = Math.max(...parts.map(([at, d]) => at + d.length)), bin = new Uint8Array(end - base).fill(0xff);
+  for (const [at, d] of parts) bin.set(d, at - base);
+  return { fw, bin, base, size: app.length };
+}
+
 // ---------------------------------------------------------------- packing, as tools/fwimage.py does
 const XIP = 0x10000000, BOOT_SIZE = 0x8000, SLOT_SIZE = 0xEF000, SLOT_A = BOOT_SIZE, MANIFEST_OFFSET = SLOT_SIZE - 0x1000;
 const JOURNAL = SLOT_A + 2 * SLOT_SIZE, BOOT_VERSION_AT = BOOT_SIZE - 16, MANIFEST_MAGIC = 0x464D4342;
@@ -402,6 +510,11 @@ async function build(module, bundle, files, progress = () => {}, { ram = false }
   if (ld.code) return { ok: false, log: logs.join('') + (ram && /FLASH/.test(ld.err) ? 'error: the program does not fit in the RAM: write it to the flash instead\n' : ''), times };
   t = performance.now();
   const elf = fs.get('/work/.o/out.elf');
+  if (meta.esp) {
+    const packed = await espPack(meta, fs, elf);
+    times.pack = performance.now() - t;
+    return { ok: true, log: logs.join(''), times, chip: meta.chip, ...packed };
+  }
   if (ram) {                                                // what goes into RAM; a CC26x2's CCFG stays the flash's own
     const { base, bin } = elfToBin(elf, (at) => at >= 0x20000000);
     times.pack = performance.now() - t;
@@ -415,7 +528,7 @@ async function build(module, bundle, files, progress = () => {}, { ram = false }
 
 // ---------------------------------------------------------------- as a worker
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  let module = null;
+  const modules = new Map();
   const bundles = new Map();
   const fetched = async (url, what) => {
     const r = await fetch(url);
@@ -431,18 +544,20 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
     return gunzip(all);
   };
+  // The board's bundle, and the compiler it names (Arm's, or the ESP chips'), each loaded once
   const ready = async (board) => {
-    if (!module) {
-      const t = performance.now();
-      postMessage({ progress: 'loading the compiler (once, about 20 MB)…' });
-      module = await WebAssembly.compile(await fetched('cc/llvm.wasm.gz', 'compiler'));
-      postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
-    }
     if (!bundles.has(board)) {
       postMessage({ progress: `loading ${board}'s libraries…` });
       bundles.set(board, unpack(await fetched(`cc/${board}.pack.gz`, board)));
     }
-    return bundles.get(board);
+    const bundle = bundles.get(board), which = bundle.meta.compiler || 'arm';
+    if (!modules.has(which)) {
+      const t = performance.now();
+      postMessage({ progress: `loading the compiler (once, about ${which === 'esp' ? 25 : 20} MB)…` });
+      modules.set(which, await WebAssembly.compile(await fetched(`cc/llvm${which === 'esp' ? '-esp' : ''}.wasm.gz`, 'compiler')));
+      postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
+    }
+    return { ...bundle, module: modules.get(which) };
   };
   self.onmessage = async ({ data }) => {
     try {
@@ -457,10 +572,10 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
         postMessage({ cat: b ? new TextDecoder().decode(b) : null });
       } else if (data.build) {
         const bundle = await ready(data.build.board);
-        const r = await build(module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }), { ram: data.build.ram });
+        const r = await build(bundle.module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }), { ram: data.build.ram });
         postMessage({ result: r }, [r.fw, r.uf2, r.bin].filter(Boolean).map((b) => b.buffer));
       }
     } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }
   };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { run, unpack, gunzip, build, elfToBin, pack, Files };
+if (typeof module !== 'undefined' && module.exports) module.exports = { run, unpack, gunzip, build, elfToBin, pack, espImage, Files };

@@ -4,7 +4,7 @@ On Espressif's [ESP-IDF](https://github.com/espressif/esp-idf) v5.5, as one of i
 ESP32-S3 Feather (8 MB flash, no PSRAM); the ESP32 on Cytron's Maker ESP32 (8 MB flash). The ESP32-C3 and ESP32-C6
 (RISC-V; Seeed's XIAO boards, `xiao_esp32c3` and `xiao_esp32c6`, or `esp32c3` and `esp32c6` for others) build, with
 their own USB serial port for the line protocol and one UART for programs; not yet tried on a board, and the console
-does not install them yet.
+does not install them yet (its Code page writes them over `++fw` once they run craftcore).
 
 | | ESP32-S3 | ESP32 |
 | --- | --- | --- |
