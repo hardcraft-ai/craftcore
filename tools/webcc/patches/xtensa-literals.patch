@@ -1,0 +1,20 @@
+In an object file the Xtensa backend put each function's pool of constants into the text that was current, right
+after code of any length, so that the words were not aligned and an L32R could not load them: the assembler refused,
+and with -ffunction-sections the pool landed in the previous function's section. They go into the .literal section
+made for them, as the GNU assembler does.
+
+diff --git a/llvm/lib/Target/Xtensa/MCTargetDesc/XtensaTargetStreamer.cpp b/llvm/lib/Target/Xtensa/MCTargetDesc/XtensaTargetStreamer.cpp
+index 0ea70cff4..e0f76b84d 100644
+--- a/llvm/lib/Target/Xtensa/MCTargetDesc/XtensaTargetStreamer.cpp
++++ b/llvm/lib/Target/Xtensa/MCTargetDesc/XtensaTargetStreamer.cpp
+@@ -112,6 +112,10 @@ void XtensaTargetELFStreamer::startLiteralSection(MCSection *BaseSection) {
+       SectionName, ELF::SHT_PROGBITS, ELF::SHF_EXECINSTR | ELF::SHF_ALLOC);
+ 
+   ConstSection->setAlignment(Align(4));
++  // The pool goes into that section, not into the text of the function that
++  // happens to be current: there it would follow code of any length, and an
++  // L32R takes only a word that is aligned.
++  getStreamer().switchSection(ConstSection);
+ }
+ 
+ MCELFStreamer &XtensaTargetELFStreamer::getStreamer() {

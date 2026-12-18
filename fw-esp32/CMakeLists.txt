@@ -9,7 +9,14 @@ idf_component_register(
         esp_wifi lwip mbedtls nvs_flash)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     CRAFT_VERSION="$ENV{CRAFT_VERSION}" CRAFT_FW="fw-esp32" CRAFT_TARGET="$ENV{CRAFT_BOARD}"
-    CRAFT_HAL_WAIT_US=1 CRAFT_UARTS=2)
+    CRAFT_HAL_WAIT_US=1)
+# The UARTs a program may open: all but UART0 (the chip's messages, or the line protocol on an ESP32); C3 and C6 have one
+idf_build_get_property(target IDF_TARGET)
+if(target STREQUAL "esp32c3" OR target STREQUAL "esp32c6")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE CRAFT_UARTS=1)
+else()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE CRAFT_UARTS=2)
+endif()
 if(NOT "$ENV{CRAFT_LED}" STREQUAL "")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CRAFT_LED_PIN=$ENV{CRAFT_LED})
 endif()

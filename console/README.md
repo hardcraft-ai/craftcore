@@ -20,8 +20,9 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   the WinUSB driver for the DFU interface.
 - **ESP32-S3 and ESP32:** hello, or a whole `.bin` with **Install a file**, through the loader in the chip's ROM over Web
   Serial ([esp.js](esp.js)). The page restarts the board into the loader itself. Only pieces that differ are written,
-  each is checked by its MD5, and the stored settings are left as they are. The browser's compiler does not build for
-  these chips.
+  each is checked by its MD5, and the stored settings are left as they are. The IDE's **Code** builds for these chips
+  and for the ESP32-C3 and C6 with the ESP build of the compiler, and writes the program over `++fw` when the board
+  runs craftcore (the ROM's loader otherwise, on an ESP32 or S3).
 - **Microchip Curiosity Nano:** **Install on a Curiosity Nano** writes hello through the board's own debugger and opens its
   serial port; nothing else is in the browser's lists.
 - **ST Nucleo:** **Install on a Nucleo** does the same on a NUCLEO-H563ZI or NUCLEO-G071RB, through its own ST-LINK.

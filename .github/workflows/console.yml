@@ -78,13 +78,13 @@ jobs:
             fw
             cc
 
-  # ESP32-S3 and ESP32, with Espressif's ESP-IDF from its repository (the container on Docker Hub is at times refused
+  # ESP32-S3, ESP32, ESP32-C3 and ESP32-C6, with Espressif's ESP-IDF from its repository (the container on Docker Hub is at times refused
   # to GitHub's machines), kept in the cache
   hello-esp32:
     strategy:
       fail-fast: false
       matrix:
-        board: [feather_esp32s3, esp32s3, maker_esp32, esp32]
+        board: [feather_esp32s3, esp32s3, maker_esp32, esp32, xiao_esp32c3, xiao_esp32c6]
     runs-on: ubuntu-24.04
     env:
       IDF_VERSION: v5.5.7
@@ -96,12 +96,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/idf
-          key: idf-v5.5.7-esp32-esp32s3-ubuntu-24.04
+          key: idf-v5.5.7-esp32-esp32s3-esp32c3-esp32c6-ubuntu-24.04
       - name: ESP-IDF
         if: steps.idf.outputs.cache-hit != 'true'
         run: |
           git clone -q --depth 1 -b $IDF_VERSION --recurse-submodules --shallow-submodules -j 4 https://github.com/espressif/esp-idf.git ~/idf/esp-idf
-          ~/idf/esp-idf/install.sh esp32,esp32s3
+          ~/idf/esp-idf/install.sh esp32,esp32s3,esp32c3,esp32c6
           rm -rf $IDF_TOOLS_PATH/dist
       - name: build
         shell: bash
@@ -111,10 +111,28 @@ jobs:
           cmake -S examples/hello-esp32 -B build -G Ninja -DCRAFT_BOARD=${{ matrix.board }}
           ninja -C build
           mkdir -p fw && cp build/hello-full.bin fw/hello-${{ matrix.board }}.bin && cp build/hello.fw fw/hello-${{ matrix.board }}.fw
+      # The IDE's ESP boards (not the plain chips): what the browser needs to build main.c for them, with the ESP build
+      # of the compiler's headers
+      - name: browser bundle
+        if: matrix.board != 'esp32s3' && matrix.board != 'esp32'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ~/idf/esp-idf/export.sh
+          command -v ninja || pip install ninja
+          mkdir -p cc
+          tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
+          if gh release download "$tag" -p clang-include-esp.tar.gz -D "$RUNNER_TEMP/webcc"; then
+            mkdir -p "$RUNNER_TEMP/webcc/wasm-esp/usr" && tar xzf "$RUNNER_TEMP/webcc/clang-include-esp.tar.gz" -C "$RUNNER_TEMP/webcc/wasm-esp/usr"
+            python3 tools/webcc/bundle.py build --target hello --source main/main.c --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
+          else echo "no release $tag yet: the page goes without the compiler"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: hello-${{ matrix.board }}
-          path: fw
+          path: |
+            fw
+            cc
 
   # The same for STM32 boards (examples/hello-stm32: a .bin to install over DFU), nRF52840 boards
   # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader; for the nRF52 DK a .bin for the debug port) and EFR32MG22, EFR32MG24 and SiMG301 boards (examples/hello-efr32: a .bin to
@@ -198,13 +216,13 @@ jobs:
           cp -r console/ide site/ide
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
-          cp art/hello-*esp32*/hello-* site/fw/                  # these packages hold the files without a folder
+          cp art/hello-*esp32*/hello-* site/fw/ 2>/dev/null || true  # a package without the cc folder holds its files without a folder
           for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_g071rb}.bin; do
             test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
           done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
           tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
-          gh release download "$tag" -p llvm.wasm.gz -D site/cc || echo "no release $tag yet: the page goes without the compiler"
+          gh release download "$tag" -p llvm.wasm.gz -p llvm-esp.wasm.gz -D site/cc || echo "no release $tag yet: the page goes without the compiler"
           printf 'User-agent: *\nAllow: /\n' > site/robots.txt
           ls -l site site/fw site/cc
       - uses: actions/upload-pages-artifact@v3

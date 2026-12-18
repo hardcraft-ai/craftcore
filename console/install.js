@@ -6,6 +6,9 @@
 //     sectors that changed;
 //   - an STM32: ++dfu restarts it into its ROM's DFU bootloader, dfu.js writes the pages that changed;
 //   - an nRF52840 with the Adafruit bootloader: a 1200 baud touch, then nrfdfu.js over the bootloader's port;
+//   - an ESP32 that runs craftcore: ++fw over its serial port, as tools/update.py does (the previous program comes
+//     back by itself if the new one does not answer); one that does not: its ROM's loader (esp.js) writes the
+//     -full.bin;
 //   - any chip on a debug probe (an EFR32 or SiXG301 always): flash.js through the probe's SWD.
 // No page of its own: the page gives a context with what it shows and how it talks to the board.
 //
@@ -17,7 +20,8 @@
 //     choose(label),          // show a button with this label; resolves true when clicked, false if given up.
 //                             // The browser's device chooser opens only from a click, hence the button.
 //     link,                   // the board's serial line, or null: { port, craft, ask(line, {wait, match}),
-//                             //   close(), reopen(ms) -> true when the same board answers on it again }
+//                             //   close(), reopen(ms) -> true when the same board answers on it again,
+//                             //   hush(on): optional, the lines not shown while on }
 //     target,                 // a probe's attached target (swd.js), or null
 //     viaProbe,               // write through the probe even when the board has its own way
 //   }
@@ -260,8 +264,87 @@ async function installProbe(ctx, r) {
   return true;
 }
 
+// ---------------------------------------------------------------- an ESP32: ++fw, or its ROM's loader
+const ESP_CHIPS = ['esp32', 'esp32s3', 'esp32c3', 'esp32c6'];
+const cstr = (b) => new TextDecoder().decode(b.subarray(0, b.indexOf(0) < 0 ? b.length : b.indexOf(0)));
+
+// craftcore's ++fw, the steps of tools/update.py: begin, data, end, install, the restart, confirm. fw is a .fw file
+// (a 96-byte header, then the program).
+export async function fwUpdate(ctx, fw) {
+  const link = ctx.link, v = new DataView(fw.buffer, fw.byteOffset, fw.byteLength);
+  const size = v.getUint32(8, true), image = fw.subarray(v.getUint32(4, true));
+  const sha = [...fw.subarray(12, 44)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const version = cstr(fw.subarray(44, 68)), target = cstr(fw.subarray(68, 84));
+  const reply = (l, wait = 5000) => link.ask(l, { wait, match: (x) => /^(ok|error)/.test(x) });
+  let r = await reply(`++fw begin ${size} ${sha} ${target} ${version}`);
+  if (!r || !r.startsWith('ok')) throw new Error(r || 'no answer to ++fw begin');
+  const t0 = performance.now(), CHUNK = 288;
+  if (link.hush) link.hush(true);
+  try {
+    for (let sent = 0; sent < size;) {
+      r = await reply(`++fw data ${sent} ${btoa(String.fromCharCode(...image.subarray(sent, sent + CHUNK)))}`);
+      if (r && r.startsWith('ok ')) sent = +r.slice(3);
+      else if (r && r.startsWith('error: fw expected ')) sent = +r.slice(19);
+      else if (r === null) continue;                 // a lost reply: the same piece again, the board says where it is
+      else throw new Error(r);
+      ctx.progress(sent / size);
+    }
+  } finally { if (link.hush) link.hush(false); }
+  r = await reply('++fw end', 15000);
+  if (r !== 'ok staged') throw new Error(r || 'no answer to ++fw end');
+  ctx.log(`sent ${size} bytes in ${secs(t0)} s; the board restarts with it…`, 'i');
+  ctx.status('restarting…'); ctx.progress(null);
+  await reply('++fw install', 3000);
+  await link.close();
+  // the same port again (a bridge's stays, a chip's own USB comes back), and the board answering with the new version
+  const t1 = performance.now();
+  let id = null;
+  for (const end = t1 + 90000; !id && performance.now() < end;) {
+    if (!(await link.reopen(Math.max(1000, end - performance.now())))) break;
+    for (let i = 0; i < 12 && !id; i++) id = await link.ask('++id', { wait: 1500, match: (x) => / \d+\.\d+\.\d+\S*$/.test(x) });
+  }
+  if (!id || !id.endsWith(` ${version}`)) throw new Error(`the new program is not running (${id || 'no answer'}): the previous one comes back by itself`);
+  r = await reply('++fw confirm');
+  if (!r || !r.startsWith('ok')) throw new Error(`++fw confirm: ${r || 'no answer'}; the previous program comes back in some minutes`);
+  return { secs: secs(t0), back: secs(t1) };
+}
+
+async function installEsp(ctx, r) {
+  const t0 = performance.now();
+  if (ctx.link && ctx.link.port && ctx.link.craft) {
+    ctx.status('writing…'); ctx.progress(0);
+    const w = await fwUpdate(ctx, r.fw);
+    ctx.log(`written and confirmed in ${w.secs} s; the program answered ${w.back} s after the restart`, 'i');
+    ctx.status(`written in ${w.secs} s`);
+    return true;
+  }
+  if (!('serial' in navigator)) throw new Error('This browser has no Web Serial: use Chrome or Edge on a computer.');
+  const esp = await import('./esp.js');
+  const img = esp.parse(r.bin);
+  if (!img) throw new Error(`this page's loader writes an ESP32 or an ESP32-S3 for now: write it to this ${r.chip.toUpperCase()} with ++fw, from the program it runs (open its serial port)`);
+  let port = ctx.link && ctx.link.port;
+  if (port) await ctx.link.close();
+  else {
+    ctx.log('The board is not connected. If it runs a craftcore program (hello, for one): open its serial port, and Build and write again: the program goes over ++fw. Otherwise its ROM\'s loader writes it: click "Choose the ESP32" and pick its serial port (a board without a USB bridge: hold BOOT while you press RESET first).', 'i');
+    if (!(await ctx.choose('Choose the ESP32'))) { ctx.status('not written'); return false; }
+    port = await navigator.serial.requestPort({ filters: esp.FILTERS });
+  }
+  ctx.status('restarting the board into its loader…');
+  const e = await esp.connect(port);
+  let w;
+  try {
+    if (e.chip !== r.chip) throw new Error(`that board is an ${e.chip.toUpperCase()}; this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
+    ctx.status('writing…'); ctx.progress(0);
+    w = await e.write(img, ctx.progress);
+    await e.run();
+  } finally { await e.close(); }
+  await afterWrite(ctx, t0, performance.now(), `written and checked: ${w.written} of ${w.pieces} pieces changed, ${w.kb} kB`);
+  return true;
+}
+
 // How a board takes its program, for the page to say
 export function method(chip, viaProbe = false) {
+  if (ESP_CHIPS.includes(chip)) return chip === 'esp32c3' || chip === 'esp32c6' ? 'fw' : 'esp';
   if (chip === 'efr32' || chip === 'cc26x2' || chip === 'max32' || chip === 'sam' || chip === 'stm32h5' || chip === 'stm32g0' || viaProbe) return 'probe';
   return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
 }
@@ -275,6 +358,7 @@ export async function install(ctx, r) {
       case 'probe': return await installProbe(ctx, r);
       case 'bootsel': return await installPico(ctx, r);
       case 'dfu': return await installStm32(ctx, r);
+      case 'esp': case 'fw': return await installEsp(ctx, r);
       default: return await installNrf52(ctx, r);
     }
   } catch (e) {

@@ -27,6 +27,10 @@ int craft_pin(const char *name) {
 #endif
 #if CONFIG_IDF_TARGET_ESP32S3
     if (n == 19 || n == 20 || (n >= 26 && n <= 32)) return -1;      // USB, and the flash
+#elif CONFIG_IDF_TARGET_ESP32C3
+    if (n >= 12 && n <= 19) return -1;                              // the flash, and USB (18, 19)
+#elif CONFIG_IDF_TARGET_ESP32C6
+    if (n == 12 || n == 13 || (n >= 24 && n <= 30)) return -1;      // USB, and the flash
 #else
     if (n == 1 || n == 3 || (n >= 6 && n <= 11)) return -1;         // the serial port, and the flash
 #endif
