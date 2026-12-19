@@ -258,9 +258,14 @@ export function check({ parts, ctrl, nets }) {
     const m = p.m;
     let io = m.io ?? 3.3;
     if (io === 'supply') io = supplyOf[pid];
+    // A board with a supply of its own (own_supply = true: its USB) needs no supply wire, only a ground; and one of
+    // its ground pins wired is enough, they are one ground on the board
+    const own = !!p.own_supply;
+    const grounded = m._pins.some((q) => q.kind === 'ground' && used.has(key(pid, q)));
     for (const q of m._pins) {
       if (!used.has(key(pid, q))) {
-        if (q.kind === 'supply' || q.kind === 'ground') errors.push(`${m.name} ${q.name} is not connected`);
+        if ((q.kind === 'supply' && own) || (q.kind === 'ground' && grounded)) infos.push(`${m.name} ${q.name} is left open`);
+        else if (q.kind === 'supply' || q.kind === 'ground') errors.push(`${m.name} ${q.name} is not connected`);
         else if (q.kind !== 'nc') infos.push(`${m.name} ${q.name} is left open`);
       } else if (q.kind !== 'supply' && q.kind !== 'ground' && io && io > ctrlIo + 0.3) {
         warnings.push(`${m.name} ${q.name} works at ${io} V logic, the controller at ${ctrlIo} V`);

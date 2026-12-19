@@ -167,9 +167,15 @@ def check(parts, ctrl, nets):
         io = m.get("io", 3.3)
         if io == "supply":
             io = supply_of.get(pid)
+        # A board with a supply of its own (own_supply = true: its USB) needs no supply wire, only a ground; and one
+        # of its ground pins wired is enough, they are one ground on the board
+        own = p.get("own_supply", False)
+        grounded = any((pid, q["n"]) in used for q in m["_pins"] if q["kind"] == "ground")
         for q in m["_pins"]:
             if (pid, q["n"]) not in used:
-                if q["kind"] in ("supply", "ground"):
+                if (q["kind"] == "supply" and own) or (q["kind"] == "ground" and grounded):
+                    infos.append(f"{m['name']} {q['name']} is left open")
+                elif q["kind"] in ("supply", "ground"):
                     errors.append(f"{m['name']} {q['name']} is not connected")
                 elif q["kind"] != "nc":
                     infos.append(f"{m['name']} {q['name']} is left open")

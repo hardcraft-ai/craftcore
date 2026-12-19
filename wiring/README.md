@@ -64,6 +64,7 @@ module = "raspberrypi-pico-w"
 [part.climate]
 module = "seeed-grove-sht40"
 label = "SHT40"                 # optional, the card's title
+# own_supply = true             # optional: the board is powered by itself (its own USB), only ground is wired
 
 [[net]]
 name = "I2C1_SDA"
