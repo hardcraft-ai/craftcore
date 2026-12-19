@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The parts of an STM32WBA for common/hal.h: TIM16 as the alarm, PWM on TIM1, TIM2, TIM3 and TIM17, SPI1 and SPI3.
-// The ADC (ADC4, another kind than the STM32H5's) is not here yet: craft_hal_adc() says no.
+// ADC4 for craft_hal_adc(), in millivolts against the chip's own reference.
 #include "hal.h"
 #include "stm32wba.h"
 
@@ -101,11 +101,45 @@ bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty) {
     return true;
 }
 
-// ---- the ADC: not yet (ADC4)
+// ---- the ADC: ADC4, 12 bits, on HSI16; 16 conversions summed, 5 us each
+
+static uint32_t sample(uint32_t in) {                               // the sum of 16, of 12 bits each
+    ADC4->ISR = ADC_ISR_EOC;
+    ADC4->CHSELR = 1u << in;                                        // no channel-ready flag on this ADC
+    ADC4->CR |= ADC_CR_ADSTART;
+    while (!(ADC4->ISR & ADC_ISR_EOC)) {}
+    return ADC4->DR;
+}
 
 int craft_hal_adc(int pin) {
-    (void)pin;
-    return -1;
+    static uint32_t supply;                                         // millivolts
+    const struct route *const r = wba_route_adc(pin);
+    if (!r) return -1;
+    if (!supply) {
+        RCC->CCIPR3 = (RCC->CCIPR3 & ~RCC_CCIPR3_ADCSEL) | 4u << RCC_CCIPR3_ADCSEL_Pos;     // HSI16
+        RCC->AHB4ENR |= RCC_AHB4ENR_ADC4EN;
+        (void)RCC->AHB4ENR;
+        ADC4->ISR = ADC_ISR_LDORDY;
+        ADC4->CR = ADC_CR_ADVREGEN;
+        while (!(ADC4->ISR & ADC_ISR_LDORDY)) {}
+        ADC4->CFGR1 = ADC_CFGR1_OVRMOD;
+        ADC4->CFGR2 = ADC_CFGR2_OVSE | 3u << ADC_CFGR2_OVSR_Pos;   // 16 summed, not shifted
+        ADC4->SMPR = 6;                                             // 79.5 cycles, 5 us: sources of some kilohms
+        ADC4_COMMON->CCR = ADC_CCR_VREFEN;
+        ADC4->CR |= ADC_CR_ADCAL;
+        while (ADC4->CR & ADC_CR_ADCAL) {}
+        ADC4->ISR = ADC_ISR_ADRDY;
+        ADC4->CR |= ADC_CR_ADEN;
+        while (!(ADC4->ISR & ADC_ISR_ADRDY)) {}
+        craft_wait_us(20);                                          // the reference settles
+        const volatile uint8_t *const cal = (const volatile uint8_t *)0x0BF907A5;   // VREFINT_CAL, at 3.0 V, not aligned
+        const uint32_t v = sample(0);
+        supply = v ? 3000u * 16 * (cal[0] | (uint32_t)cal[1] << 8) / v : 0;
+    }
+    const uint32_t was = wba_pin_function(pin, 16);                 // the pin's pull does nothing meanwhile
+    const uint32_t mv = sample(r->line) * supply / (16 * 4095);
+    wba_pin_restore(pin, was);
+    return (int)mv;
 }
 
 // ---- SPI

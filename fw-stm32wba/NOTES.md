@@ -14,7 +14,10 @@
   step: switch with PLL1RCLKPRE set (divided, three steps) and clear it after, waiting for PLL1RCLKPRERDY. HPRE5
   (AHB5 at most 32 MHz, and at least 16 MHz while the radio runs) is written before the switch and takes effect with
   it: 96 / 3.
-- The ADC is ADC4, unlike the other families' ADCs; not written yet.
+- The ADC is ADC4, nearer the STM32G0's ADC than the STM32H5's: CHSELR as a bitmap, oversampling in CFGR2, one
+  sampling time for all, but no CCRDY flag to wait for after CHSELR, an LDORDY flag for its regulator instead of a
+  wait, and its kernel clock chosen in RCC_CCIPR3 (HSI16 here). VREFINT is its input 0, VCORE 12. VREFINT_CAL (at
+  3.0 V) sits at 0x0BF907A5, an odd address: read as two bytes.
 - GPIOH is at GPIOA + 0x1C00, so the port address is still GPIOA + 0x400 × port.
 
 ## The radio (CRAFT_RADIO154)

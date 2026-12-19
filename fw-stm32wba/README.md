@@ -10,8 +10,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   its own debugger, the STLINK-V3. Received bytes go into a ring from the UART's interrupt.
 - The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`.
-- The pins, edges, a timer, SPI, UART and PWM of [common/hal.h](../common/hal.h). No ADC yet: `craft_hal_adc()`
-  answers -1.
+- The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The ADC is ADC4, in
+  millivolts against the chip's own reference: PA0, PA1, PA2, PA5, PA6, PA7 and PB9 (PA8, its eighth input, is the
+  board's serial port).
 - No update bootloader: a program goes in through the debug port (the board's own ST-LINK).
 - With `-DCRAFT_RADIO154=ON`, `++radio`: IEEE 802.15.4 at 2.4 GHz, the radio under Thread and Zigbee, as on the other
   boards with it ([common/ieee154.h](../common/ieee154.h)): channel, listening (every frame, described), sending, power
@@ -54,6 +55,8 @@ openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.
 On a NUCLEO-WBA55CG through its own ST-LINK and OpenOCD: hello written to flash (10 kB), `++id`, `++ver`, `++fw`,
 `++help`, `++led` (PB4 driven low for on, read back over the debug port), `++blink`, `++watch` (100 lines in 10 s at 100 ms), `++pin` with pull-ups
 and pull-downs, the pins the device keeps for itself refused, a 200-byte line echoed whole, `++rst`; the switch to the PLL read back from RCC.
+The ADC: in a build made for it, the internal reference read through the whole path 1211 mV and the core's supply
+1215 mV (1.2 V in range 1); `++adc` on the free inputs of the board 24 to 53 mV, 0 after a pull-down.
 
 With the radio, on Thread's channel 25 next to a Thread network: a beacon request sent, and the network's three routers
 answering with beacons (-48 to -85 dBm), with the network's data, MAC commands and acknowledgements heard and
