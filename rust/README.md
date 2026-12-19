@@ -11,7 +11,7 @@ from the chip's unique id. The console and the IDE talk to it as they talk to an
 |---|---|
 | [craftcore/](craftcore) | The crate: the line protocol, the commands every device answers, the device's names, and firmware update over the protocol (`++fw`). `no_std`, no dependencies, no `unsafe`, no allocation. |
 | [craftcore-boot/](craftcore-boot) | Firmware update on [Embassy's bootloader](https://docs.embassy.dev/embassy-boot), for any flash `embedded-storage` knows: what a bootloader calls, and what the firmware hands to craftcore. No `unsafe`. |
-| [craftcore-store/](craftcore-store) | Settings by name in a few pages of flash, on [sequential-storage](https://crates.io/crates/sequential-storage): what a device remembers over a restart and an update. No `unsafe`. |
+| [craftcore-store/](craftcore-store) | Settings by name in a few pages of flash, on [sequential-storage](https://crates.io/crates/sequential-storage): what a device remembers over a restart and an update, a secret among it sealed with a key of the board's own. No `unsafe`. |
 | [boot-stm32wl/](boot-stm32wl) | The update bootloader for an STM32WL with 256 kB of flash: 5.6 kB of it. |
 | [hello-lora-e5/](hello-lora-e5) | hello on a Seeed LoRa-E5 mini (STM32WLE5JC), on [Embassy](https://embassy.dev): the protocol on the board's USB serial port, a blinking LED, a LoRa packet on request, and its next version over `++fw`, and a setting it remembers. |
 | [fwpack/](fwpack) | On the computer: packs what cargo built into an update file. |
@@ -73,8 +73,8 @@ update.start().await;
 
 ```sh
 cargo build --release                                   # in hello-lora-e5/
-cargo run --release --manifest-path ../fwpack/Cargo.toml -- \
-    target/thumbv7em-none-eabi/release/hello-lora-e5 lora_e5_mini 0.2.1 hello.fw
+(cd ../fwpack && cargo run --release -- \
+    ../hello-lora-e5/target/thumbv7em-none-eabi/release/hello-lora-e5 lora_e5_mini 0.2.1 ../hello-lora-e5/hello.fw)
 python3 ../../fw-pico/tools/update.py /dev/ttyUSB0 hello.fw
 ```
 
@@ -102,6 +102,18 @@ The storing is sequential-storage's: a new value is written after the old ones, 
 full of values that have been replaced, and a power cut leaves the old value or the new one. In the test, three
 pages of 2 kB took 5715 writes (a number 5000 times, a short text 715 times) in 93 page erases.
 
+A secret (a network's password, a key) goes in sealed, with the crate's feature `seal`:
+
+```rust
+let mut seal = Seal::new(&unique_id, "hello wifi", random);     // random: the chip's generator
+store.set_sealed(&mut seal, "pass", b"correct horse battery staple").await?;
+let pass = store.get_sealed(&seal, "pass").await?;
+```
+
+The key is made from the board's unique id and the label, so a copy of the flash shows no readable secret and means
+nothing in another board; a value that was changed or moved is refused. It is no safe: who holds the board can read
+its id and make the key. The sealing is the RustCrypto project's XChaCha20-Poly1305.
+
 ## Tests
 
 `tests/run.sh` at the top of the repository feeds the same bytes (commands, plain lines, both line ends, ESC, lines
@@ -112,16 +124,16 @@ commands on two slots in memory among them.
 `cargo test` in `craftcore-boot/` takes images the whole way round on a flash in memory, with the bootloader's own
 code doing the exchange: received, exchanged, on trial, confirmed; not confirmed and brought back; a second update
 over a first. `cargo test` in `craftcore-store/` stores, replaces and removes settings on such a flash, one that
-refuses a word written twice as an STM32's does, through thousands of writes and a restart. `tests/run.sh` runs
-both.
+refuses a word written twice as an STM32's does, through thousands of writes and a restart, and with `--features
+seal` seals values and tries to open them changed, moved and in another board. `tests/run.sh` runs both.
 
 One difference is meant: a command line that is not UTF-8 is an unknown command here, where the C code hands its
 bytes on.
 
 ## What is not here yet
 
-The crates cover the line protocol, the identity, firmware update and settings. Still C only: the network links
-(USB, TCP, Bluetooth), Wi-Fi settings kept encrypted, and the in-browser compiler. They come here one by one, from
+The crates cover the line protocol, the identity, firmware update and settings, sealed ones too. Still C only: the
+network links (USB, TCP, Bluetooth), Wi-Fi with them, and the in-browser compiler. They come here one by one, from
 crates that exist where one does the job, and written for Rust and not translated: the hardware is reached through
 embedded-hal and Embassy, not through a copy of `common/hal.h`, and a driver is an ordinary crate.
 

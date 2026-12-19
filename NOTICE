@@ -37,4 +37,5 @@ craftcore contains parts of them:
   panic-probe (each MIT or Apache-2.0): rust/hello-lora-e5. embassy-boot and embedded-storage (each MIT or
   Apache-2.0): rust/craftcore-boot, and through it rust/boot-stm32wl and rust/hello-lora-e5. rust/craftcore itself
   uses none, and rust/fwpack only rust/craftcore. sequential-storage and embedded-storage-async (each MIT or
-  Apache-2.0): rust/craftcore-store, and through it rust/hello-lora-e5.
+  Apache-2.0): rust/craftcore-store, and through it rust/hello-lora-e5. chacha20poly1305 of the RustCrypto project
+  and what it brings (each MIT or Apache-2.0): the same two, for sealed settings.
