@@ -275,8 +275,9 @@ async fn main(_spawner: Spawner) {
             let _ = uart.flush().await;
             craft.platform.reboot();
         }
-        let blink = craft.device.blink_ms;
-        let wake = if blink > 0 { blink_at } else { Instant::now() + Duration::from_millis(500) };
+        // Twice a second at least, whatever the blink period: the watchdog is fed and the update looked at here
+        let idle = Instant::now() + Duration::from_millis(500);
+        let wake = if craft.device.blink_ms > 0 { blink_at.min(idle) } else { idle };
         match select(uart.read(&mut bytes), Timer::at(wake)).await {
             Either::First(Ok(n)) => {
                 for &c in &bytes[..n] {

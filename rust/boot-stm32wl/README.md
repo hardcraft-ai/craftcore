@@ -38,6 +38,6 @@ finds the chip there.
 
 ## Tested
 
-On a LoRa-E5 mini: see [hello-lora-e5](../hello-lora-e5/README.md#tested). Not tested: power cut during an
-exchange on the board itself (on a flash in memory the exchange is embassy-boot's own tested code; here only whole
-exchanges were run).
+On a LoRa-E5 mini: see [hello-lora-e5](../hello-lora-e5/README.md#tested), resets in the middle of an exchange
+among it: 117 of them, at moments spread over the exchange and the way back, and the board came up whole after
+each. Not tested: the supply itself cut during an exchange.

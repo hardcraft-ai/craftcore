@@ -83,7 +83,13 @@ exchange: all 114 kB of both slots, whatever the program's size.
   wired, and the antenna switch is on PA4 (high to receive) and PA5 (high to transmit). The processor runs from its
   own 4 MHz oscillator; the radio starts the crystal oscillator when it needs it.
 - **The watchdog** runs from the bootloader on; the program gives it four seconds, and feeds it in the main loop and
-  at every piece of flash read or written during an update.
+  at every piece of flash read or written during an update. The main loop comes round twice a second at least.
+  Up to 0.4.0 it slept through a blink period, and one longer than four seconds had the watchdog restart the board
+  every four seconds; a restart on trial brings the previous program back.
+- **A reset in the middle of an exchange** is picked up where it was. After the reset the bootloader first finds its
+  place, which takes longer the further the exchange had come, over half a second towards its end: resets that keep
+  coming faster than that hold it in place until they stop. A reset after the exchange finds a program that nobody
+  has confirmed yet, and the previous one is brought back, as after any restart on trial.
 - **Writing the program with a probe while it is on trial** leaves the bootloader's note in place: at the next
   restart it exchanges the slots back, and the program just written goes to slot B. Confirm first (`++fw confirm`),
   or erase the chip and start over.
@@ -112,6 +118,20 @@ A sealed setting (0.4.0, 78 kB, over `++fw`): `++secret` with a text of 17 bytes
 after `++rst`; 64 bytes kept and 65 refused. The settings' pages read out through the probe held the name `secret`
 three times, once for each text stored, each with another nonce, and none of the texts.
 
-Not tested: a sealed setting copied into another board (the tests on the computer do that), that another LoRa radio
-reads the packets, receiving, the watchdog restarting a hung program, a power cut in the middle of an exchange, an
-update sent from the browser console.
+Resets in the middle of an exchange (0.4.1 and a 0.4.2 built from it, by [tools/cut.py](tools/cut.py): the probe
+resets the chip and reads the bootloader's notes, which say how far the exchange was). One reset in an exchange, 27
+times, 0.3 s later each time: the 22 that came during the exchange, from about step 4 to step 110 of its 114, left
+the new program on trial; the 5 that came after it brought the old one back. Then many resets through one
+exchange: 14 of them a second apart, 30 some 0.7 s apart, 40 some 0.5 s apart. The new program was on trial each
+time; with the 30 the exchange stood still at step 89 while they came, with the 40 at step 77, and it finished when
+they stopped. Then 6 resets while an unconfirmed program was exchanged back: the old one ran. After every one of
+these the slot was checked against its SHA-256 (`++fw verify`), and `++blink` and `++secret` answered as before:
+117 resets, 32 checks, none failed.
+
+The watchdog: with 0.4.0's main loop and `++blink 60000` the chip's reset flags named the watchdog three seconds
+after they were cleared; with the mended loop not after twelve.
+
+Not tested: the supply itself cut in the middle of an exchange (a reset leaves it up while the flash is written), a
+reset in the few milliseconds in which the bootloader rewrites its own note, a sealed setting copied into another
+board (the tests on the computer do that), that another LoRa radio reads the packets, receiving, an update sent
+from the browser console.
