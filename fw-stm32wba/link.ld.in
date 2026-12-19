@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* craftcore for an STM32H5: the program from the start of flash, the vector table first; RAM for data, bss and the
+/* craftcore for an STM32WBA: the program from the start of flash, the vector table first; RAM for data, bss and the
    stack from its top. The sizes are filled in by craftcore.cmake. */
 MEMORY
 {

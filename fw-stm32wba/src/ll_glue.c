@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// What ST's link layer library for the STM32WBA radio asks of the platform (radio154.c is above it): the radio's
-// clocks, its two interrupts, critical sections, random numbers, the chip's identity, and its background work, which
-// craft_poll() runs.
+// What ST's link layer library for the STM32WBA radio asks of the platform (radio154.c or ble_glue.c is above it):
+// the radio's clocks, its two interrupts, critical sections, random numbers, the chip's identity, and its background
+// work, which craft_poll() runs.
 //
 // The library and the ST sources that sit between it and this file are fetched by the build, under ST's licence
 // (craftcore.cmake). Their prototypes are written here again rather than taken from their headers, so that this file
@@ -66,7 +66,7 @@ bool ll_glue_clocks(void) {
 
 bool ll_glue_sleep_clock_is_lse(void) { return (RCC->BDCR1 & RCC_BDCR1_RADIOSTSEL) == 1u << RCC_BDCR1_RADIOSTSEL_Pos; }
 
-static uint32_t random32(void) {
+uint32_t ll_glue_random32(void) {
     for (uint32_t tries = 0; tries < 100000; tries++) {
         if (RNG->SR & (RNG_SR_SECS | RNG_SR_CECS)) {           // a seed error: start the generator again
             RNG->CR &= ~RNG_CR_RNGEN;
@@ -103,7 +103,7 @@ void LINKLAYER_PLAT_WaitHclkRdy(void) {}
 
 void LINKLAYER_PLAT_GetRNG(uint8_t *out, uint32_t len) {
     while (len) {
-        uint32_t r = random32();
+        uint32_t r = ll_glue_random32();
         uint32_t n = len < 4 ? len : 4;
         memcpy(out, &r, n);
         out += n;
@@ -206,7 +206,7 @@ void LINKLAYER_DEBUG_SIGNAL_TOGGLE(int signal) { (void)signal; }
 
 extern void ll_sys_bg_process(void);
 extern int ll_intf_cmn_config_ll_ctx_params(uint8_t use_low_isr, uint8_t next_event_from_isr);
-extern int ll_intf_cmn_le_select_slp_clk_src(uint8_t source, uint16_t *freq);
+extern uint8_t ll_intf_cmn_le_select_slp_clk_src(uint8_t source, uint16_t *freq);
 extern uint8_t ll_intf_cmn_select_tx_power_table(uint8_t table);
 
 void ll_sys_bg_process_init(void) {}
@@ -220,8 +220,13 @@ void ll_sys_config_params(void) {
     ll_intf_cmn_select_tx_power_table(0);
 }
 
+#ifdef CRAFT_BLE
+void ble_glue_host_due(void);
+void HostStack_Process(void) { ble_glue_host_due(); }      // the link layer has work for the host stack above it
+#else
 void HostStack_Process(void) {}         // no Bluetooth host above it
 void mac_destroy(void) {}               // nor ST's MAC
+#endif
 
 void ll_glue_poll(void) {
     while (bg_due) {

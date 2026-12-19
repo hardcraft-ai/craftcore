@@ -44,3 +44,29 @@
   so the scale ends at -60 dBm: a stronger signal reads -60. `++radio scan` asks one detection every 2 ms of the time
   given and reports the strongest and the mean in dBm. `st_802154_ral_get_rssi()` gives the last frame's RSSI.
 - A frame with a bad CRC comes with 0 dBm.
+
+## Bluetooth LE (CRAFT_BLE)
+
+- ST's host stack (`stm32wba_ble_stack_full.a`) with the basic link layer (`LinkLayer_BLE_Basic_V3_0.a`), as ST's
+  peripheral examples link them. The host asks the platform for AES-128 (ECB, CMAC), P-256 on the PKA, random
+  numbers, a few timers, a store for its bonds and a sink for its events (`bleplat.h`, `BLECB_Indication()`):
+  `src/ble_glue.c`. CCM is not asked for: the controller encrypts the link.
+- `BLE` and `BLE_LL` must both be defined: `BLE_LL` turns on `SUPPORT_BLE` in the link layer's headers, without
+  which `ll_sys_startup.c` leaves out `ll_sys_ble_cntrl_init()` and the link fails.
+- The commands (`aci_gap_init()` and the rest) are not in the library under those names: `ble/stack/include/auto/
+  ble_wrap.c` maps them onto the library's upper-case ones. Its headers take `__PACKED_STRUCT` from CMSIS without
+  including it, so it is built with `-include cmsis_compiler.h`. `ble_bufsize.h` needs `DIVC()` from the application.
+- Events come as HCI event packets: 0x04, the code, the length, the parameters. ST's own events are code 0xFF with a
+  16-bit code first (0x0C01 an attribute written, 0x0C03 the MTU agreed, 0x0C16 room again for notifications, 0x0405
+  a peer that kept a bond the board forgot). They are copied into a ring as they come and handled from `craft_poll()`.
+- A characteristic's handle from `aci_gatt_add_char()` is its declaration: the value is the next handle, the CCCD the
+  one after.
+- `aci_gap_set_discoverable()` puts in the flags and the name given; `aci_gap_update_adv_data()` adds the service by
+  its AD type. Flags, an 8-character name and the 128-bit service fill the 31 bytes exactly.
+- The PKA: a peer's public key is checked to be on the curve before the Diffie-Hellman multiplication (a point off it
+  trips the PKA's tamper guard, and would leak the key). R² mod p for the check is worked out once. The PKA is turned
+  off between jobs; turning it on clears its RAM again, which needs the RNG's clock.
+- The flash's last page holds a mark, the identity and encryption root keys (random, made at the first start) and the
+  stack's bond buffer. It is written only while no peer is connected: erasing a page stops the core for milliseconds,
+  which a connection would not survive. The link script gives the program 1016 kB.
+
