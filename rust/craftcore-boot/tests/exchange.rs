@@ -145,6 +145,7 @@ fn slot_a(flash: &RefCell<Ram>, n: usize) -> Vec<u8> {
 /// A flash with a bootloader's version and a first program in slot A, as a debug probe leaves it
 fn fresh(first: &[u8]) -> RefCell<Ram> {
     let mut ram = Ram(vec![0xff; 256 * 1024]);
+    ram.0[LAYOUT.settings.at as usize..][..LAYOUT.settings.size as usize].fill(0x5e);
     ram.0[LAYOUT.boot_version() as usize..][..16].copy_from_slice(b"0.1.0\0\0\0\0\0\0\0\0\0\0\0");
     ram.0[LAYOUT.active.at as usize..][..first.len()].copy_from_slice(first);
     RefCell::new(ram)
@@ -153,10 +154,11 @@ fn fresh(first: &[u8]) -> RefCell<Ram> {
 #[test]
 fn the_layout_fits_the_chip() {
     let l = LAYOUT;
-    for area in [l.state, l.active, l.staging] {
+    for area in [l.state, l.settings, l.active, l.staging] {
         assert!(area.at as usize % PAGE == 0 && area.size as usize % PAGE == 0);
     }
-    assert!(l.state.at + l.state.size <= l.active.at);
+    assert_eq!(l.state.at + l.state.size, l.settings.at);
+    assert_eq!(l.settings.at + l.settings.size, l.active.at);
     assert_eq!(l.active.at + l.active.size, l.staging.at);
     assert_eq!(l.staging.at + l.staging.size, 256 * 1024);
     assert_eq!(l.staging.size, l.active.size + PAGE as u32);
@@ -205,6 +207,8 @@ fn update_trial_and_confirm() {
     assert_eq!(slot_a(&flash, third.len()), third);
     assert_eq!(fw.ask("++fw"), "fw-test 1.2.0 (board), boot 0.1.0, trial 300 s left, slot B: empty\n");
     assert_eq!(fw.ask("++fw verify"), "A ok 1.2.0, B no manifest\n");
+    // and nothing of it all touched the settings
+    assert!(flash.borrow().0[LAYOUT.settings.at as usize..][..LAYOUT.settings.size as usize].iter().all(|&b| b == 0x5e));
     assert_eq!(flash.borrow().0[LAYOUT.staging.at as usize + PAGE..][..new.len()], new[..]);
 }
 

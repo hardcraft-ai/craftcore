@@ -125,9 +125,9 @@ What that means here:
   is compared.
 
 Today the Rust side is young: the line protocol, the identity, firmware update over the protocol (`++fw`, on
-Embassy's bootloader, with the trial and the way back), and a hello for a Seeed LoRa-E5 mini (STM32WLE5JC) that sends
-a LoRa packet on request. Most of the rest of this page (the network links, the store of settings, loadable modules,
-the in-browser compiler) is C only so far. [rust/README.md](rust/README.md) says what is there and what is not.
+Embassy's bootloader, with the trial and the way back), settings kept in flash, and a hello for a Seeed LoRa-E5 mini
+(STM32WLE5JC) that sends a LoRa packet on request. Most of the rest of this page (the network links, loadable
+modules, the in-browser compiler) is C only so far. [rust/README.md](rust/README.md) says what is there and what is not.
 
 The browser is to compile Rust too, with nothing installed, as it does C. The back half works in a first trial: the
 compiler the console already carries (LLVM as WebAssembly) took the Rust compiler's intermediate output, made a

@@ -5,7 +5,7 @@ board's own USB serial port (115200 baud). Besides what every craftcore device a
 
 | | |
 |---|---|
-| `++blink [ms]` | blink the red LED every ms milliseconds; 0 stops |
+| `++blink [ms]` | blink the red LED every ms milliseconds; 0 stops. Remembered over a restart and a firmware update |
 | `++lora TEXT` | send TEXT as one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm, private sync word |
 | any other line | answered with `hello, ` and the line |
 
@@ -33,11 +33,11 @@ Then, on the board's serial port:
 
 ```
 ++id
-hello-1a2b3c, serial 0123456789ABCDEF01234567, fw-rust-stm32wl 0.2.0
+hello-1a2b3c, serial 0123456789ABCDEF01234567, fw-rust-stm32wl 0.3.0
 ++lora hello from Rust
 sent 15 bytes
 ++fw
-fw-rust-stm32wl 0.2.0 (lora_e5_mini), boot 0.1.0, normal, slot B: empty
+fw-rust-stm32wl 0.3.0 (lora_e5_mini), boot 0.1.0, normal, slot B: empty
 ```
 
 ## The next version, over the serial port
@@ -100,6 +100,9 @@ sent with `update.py` as it is (59 kB in 10.7 s, back after 8 s, on trial, confi
 SHA-256); 0.2.2 sent and left unconfirmed: five minutes later the board restarted by itself and answered as 0.2.1,
 "reverted", with 0.2.2 whole in slot B; `++fw verify` of both slots in 2.2 s; `cargo run --release` over the
 updated board, its log shown through the bootloader.
+
+Settings (0.3.0, which went onto the board over `++fw`): `++blink 250`, then `++rst`, then two more updates: `++blink`
+answered 250 after each.
 
 Not tested: that another LoRa radio reads the packets, receiving, the watchdog restarting a hung program, a power
 cut in the middle of an exchange, an update sent from the browser console.

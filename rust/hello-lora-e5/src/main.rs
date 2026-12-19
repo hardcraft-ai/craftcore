@@ -2,7 +2,7 @@
 //! hello on a Seeed LoRa-E5 mini (STM32WLE5JC), in Rust: craftcore's line protocol on the board's USB serial port
 //! (115200 baud), and two commands of its own:
 //!
-//!   ++blink [ms]     blink the red LED every ms milliseconds; 0 stops
+//!   ++blink [ms]     blink the red LED every ms milliseconds; 0 stops. Kept over a restart and an update
 //!   ++lora TEXT      send TEXT as one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm
 //!
 //! Any other line is answered with "hello, " and the line. The watchdog runs from the start.
@@ -20,7 +20,8 @@ use core::fmt::Write as _;
 use craftcore::fw::Update;
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink};
 use craftcore_boot::layout::STM32WL_256K as LAYOUT;
-use craftcore_boot::BootSlots;
+use craftcore_boot::{BootSlots, Part};
+use craftcore_store::Store;
 use defmt::{info, warn};
 use embassy_executor::Spawner;
 use embassy_futures::select::{select, Either};
@@ -78,17 +79,28 @@ impl Platform for Board<'_> {
 
 type Radio = LoRa<Sx126x<radio::SubghzSpi<'static>, radio::E5Switch<'static>, Stm32wl>, Delay>;
 
-struct Hello {
+struct Hello<'a> {
     blink_ms: u32,
     /// None: the radio did not start
     lora: Option<Radio>,
+    /// None: the settings' pages of flash could not be used
+    store: Option<Store<Part<'a, Flash<'static, Blocking>>>>,
 }
 
-impl Device for Hello {
+impl Device for Hello<'_> {
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if let Some(a) = is_cmd(line, "blink") {
             match a {
-                Some(a) => self.blink_ms = craftcore::atoi(a).max(0) as u32,
+                Some(a) => {
+                    self.blink_ms = craftcore::atoi(a).max(0) as u32;
+                    let stored = match self.store.as_mut() {
+                        Some(store) => store.set_u32("blink", self.blink_ms).await.is_ok(),
+                        None => false,
+                    };
+                    if !stored {
+                        reply.text("error: not stored, it lasts until the next restart\n");
+                    }
+                }
                 None => reply.int(self.blink_ms as i32),
             }
         } else if let Some(a) = is_cmd(line, "lora") {
@@ -118,7 +130,7 @@ impl Device for Hello {
         reply.text("\n");
     }
     fn help(&self) -> &str {
-        "++blink [ms]  ++lora TEXT (one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm)\n"
+        "++blink [ms] (kept over a restart)  ++lora TEXT (one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm)\n"
     }
 }
 
@@ -181,8 +193,18 @@ async fn main(_spawner: Spawner) {
         }
     };
 
+    // Settings: six kilobytes of the same flash, which an update leaves alone
+    let mut store = Store::new(Part::new(&flash, LAYOUT.settings, &feed)).ok();
+    let blink_ms = match store.as_mut() {
+        Some(store) => store.get_u32("blink").await.ok().flatten().unwrap_or(0),
+        None => {
+            warn!("no settings");
+            0
+        }
+    };
+
     let board = Board { led: Output::new(p.PB5, Level::High, Speed::Low), update };
-    let mut craft = Craft::new(INFO, board, Hello { blink_ms: 0, lora });
+    let mut craft = Craft::new(INFO, board, Hello { blink_ms, lora, store });
     info!("{}, serial {}, {} {}", craft.name(), craft.serial(), INFO.fw, INFO.version);
     if craft.platform.update.on_trial() {
         info!("on trial: ++fw confirm keeps this program");

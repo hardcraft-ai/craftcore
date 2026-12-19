@@ -36,4 +36,5 @@ craftcore contains parts of them:
   embassy-time, embassy-sync, embassy-futures and what they bring), lora-phy, cortex-m, cortex-m-rt, defmt and
   panic-probe (each MIT or Apache-2.0): rust/hello-lora-e5. embassy-boot and embedded-storage (each MIT or
   Apache-2.0): rust/craftcore-boot, and through it rust/boot-stm32wl and rust/hello-lora-e5. rust/craftcore itself
-  uses none, and rust/fwpack only rust/craftcore.
+  uses none, and rust/fwpack only rust/craftcore. sequential-storage and embedded-storage-async (each MIT or
+  Apache-2.0): rust/craftcore-store, and through it rust/hello-lora-e5.
