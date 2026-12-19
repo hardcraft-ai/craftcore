@@ -180,7 +180,6 @@ jobs:
           cmake -S examples/modules -B build-mod -G Ninja -DCRAFT_PLATFORM=${p#fw-} -D${{ matrix.set }} -DMODULES_RAM=4096 -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -DFETCHCONTENT_BASE_DIR=$PWD/deps
           ninja -C build-mod
       - name: browser bundle
-        if: matrix.board != 'nucleo_wba55cg'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -219,7 +218,7 @@ jobs:
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*esp32*/hello-* site/fw/ 2>/dev/null || true  # a package without the cc folder holds its files without a folder
-          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_g071rb}.bin; do
+          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_g071rb,nucleo_wba55cg}.bin; do
             test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
           done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true

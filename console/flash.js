@@ -389,7 +389,43 @@ const stm32g0 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+// STM32WBA: FLASH, its non-secure registers. One bank of 8 kB pages; what is written goes in by 16 bytes, once each
+// between erases.
+const stm32wba = {
+  async start(t) {
+    await until(t, FLASH + 0x20, 0x30000, 0, 'start');
+    if ((await t.read32(FLASH + 0x28)) >>> 31) {
+      await t.write32(FLASH + 0x08, 0x45670123);
+      await t.write32(FLASH + 0x08, 0xcdef89ab);
+      if ((await t.read32(FLASH + 0x28)) >>> 31) throw new Error('the flash stays locked');
+    }
+    await t.write32(FLASH + 0x20, 0x20fb);                   // old errors cleared
+  },
+  async end(t, what, addr) {
+    await until(t, FLASH + 0x20, 0x30000, 0, what);
+    const bad = (await t.read32(FLASH + 0x20)) & 0x20fa;
+    await t.write32(FLASH + 0x20, 0x20fb);
+    await t.write32(FLASH + 0x28, 0);
+    if (bad) throw new Error(`flash ${bad & 0x10 ? 'write protected' : `error 0x${bad.toString(16)}`} at 0x${addr.toString(16)}`);
+  },
+  async erase(t, page) {
+    const cr = 2 | ((page - t.chip.flash) / t.chip.page) << 3;
+    await this.start(t);
+    await t.write32(FLASH + 0x28, cr);
+    await t.write32(FLASH + 0x28, cr | 0x10000);
+    await this.end(t, 'erase', page);
+  },
+  async write(t, addr, data) {
+    const w = words(data);
+    while (w.length & 3) w.push(0xffffffff);
+    await this.start(t);
+    await t.write32(FLASH + 0x28, 1);
+    await t.write(addr, w);
+    await this.end(t, 'write', addr);
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, stm32wba, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;

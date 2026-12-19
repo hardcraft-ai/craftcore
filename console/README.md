@@ -25,7 +25,7 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   runs craftcore (the ROM's loader otherwise, on an ESP32 or S3).
 - **Microchip Curiosity Nano:** **Install on a Curiosity Nano** writes hello through the board's own debugger and opens its
   serial port; nothing else is in the browser's lists.
-- **ST Nucleo:** **Install on a Nucleo** does the same on a NUCLEO-H563ZI or NUCLEO-G071RB, through its own ST-LINK.
+- **ST Nucleo:** **Install on a Nucleo** does the same on a NUCLEO-H563ZI, NUCLEO-G071RB or NUCLEO-WBA55CG, through its own ST-LINK.
 - **Debug probe:** any board, with or without a bootloader, through an SWD probe on its debug pins: a SEGGER J-Link
   ([jlink.js](jlink.js)) or a CMSIS-DAP v2 probe ([cmsisdap.js](cmsisdap.js); a Pico with
   [probe-pico](../examples/probe-pico) is one), or the CMSIS-DAP v1 probe of Microchip's Curiosity Nano boards, over
@@ -35,20 +35,20 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   flash controller registers, page by page, skipping pages that already hold the program, and reads every page back.
   Flash writing: nRF52, STM32F0 and F1, EFR32 Series 2, SiXG301 (Series 3: its Secure Engine writes the flash, a
   whole code region at a time), CC13x2 and CC26x2 (these over JTAG, through TI's ICEPick,
-  [icepick.js](icepick.js); their flash is written by functions in the chip's ROM), MAX32657, SAM D5x and E5x, PIC32CM MC, STM32H562, H563 and H573, STM32G03x to G08x. Tested with the XDS110 of a CC2652R
+  [icepick.js](icepick.js); their flash is written by functions in the chip's ROM), MAX32657, SAM D5x and E5x, PIC32CM MC, STM32H562, H563 and H573, STM32G03x to G08x, STM32WBA52 to WBA55. Tested with the XDS110 of a CC2652R
   LaunchPad (352 kB read in 6 s, 16 kB written in 1.2 s). Tested with a J-Link OB on a SiMG301 (12 kB written in 0.8 s) an EFR32MG24 (24 kB written in 1.1 s) and an EFR32MG22 (512 kB) and a J-Link
   on an STM32F103 (32 kB written in 2.8 s, unchanged pages in 0.2 s), and with probe-pico on a Pico 2 W on the same
   STM32F103 (32 kB read in 0.2 s, written in 2.9 s). On a
   MAX32657EVKIT through its J-Link: 8 kB written in 0.5 s, 200 kB in 12 s. On a SAM E51 Curiosity Nano through its nEDBG: 12 kB written in 2.7 s, 200 kB in 42 s; on a
   PIC32CM MC00 one 19 kB in 8 s. On a NUCLEO-H563ZI through its ST-LINK: 11 kB written in 0.2 s, 2 MB in 9 s; on a
-  NUCLEO-G071RB 10 kB in 0.5 s. Not yet tested on a target: the nRF52 and STM32F0 flash drivers,
+  NUCLEO-G071RB 10 kB in 0.5 s. Not yet tested on a target: the nRF52, STM32F0 and STM32WBA flash drivers,
   and the RP2040 (multi-drop SWD, no flash writing).
 - **Run in RAM** (the [IDE](ide)): on a board with a debug probe the browser's compiler can link the program to run from
   the RAM, and the probe loads and starts it (`t.runFromRam()` in swd.js). The flash is not touched, which is quicker
   and wears nothing: 8.5 kB on a SiMG301 runs in 0.3 s (0.9 s through the flash), 13 kB on a CC2652R in 0.4 s. Three
   quarters of the RAM take the program, the rest its data and stack. A restart goes back to the program in the flash,
   which must hold one; on a CC2652R `++rst` starts the RAM's program again while the debugger's JTAG is on, and the
-  page's Reset goes back. For EFR32, SiXG301, CC26x2, MAX32657, SAM E51, PIC32CM MC, STM32H563, STM32G071 and the nRF52 DK
+  page's Reset goes back. For EFR32, SiXG301, CC26x2, MAX32657, SAM E51, PIC32CM MC, STM32H563, STM32G071, STM32WBA55 and the nRF52 DK
   (tried on the SiMG301, the CC2652R, the MAX32657, the SAM E51, the PIC32CM MC, the STM32H563 and the STM32G071); not for an STM32F0, whose interrupt table cannot
   be moved the same way, nor a Pico yet.
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
