@@ -54,7 +54,8 @@ serial port of the board's own debugger, which installs programs too.
 
 For ST's STM32H563, as on the NUCLEO-H563ZI (`fw-stm32h5/`, [its README](fw-stm32h5/README.md)): the same on a UART, the
 serial port of the board's own ST-LINK, which installs programs too. And for the STM32G071, as on the NUCLEO-G071RB
-(`fw-stm32g0/`, [its README](fw-stm32g0/README.md)).
+(`fw-stm32g0/`, [its README](fw-stm32g0/README.md)), and the STM32WBA55, as on the NUCLEO-WBA55CG
+(`fw-stm32wba/`, [its README](fw-stm32wba/README.md)).
 
 And in the browser, nothing installed: [the console](console) (**https://hardcraft-ai.github.io/craftcore/**) talks to
 any of them over USB or Bluetooth and updates its firmware; with [hello](examples/hello) on a Pico it is the way to
