@@ -325,6 +325,15 @@ export async function attach(probe, { ap = 0 } = {}) {
       await run();
     };
   }
+  if (t.chip.family === 'stm32wl3') {
+    // The same for the STM32WL3, whose DBGMCU is on APB0 and needs its clock; the watchdog also keeps running through a reset
+    const halt = t.halt;
+    t.halt = async () => {
+      await write32(0x48400054, ((await read32(0x48400054)) | 0x8000) >>> 0);    // RCC APB0ENR: DBGMCU's clock
+      await write32(0x40008004, ((await read32(0x40008004)) | 0x4000) >>> 0);    // DBGMCU DBG_APB0_FZ: the IWDG
+      await halt();
+    };
+  }
   if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0' || t.chip.family === 'stm32wba') {
     // Its watchdog, once started, counts on while the core is stopped, unless it is told to wait for the debugger
     const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : t.chip.family === 'stm32wba' ? 0xe0044008 : 0x44024008;
@@ -354,6 +363,14 @@ async function identify(t) {
   if (part && (part >>> 16) === 0x5) {
     const pages = await safe(0x10000014), size = await safe(0x10000010);
     return { family: 'nrf52', name: `nRF${part.toString(16).toUpperCase()}`, flash: 0, flashSize: pages * size, page: size };
+  }
+  // STM32WL3: no DBGMCU IDCODE; SYSCFG JTAG_ID has the part (0x2027) with ST's maker code, FLASH SIZE the last word of
+  // the flash. The flash at 0x10040000 in 2 kB pages; the 64-bit unique number at 0x10001EF0
+  const wl3 = await safe(0x40000004);
+  if (wl3 !== null && (wl3 & 0x0ffffffe) === 0x02027040) {
+    const size = await safe(0x40001014);
+    return { family: 'stm32wl3', name: (size >>> 17) & 1 ? 'STM32WL33' : 'STM32WL30/31', flash: 0x10040000,
+      flashSize: (((size ?? 0) & 0xffff) + 1) * 4, page: 2048 };
   }
   const did = await safe(0x41002018);                          // Microchip SAM D5x/E5x and PIC32CM MC: the DSU's DID (before the
                                                                // STM32s: a read at their 0xE0042000 hangs its bus)
@@ -431,6 +448,7 @@ export async function deviceSerial(t) {
   }
   if (c.family === 'same5x') return be(await t.read32(0x008061fc)) + (await t.read(0x00806010, 3)).map(be).join('');
   if (c.family === 'pic32cm') return be(await t.read32(0x0080a00c)) + (await t.read(0x0080a040, 3)).map(be).join('');
+  if (c.family === 'stm32wl3') return (await t.read(0x10001ef0, 2)).map(le).join('');                  // UID64 as stored
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
 }

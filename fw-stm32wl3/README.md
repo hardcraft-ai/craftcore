@@ -13,7 +13,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in some four seconds.
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The radio is not used
   yet.
-- The ADC in millivolts from 0 to 3.6 V on PB3, PB1, PB5 (and PA3), PB2, PB0 (and PA2, PB4), with ST's gain and
+- The ADC in millivolts from 0 to 3.6 V on PB0 to PB3 and PB5 (PA2, PA3 and PB4 are the debug port and the LED on the board), with ST's gain and
   offset for each chip and 16 samples averaged; `wl3_adc()` and `wl3_temperature()` in
   [src/stm32wl3.h](src/stm32wl3.h) read VBAT and the chip's temperature.
 - No update bootloader: a program goes in through the debug port, at the start of the flash (0x10040000).
