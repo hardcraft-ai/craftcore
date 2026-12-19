@@ -14,8 +14,8 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   answers -1.
 - No update bootloader: a program goes in through the debug port (the board's own ST-LINK).
 
-The core runs at 16 MHz from the chip's own HSI16 oscillator, in voltage range 2, as the chip comes out of reset: no
-PLL yet. TrustZone stays off. The radio is not used.
+The core and the buses run at 96 MHz from PLL1 on the chip's own HSI16 oscillator, in voltage range 1; AHB5 at 32 MHz.
+No crystal is needed. TrustZone stays off. The radio is not used.
 
 ## Building
 
@@ -45,8 +45,8 @@ openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.
 ## Tested
 
 On a NUCLEO-WBA55CG through its own ST-LINK and OpenOCD: hello written to flash (10 kB), `++id`, `++ver`, `++fw`,
-`++help`, `++led` (PB4 driven low for on, read back over the debug port), `++blink`, `++watch`, `++pin` with pull-ups
-and pull-downs, the pins the device keeps for itself refused, a 200-byte line echoed whole, `++rst`.
+`++help`, `++led` (PB4 driven low for on, read back over the debug port), `++blink`, `++watch` (100 lines in 10 s at 100 ms), `++pin` with pull-ups
+and pull-downs, the pins the device keeps for itself refused, a 200-byte line echoed whole, `++rst`; the switch to the PLL read back from RCC.
 
 Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
 program, running from RAM, the console's probe and its **Install on a Nucleo**.

@@ -9,8 +9,10 @@
   LPUART1; the pins and the working port say USART1.
 - LEDs LD1 PB4 (blue), LD2 PB11 (green), LD3 PB8 (red), lit by a low pin. Buttons B1 PC13, B2 PB6, B3 PB7, each to
   ground when pressed: use a pull-up.
-- After reset the chip runs from HSI16 in voltage range 2, where flash needs one wait state above 8 MHz. Faster
-  clocks need range 1 (up to 100 MHz) and a PLL whose VCO stays between 128 and 544 MHz; AHB5 must stay at or below
-  32 MHz. Left for later.
+- After reset the chip runs from HSI16 in voltage range 2. We go to range 1 (PWR_VOSR, wait for VOSRDY), two flash
+  wait states, PLL1 from HSI16 (M 1, N 12, R 2: VCO 192 MHz, 96 MHz out). The clock may rise by at most 43 MHz in one
+  step: switch with PLL1RCLKPRE set (divided, three steps) and clear it after, waiting for PLL1RCLKPRERDY. HPRE5
+  (AHB5 at most 32 MHz, and at least 16 MHz while the radio runs) is written before the switch and takes effect with
+  it: 96 / 3.
 - The ADC is ADC4, unlike the other families' ADCs; not written yet.
 - GPIOH is at GPIOA + 0x1C00, so the port address is still GPIOA + 0x400 × port.

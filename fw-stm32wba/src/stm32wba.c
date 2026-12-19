@@ -2,7 +2,7 @@
 // The STM32WBA part of craftcore (common/platform.h): the clocks, time, the watchdog, the serial number, the LED, ++fw,
 // and a UART as the link of the line protocol.
 //
-// Everything runs at 16 MHz on the chip's own oscillator, as after a reset (voltage range 2: no PLL, the radio off).
+// Everything runs at 96 MHz from PLL1 on the chip's own 16 MHz oscillator, in voltage range 1 (the radio off).
 // The UART (115200 baud, 8N1) takes received bytes into a ring in its interrupt, so that a long reply sent meanwhile
 // loses none. The watchdog runs from the start and is fed in craft_poll(): a device that stops calling it restarts in
 // four seconds.
@@ -24,12 +24,38 @@ void SysTick_Handler(void) { ms++; }
 uint32_t craft_ms(void) { return ms; }
 
 static void clock_init(void) {
-    // The oscillator, 16 MHz, whatever ran before this program; the flash keeps the one wait state it has after a reset
+    // Back on the chip's own 16 MHz oscillator first, whatever ran before this program (a debugger, a reset in the
+    // middle of a program of ours): the PLL can only be set up while it is off
     RCC->CR |= RCC_CR_HSION;
     while (!(RCC->CR & RCC_CR_HSIRDY)) {}
     RCC->CFGR1 &= ~RCC_CFGR1_SW;
     while (RCC->CFGR1 & RCC_CFGR1_SWS) {}
-    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | 1u | FLASH_ACR_PRFTEN;
+    RCC->CR &= ~RCC_CR_PLL1ON;
+    while (RCC->CR & RCC_CR_PLL1RDY) {}
+
+    // Voltage range 1, which the PLL and anything above 16 MHz need; then the flash's wait states for 96 MHz
+    RCC->AHB4ENR |= RCC_AHB4ENR_PWREN;
+    (void)RCC->AHB4ENR;
+    PWR->VOSR |= PWR_VOSR_VOS;
+    while (!(PWR->VOSR & PWR_VOSR_VOSRDY)) {}
+    FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | 2u | FLASH_ACR_PRFTEN;
+    while ((FLASH->ACR & FLASH_ACR_LATENCY) != 2u) {}
+
+    // PLL1 from HSI16: 16 MHz in (the 8 to 16 MHz range), VCO 16 x 12 = 192 MHz, R output 192 / 2 = 96 MHz
+    RCC->PLL1CFGR = 2u << RCC_PLL1CFGR_PLL1SRC_Pos | 3u << RCC_PLL1CFGR_PLL1RGE_Pos | 0u << RCC_PLL1CFGR_PLL1M_Pos;
+    RCC->PLL1DIVR = (12u - 1) << RCC_PLL1DIVR_PLL1N_Pos | 1u << RCC_PLL1DIVR_PLL1P_Pos | 1u << RCC_PLL1DIVR_PLL1Q_Pos
+                  | 1u << RCC_PLL1DIVR_PLL1R_Pos;
+    // The clock may rise by 43 MHz at most in one step: switch to the PLL divided, and let the chip take it up in steps
+    RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1REN | RCC_PLL1CFGR_PLL1RCLKPRE | RCC_PLL1CFGR_PLL1RCLKPRESTEP;
+    RCC->CR |= RCC_CR_PLL1ON;
+    while (!(RCC->CR & RCC_CR_PLL1RDY)) {}
+    // AHB5 (the radio's bus) at most 32 MHz: 96 / 3, set before the switch, which takes it into use
+    RCC->CFGR4 = (RCC->CFGR4 & ~RCC_CFGR4_HPRE5) | 5u << RCC_CFGR4_HPRE5_Pos;
+    RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SW) | 3u << RCC_CFGR1_SW_Pos;
+    while ((RCC->CFGR1 & RCC_CFGR1_SWS) != 3u << RCC_CFGR1_SWS_Pos) {}
+    RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
+    while (!(RCC->PLL1CFGR & RCC_PLL1CFGR_PLL1RCLKPRERDY)) {}
+
     for (int i = 0; i < 3; i++) uid[i] = ((const volatile uint32_t *)UID_BASE)[i];
 
     SysTick->LOAD = WBA_CORE_HZ / 1000 - 1;

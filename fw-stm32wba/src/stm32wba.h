@@ -8,8 +8,8 @@
 
 #include "stm32wbaxx.h"
 
-#define WBA_CORE_HZ  16000000u           // the chip's own 16 MHz oscillator, as after a reset: the buses and timers too
-#define WBA_SPI_HZ   16000000u
+#define WBA_CORE_HZ  96000000u           // PLL1 from the chip's own 16 MHz oscillator: the buses and timers too
+#define WBA_SPI_HZ   96000000u
 
 // Pins are numbered 16 to a port: PA0 is 0, PB0 is 16 ...
 #define WBA_PORT(pin)  ((GPIO_TypeDef *)(GPIOA_BASE + 0x400u * ((uint32_t)(pin) >> 4)))
