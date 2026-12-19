@@ -1,0 +1,82 @@
+# hello on a Raspberry Pi Pico W, in Rust
+
+craftcore's hello for a Raspberry Pi Pico W (RP2040 and the CYW43439 radio), on [Embassy](https://embassy.dev). The
+line protocol is on the Pico's own USB, as a serial port, and over Wi-Fi on TCP port 5025, as the C firmware has
+it. Besides what every craftcore device answers:
+
+| | |
+|---|---|
+| `++wifi [NAME PASSWORD \| off]` | join a network (`"A NAME" PASSWORD` for a name with spaces); alone it says how the link is. Kept sealed in the flash |
+| `++blink [ms]` | blink the LED every ms milliseconds; 0 stops. Remembered over a restart and a firmware update |
+| `++bootsel` | restart into the Pico's own USB drive (BOOTSEL) |
+| any other line | answered with `hello, ` and the line |
+
+A datagram `++id` to UDP port 5025, sent to the network's broadcast address, is answered with the `++id` line: one
+packet finds every device. Over TCP the device is not trusted: `++wifi` with settings, `++bootsel` and `++fw` are
+refused there. One client at a time; a new one takes the place of the last.
+
+The radio is [cyw43](https://crates.io/crates/cyw43) on a PIO, the network [embassy-net](https://crates.io/crates/embassy-net)
+(smoltcp, DHCP). The network's name and password are sealed with a key of this board's own
+([craftcore-store](../craftcore-store)): a copy of the flash does not show them.
+
+## The radio's firmware
+
+The CYW43439 runs firmware of Infineon's, which the program carries (231 kB of its 357) and loads into the chip at
+every start. It is not in this repository. [build.rs](build.rs) fetches it once from the commit of Embassy's
+repository that cyw43 0.7 was published from, checks it against its SHA-256, and puts it in the build folder with
+its licence, Infineon's Permissive Binary License 1.0, which allows passing it on unchanged with that licence. A
+machine without the network: `CYW43_FIRMWARE=folder` with the three files and the licence in it.
+
+## Build and install
+
+As [hello-pico](../hello-pico): Rust with `thumbv6m-none-eabi`, picotool, and the update bootloader
+([boot-rp2040](../boot-rp2040)) once per board. Hold BOOTSEL while plugging the Pico W in, then:
+
+```sh
+picotool erase -r 0x10008000 0x10010000     # a Pico that had other firmware: empty notes and settings
+(cd ../boot-rp2040 && cargo run --release)  # the bootloader; the Pico stays in BOOTSEL
+cargo run --release                         # the program, and a restart into it
+```
+
+Then on its USB serial port:
+
+```
+++wifi workshop secret-words
+wifi workshop: joining
+++wifi
+wifi workshop: up, 192.168.1.23 port 5025
+```
+
+and from any computer on that network, `nc 192.168.1.23 5025`. The next version goes over `++fw` as in hello-pico,
+with the target `pico_w_rust`.
+
+## Things to know
+
+- The serial number and the name are the flash chip's unique id, as in the C firmware: hello-e327da on the board
+  this was tried on, whichever firmware runs.
+- The LED is the radio chip's: `++led` and `++blink` go through it, so they work once the radio has started.
+- The radio stays awake (no power saving): the board is powered from USB, and answers come without delay.
+- A network not found, a wrong password or a lost link is tried again every ten seconds.
+- The random bits of the seal's nonce and of the network stack come from the RP2040's ring oscillator, which is
+  not a vetted random number generator. The RP2040 keeps no key away from someone holding the board: the seal keeps
+  a flash copy from showing the password, no more.
+- No mDNS (`hello-e327da.local`) and no web page yet, which the C firmware has; no Bluetooth.
+- `rescue` as in hello-pico.
+
+## Tested
+
+On a Pico W, from a Mac. `++id` gave the name the board has with the C firmware, and the USB serial number the
+same. The radio started (its firmware loaded) at every start. A made-up network: `joining`, then `network not
+found`, and again after a restart; the settings area read out through picotool held the name `wifi` and neither
+the network's name nor its password. `++blink 500` kept over a restart. 0.1.1 sent with `update.py`: 357 kB in
+6.5 s, back after 13.6 s, confirmed, slot A checked against its SHA-256, the network and the setting kept.
+
+On a home network (WPA2), the name and password given over USB: `up` with an address from DHCP
+(the status read before that: `joining` four times, then `no address yet`). Over TCP from a Mac on the same network: connected in 14 ms,
+`++id` answered in 4.6 ms (median of 50, slowest 23 ms), lines of 100, 400 and 504 bytes came back whole.
+`++wifi NAME PASSWORD`, `++bootsel` and `++fw` were refused over TCP. A second client took the place of the first
+(the first got a reset), and three more after it in a row; a client that closed was followed by the next at once.
+The UDP answer came to a packet sent to the board's address (4 ms) and to the network's broadcast address (60 ms).
+0.1.2 sent with `update.py`: 357 kB in 7.5 s, back after 14.2 s, on the network again.
+
+Not tested yet: the browser console on this board, a network that goes away and comes back.

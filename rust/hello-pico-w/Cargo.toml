@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "hello-pico-w"
+version = "0.1.2"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+build = "build.rs"
+
+[features]
+# As in hello-pico: a panic, or 15 s in which no computer has taken the device into use, goes to the boot ROM's drive
+rescue = []
+
+[dependencies]
+craftcore = { path = "../craftcore" }
+craftcore-boot = { path = "../craftcore-boot" }
+craftcore-store = { path = "../craftcore-store", features = ["seal"] }
+# boot2-none: the boot ROM's second stage is the bootloader's, at the start of the flash
+embassy-rp = { version = "0.10", features = ["rp2040", "time-driver", "critical-section-impl", "boot2-none"] }
+embassy-usb = { version = "0.6", default-features = false }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5"
+embassy-sync = "0.8"
+embassy-futures = "0.1"
+embassy-net = { version = "0.9", features = ["tcp", "udp", "dhcpv4", "medium-ethernet", "proto-ipv4"] }
+cyw43 = "0.7"
+cyw43-pio = "0.10"
+static_cell = "2.1"
+# the RP2040 has no atomic compare-and-swap: static_cell takes it from a critical section
+portable-atomic = { version = "1", features = ["critical-section"] }
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+
+[build-dependencies]
+craftcore = { path = "../craftcore" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2
