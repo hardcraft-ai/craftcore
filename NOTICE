@@ -15,7 +15,9 @@ craftcore contains parts of them:
   fw-efr32.
 - STMicroelectronics' link layer library for the STM32WBA radio (a compiled library, its headers, a few sources around
   it, and the chip's transmit power table from one of its examples; ST's licence SLA0044: for use with ST's chips),
-  from STM32CubeWBA: fw-stm32wba with CRAFT_RADIO154 on, which is off by default.
+  from STM32CubeWBA: fw-stm32wba with CRAFT_RADIO154 or CRAFT_BLE on, both off by default. With CRAFT_BLE also ST's
+  Bluetooth LE host stack for the STM32WBA (a compiled library, its headers and their command wrappers, the same
+  licence).
 - Texas Instruments' register headers, start-up trims, radio command headers and IEEE 802.15.4 radio patch for the
   CC13x2 and CC26x2 (BSD-3-Clause), from its driver library as the Zephyr project keeps it: fw-cc26x2.
 - Analog Devices' register headers for the MAX32657 (Apache-2.0), from its MSDK as the Zephyr project keeps it: fw-max32.

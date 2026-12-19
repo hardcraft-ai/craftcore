@@ -17,6 +17,10 @@
 #include "ieee154.h"
 #include "radio154.h"
 #endif
+#ifdef CRAFT_BLE
+#include <stdio.h>
+#include "craft_ble.h"
+#endif
 
 #define BAUD 115200u
 
@@ -131,11 +135,14 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
+const char craft_platform_help[] =
 #ifdef CRAFT_RADIO154
-const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  ";
-#else
-const char craft_platform_help[] = "";
+    "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  "
 #endif
+#ifdef CRAFT_BLE
+    "++ble [forget] (Bluetooth's state; forget the paired peers)  "
+#endif
+    "";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -143,6 +150,19 @@ bool craft_platform_command(const char *line, bool trusted) {
 #ifdef CRAFT_RADIO154
     if (craft_is_cmd(line, "radio", &a)) {
         ieee154_command(a);
+        return true;
+    }
+#endif
+#ifdef CRAFT_BLE
+    if (craft_is_cmd(line, "ble", &a)) {
+        char s[160];
+        if (a && strcmp(a, "forget") == 0) {
+            if (!trusted) craft_reply("error: only over the serial port or an encrypted link\n");
+            else { ble_forget(); craft_reply("ok, every paired peer is forgotten: each pairs again\n"); }
+            return true;
+        }
+        ble_status(s, sizeof s);
+        craft_reply(s);
         return true;
     }
 #endif
@@ -168,6 +188,9 @@ void craft_init(const craft_device_t *device) {
     clock_init();
     watchdog_init();
     uart = wba_uart_open(CRAFT_TX_PIN, CRAFT_RX_PIN, BAUD, uart_in);
+#ifdef CRAFT_BLE
+    ble_init();
+#endif
 }
 
 void craft_poll(void) {
@@ -177,5 +200,8 @@ void craft_poll(void) {
     while (rx_tail != rx_head) craft_feed(&link, rx[rx_tail++ % sizeof rx]);
 #ifdef CRAFT_RADIO154
     radio154_poll();
+#endif
+#ifdef CRAFT_BLE
+    ble_poll();
 #endif
 }
