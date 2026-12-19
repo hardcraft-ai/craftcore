@@ -1,5 +1,8 @@
 # craftcore in Rust
 
+Rust is where craftcore goes on: new boards and new features are written here, and the C code in the rest of the
+repository is the legacy path (the top [README](../README.md#rust-first) says why).
+
 Firmware for a Hardcraft device written in Rust. A host cannot tell it from one built on the C craftcore: the same
 line protocol, the same `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`, the same name and serial number made
 from the chip's unique id. The console and the IDE talk to it as they talk to any other device.
@@ -56,6 +59,14 @@ bytes on.
 
 ## What is not here yet
 
-The crate covers the line protocol and the identity. The store of settings, the hardware layer drivers are written
-to (`common/hal.h`), loadable modules, the network links and firmware update are still C only. A C platform does not
-link the Rust crate: the two are kept in step by the test above.
+The crate covers the line protocol and the identity. Still C only: the store of settings, the network links (USB,
+TCP, Bluetooth), firmware update, and the in-browser compiler. They come here one by one, from crates that exist
+where one does the job, and written for Rust and not translated: the hardware is reached through embedded-hal and
+Embassy, not through a copy of `common/hal.h`, and a driver is an ordinary crate.
+
+The browser compiles C today and is to compile Rust as well; until it does, a Rust device is built with `cargo` on a
+computer. Modules loaded into a running device are C drivers compiled in the browser: what they become in Rust is
+open.
+
+The C platforms do not link the Rust crate, and there is no C interface to it: the two are kept in step by the test
+above.

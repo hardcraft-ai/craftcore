@@ -6,6 +6,9 @@ brings only what makes it that device.
 > **Status:** taken out of [BusCraft](https://github.com/hardcraft-ai/buscraft) in December 2026, where all of it was
 > written and tested first. BusCraft is the first device built on it, [ObdCraft](https://github.com/hardcraft-ai/obdcraft)
 > the second.
+>
+> **Rust first:** new work here is written in Rust ([rust/](rust)). The C code stays for the boards it runs on and is
+> maintained, but it is the legacy path. [More below](#rust-first).
 
 ## What a device gets
 
@@ -102,11 +105,34 @@ int main(void) {
 
 [common/craft.h](common/craft.h) is the whole interface, the same on every platform.
 
-## In Rust
+## Rust first
 
-[rust/](rust) holds craftcore for firmware written in Rust: a `no_std` crate with the same line protocol and the same
-commands, checked byte for byte against the C code, and a hello for a Seeed LoRa-E5 mini (STM32WLE5JC) on Embassy with
-a LoRa packet on request. A host cannot tell such a device from a C one.
+New work in craftcore is written in Rust: new boards, new features, and the libraries a device is built from. That is
+where firmware is going. The compiler rules out whole kinds of faults that C leaves for the bench (a buffer overrun, a
+pointer kept too long, two interrupts on one variable), waiting is written as `async` without an operating system
+under it, and one tool builds, fetches libraries and tests. craftcore goes that way, and C does not come along as an
+equal.
+
+What that means here:
+
+- **Rust is where things are added.** [rust/craftcore](rust/craftcore) is the crate: `no_std`, no dependencies, no
+  `unsafe`. Its interface is made for Rust and not bent to fit C: handlers are `async`, the hardware is reached
+  through embedded-hal and [Embassy](https://embassy.dev), a driver is an ordinary crate.
+- **C is the legacy path.** `common/` and the `fw-*` platforms stay for the boards they run on, and faults in them are
+  fixed. New features are not written there first, and some will not come there at all.
+- **A host sees no difference.** The line protocol and the commands every device answers are the same in both, and
+  `tests/run.sh` holds them to it: the same bytes go to the C code and to the crate, and every byte of their replies
+  is compared.
+
+Today the Rust side is young: the line protocol, the identity, and a hello for a Seeed LoRa-E5 mini (STM32WLE5JC)
+that sends a LoRa packet on request. Most of what this page describes (the network links, firmware update, the store
+of settings, loadable modules, the in-browser compiler) is C only so far. [rust/README.md](rust/README.md) says what
+is there and what is not.
+
+The browser is to compile Rust too, with nothing installed, as it does C. The back half works in a first trial: the
+compiler the console already carries (LLVM as WebAssembly) took the Rust compiler's intermediate output, made a
+program of it, and the program ran on a board. Running the Rust compiler itself in the browser is the part still to
+do.
 
 ## What has been tested, and on what
 
