@@ -108,13 +108,17 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
-const char craft_platform_help[] = "";
+const char craft_platform_help[] = "++radio [help|freq|rate|dev|bw|power|send|listen|rssi|off] (sub-GHz, 2-GFSK packets)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
     (void)trusted;
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "radio", &a)) {
+        wl3_radio_command(a);
         return true;
     }
     return false;
@@ -142,4 +146,5 @@ void craft_poll(void) {
     static craft_input_t link = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
     while (rx_tail != rx_head) craft_feed(&link, rx[rx_tail++ % sizeof rx]);
+    wl3_radio_poll();
 }

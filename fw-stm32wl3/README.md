@@ -11,14 +11,20 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   ST-LINK/V3 (its first port). Received bytes go into a ring from the UART's interrupt.
 - The name and serial number (`++id`) from the chip's own 64-bit number, `++ver`, `++led`, `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in some four seconds.
-- The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The radio is not used
-  yet.
+- The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h).
+- The sub-GHz radio with `++radio`: 2-GFSK packets of up to 255 bytes in the radio's basic format (preamble, the sync
+  word 0x88888888, a length byte, whitening, a 16-bit CRC), sent with `++radio send HEX` and received with
+  `++radio listen` (each packet comes out as a line `rx -71dBm len 4 01020304`), the signal level with `++radio rssi`.
+  The frequency (826 to 958, 413 to 479 and 276 to 318 MHz), data rate, deviation, channel filter and power (-20 to
+  16 dBm on the board's high-power output) are set with `freq`, `rate`, `dev`, `bw` and `power`; it starts at
+  868.3 MHz, 38400 bps, 20 kHz deviation, a 100 kHz filter and 10 dBm. Mind the duty cycle of the band you send in.
 - The ADC in millivolts from 0 to 3.6 V on PB0 to PB3 and PB5 (PA2, PA3 and PB4 are the debug port and the LED on the board), with ST's gain and
   offset for each chip and 16 samples averaged; `wl3_adc()` and `wl3_temperature()` in
   [src/stm32wl3.h](src/stm32wl3.h) read VBAT and the chip's temperature.
 - No update bootloader: a program goes in through the debug port, at the start of the flash (0x10040000).
 
-The core and its parts run at 64 MHz from the chip's own oscillator; no crystal is needed until the radio is used.
+The core and its parts run at 64 MHz from the chip's own oscillator; the 48 MHz crystal is started, and the
+oscillator locked to it, at the first `++radio`.
 
 ## Building
 
@@ -49,7 +55,11 @@ serial port; inputs with pull-ups and pull-downs on both ports, the board's thre
 timer at 1 and 10 kHz, PWM from 50 Hz to 100 kHz on TIM2 (one frequency for all its pins), 0 and 100 percent, SPI1
 and SPI3 from 1 to 32 MHz, an I2C scan, the watchdog restarting a core left in a loop and one stopped by a fault, and
 the reason for the last reset. The ADC on all eight of its pins held up and down by the PWR block's pulls (3303 to
-3311 mV up, 0 mV down on the free pins), VBAT (3308 mV) and the chip's temperature (16.7 C in a cool room).
+3311 mV up, 0 mV down on the free pins), VBAT (3308 mV) and the chip's temperature (16.7 C in a cool room). The
+radio sending 32-byte packets at 0 dBm on 868.3 MHz, seen on a HackRF sweep at 868.28 MHz some 40 dB over the
+noise; every packet ended with TX done, on 868.3, 433.92 and 300 MHz. Listening, the radio stays in its receive
+state with carrier sense and the preamble detector running, and reads the noise at -103 to -107 dBm.
 
 Not tested yet: the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
-console's, a module, the radio, the low-power modes.
+console's, a module, a packet received (that wants a second sender of the same format), the radio's power
+against a meter, the low-power modes.

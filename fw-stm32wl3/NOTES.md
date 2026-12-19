@@ -37,6 +37,18 @@ What to know before wiring something to a NUCLEO-WL33CC1 or writing a driver. Th
   tested without wires.
 - The temperature sensor is on the 1.2 V range: tenths of a degree = the 12-bit code - C30 (0x10001E60) + the
   temperature of that point (0x10001E5C, 300 = 30 C).
+- The radio (MR_SUBG) needs the 48 MHz crystal (RCC CR.HSEON) and the 64 MHz oscillator locked to it
+  (CR.HSIPLLON), and runs its digital part at 16 MHz (the crystal / 3). The crystal's load is trimmed in
+  RCC RFSWHSECR (SWXOTUNE 32, GMC 40, as ST's board files set it).
+- The SMPS feeds the power amplifier and must be told the board's inductor: PWR CR5.SMPSBOMSEL = 2 for 10 uH with
+  4.7 uF, as on the Nucleo. The chip comes up with 1.
+- Only the high-power output (TX_HP) is wired on the Nucleo: PA_CONFIG drive mode 2, up to 16 dBm. The power is set
+  as eight ramp steps in PA_LEVEL_3_0/7_4, the top one used, in half-dB steps under 0x51 (16 dBm).
+- The synthesizer: SYNTH_FREQ = B * f / 48 MHz as 8.20 fixed point, B = 4 for 826 to 958 MHz, 8 for 413 to 479 and
+  12 for 276 to 318 (BS = 1 and bit 6 of the radio's register at +0x10C, which the device header does not name).
+- TX and RX are started with ST's sequence around the command: the command register first set to NOP with
+  BACK2ACTIVE, 0x87 written to the radio's register at +0xC0, the command, a few cycles, then 0x07 there.
+- RSSI in dBm = the register / 2 - 160 (RX_INDICATOR, RUN and ON_SYNC).
 - Edges are kept in SYSCFG, one bit for each pin of both ports: every pin can be watched at once.
 - **For probe tools:**
   - The flash starts at 0x10040000 and has 2 kB pages. It is written through its command register at 0x40001000:

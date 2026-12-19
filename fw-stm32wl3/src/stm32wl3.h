@@ -39,3 +39,7 @@ bool wl3_uart_ready(int part);                          // there is room for a b
 // temperature sensor (1.2 V). 16 bits, 65536 is the top of the range; 0 when no result came.
 uint32_t wl3_adc(int input);
 int wl3_temperature(void);                              // the chip's, in tenths of a degree
+
+// ---- radio.c: the sub-GHz radio behind ++radio; received packets go out from craft_poll()
+void wl3_radio_command(const char *args);
+void wl3_radio_poll(void);

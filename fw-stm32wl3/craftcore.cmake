@@ -81,7 +81,7 @@ function(craft_firmware TARGET)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
         ${CRAFTCORE_STM32WL3}/src/startup.c ${CRAFTCORE_STM32WL3}/src/stm32wl3.c ${CRAFTCORE_STM32WL3}/src/pins.c
-        ${CRAFTCORE_STM32WL3}/src/uart.c ${CRAFTCORE_STM32WL3}/src/periph.c)
+        ${CRAFTCORE_STM32WL3}/src/uart.c ${CRAFTCORE_STM32WL3}/src/periph.c ${CRAFTCORE_STM32WL3}/src/radio.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_STM32WL3}/src)
     target_include_directories(${TARGET} SYSTEM PRIVATE ${cmsis_wl3_SOURCE_DIR}/Include ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
