@@ -50,10 +50,16 @@
 // the traits are for one firmware's own types on its own executor: no promise that their futures are Send
 #![allow(async_fn_in_trait)]
 
+#[cfg(test)]
+extern crate std;
+
+pub mod fw;
+mod sha256;
 mod text;
 
 use core::fmt::{self, Write};
 
+pub use sha256::Sha256;
 pub use text::Str;
 
 /// Where the replies to a link go. It does not wait: a firmware keeps what it is given and sends it when the line has
