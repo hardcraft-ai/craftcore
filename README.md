@@ -126,8 +126,9 @@ What that means here:
 
 Today the Rust side is young: the line protocol, the identity, firmware update over the protocol (`++fw`, on
 Embassy's bootloader, with the trial and the way back), settings kept in flash (a secret among them sealed), and a
-hello for a Seeed LoRa-E5 mini (STM32WLE5JC) that sends a LoRa packet on request. Most of the rest of this page (the network links, loadable
-modules, the in-browser compiler) is C only so far. [rust/README.md](rust/README.md) says what is there and what is not.
+hello for a Seeed LoRa-E5 mini (STM32WLE5JC) that sends a LoRa packet on request, and one for a Raspberry Pi Pico
+on its own USB. Most of the rest of this page (the other network links, loadable modules, the in-browser compiler)
+is C only so far. [rust/README.md](rust/README.md) says what is there and what is not.
 
 The browser is to compile Rust too, with nothing installed, as it does C. The back half works in a first trial: the
 compiler the console already carries (LLVM as WebAssembly) took the Rust compiler's intermediate output, made a
@@ -144,7 +145,7 @@ do.
 | Boards without a radio | Builds; not run |
 | STM32F042 and STM32F072 | hello on an STM32F042 board: the commands, `++dfu` into the ROM (DFU in under a second), the console's DFU code installing a program built by its in-browser compiler (one changed page in 1.6 s), the watchdog restarting a hung program in 5.6 s. The same on an STM32F072 board, where `++dfu` leaves the flash as it is (DFU in 0.1 s) and the watchdog restarts in 5.5 s |
 | nRF52840 | hello on a Seeed XIAO nRF52840 Sense: the commands, `++uf2` and the 1200 baud touch into the bootloader (its drive in about 2 s), the watchdog restarting a hung program in 5.6 s (the bootloader lives with it running), a program from the in-browser compiler installed through the bootloader's serial port (18 kB in 1.3 s). With Bluetooth: the line protocol from a Mac over Bluetooth LE (MTU 247) and over USB at once, `++uf2` and the 1200 baud touch with the SoftDevice running, a program built in the browser installed and answering over Bluetooth. Encrypted: a Mac pairing by LE Secure Connections on its first write, the bond in flash encrypting again at once after a restart and after a new program is installed, `++uf2` over the encrypted link, `++ble forget` and pairing again |
-| Rust (rust/) | The crate against the C line protocol on a desk: the same replies to the same 1890 bytes. hello on a LoRa-E5 mini: the commands over its serial port, `++rst`, LoRa packets seen on a spectrum receiver; not read by another radio |
+| Rust (rust/) | The crate against the C line protocol on a desk: the same replies to the same 1890 bytes. hello on a LoRa-E5 mini: the commands over its serial port, `++rst`, LoRa packets seen on a spectrum receiver; not read by another radio. hello on a Pico: the commands over its own USB, `++rst`, to the boot ROM's drive and back, the browser console |
 | Update bootloader (RP2350, Arm) | The same bootloader in hello on a Pico 2 W: an update over USB (545 kB in 6.8 s, back on trial in 2.5 s), 36 restarts injected into the exchange and into the way back |
 
 ## Licences
