@@ -258,9 +258,14 @@ export function check({ parts, ctrl, nets }) {
     const m = p.m;
     let io = m.io ?? 3.3;
     if (io === 'supply') io = supplyOf[pid];
+    // A board with a supply of its own (own_supply = true: its USB) needs no supply wire, only a ground; and one of
+    // its ground pins wired is enough, they are one ground on the board
+    const own = !!p.own_supply;
+    const grounded = m._pins.some((q) => q.kind === 'ground' && used.has(key(pid, q)));
     for (const q of m._pins) {
       if (!used.has(key(pid, q))) {
-        if (q.kind === 'supply' || q.kind === 'ground') errors.push(`${m.name} ${q.name} is not connected`);
+        if ((q.kind === 'supply' && own) || (q.kind === 'ground' && grounded)) infos.push(`${m.name} ${q.name} is left open`);
+        else if (q.kind === 'supply' || q.kind === 'ground') errors.push(`${m.name} ${q.name} is not connected`);
         else if (q.kind !== 'nc') infos.push(`${m.name} ${q.name} is left open`);
       } else if (q.kind !== 'supply' && q.kind !== 'ground' && io && io > ctrlIo + 0.3) {
         warnings.push(`${m.name} ${q.name} works at ${io} V logic, the controller at ${ctrlIo} V`);
@@ -346,15 +351,89 @@ function drawController(m, x0, y0, used, netcol) {
   o.push('</g>');
   return [o.join(''), pos];
 }
-const cardWidth = (m) => Math.max(m._pins.length * P + 30, 132);
+const cardWidth = (m) => (isBoard(m) ? m.size[0] * S : Math.max(m._pins.length * P + 30, 132));
 function fit(s, px, size) { const n = Math.floor(px / (size * 0.58)); return s.length <= n ? s : s.slice(0, Math.max(1, n - 1)).replace(/[ ,·]+$/, '') + '…'; }
 export function cardPins(m, below) {
-  let pins = [...m._pins];
+  // a connector whose pin 1 is at the right runs backwards; a card below the controller is turned round
+  const pins = [...m._pins];
   if ((m.connector || []).some((c) => c.dir === '-x')) pins.reverse();
   return below ? pins.reverse() : pins;
 }
 const pinDx = (m, i) => (cardWidth(m) - (m._pins.length - 1) * P) / 2 + i * P;
-function drawCard(p, x0, y0, wired, below) {
+// A board with a row of pins along each long edge (a Pico, a LoRa-E5 mini) is drawn as it is, to the controller's
+// scale, and not as a card with all its pins in one row
+function isBoard(m) {
+  const conns = m.connector || [], edges = conns.map((c) => c.edge);
+  return edges.includes('top') && edges.includes('bottom') && conns.every((c) => ['x', '-x'].includes(c.dir || 'x'));
+}
+const cardH = (m) => (isBoard(m) ? m.size[1] * S : CARD_H);
+// The row with the wires (m._near, set when the sides are known) faces the controller: the board is turned half a
+// turn when that is not the row at that edge already
+function boardFlipped(m, below) {
+  const near = m._near || (below ? 'top' : 'bottom');
+  return (near === 'top') !== below;
+}
+// A board's pins where they are on its card: [pin, x, y, near], x and y from the card's top left corner
+function boardPins(m, below) {
+  const w = m.size[0] * S, h = m.size[1] * S, flip = boardFlipped(m, below), out = [];
+  for (const c of m.connector) {
+    const top = c.edge === 'top', n = c.pins.length, pitch = (c.pitch || 2.54) * S * (c.dir === '-x' ? -1 : 1);
+    const [x1, y1] = c.pos ? [c.pos[0] * S, h - c.pos[1] * S] : [(w - (n - 1) * pitch) / 2, top ? 1.61 * S : h - 1.61 * S];
+    c.pins.forEach((q, i) => {
+      let x = x1 + i * pitch, y = y1;
+      if (flip) { x = w - x; y = h - y; }
+      out.push([q, x, y, (y < h / 2) === below]);
+    });
+  }
+  return out;
+}
+// Where each pin's wire leaves the card: [pin, x from the card's left edge]. On a board the far row's wires leave
+// between the pins of the near row
+function cardSlots(m, below) {
+  if (isBoard(m)) return boardPins(m, below).map(([q, x, , near]) => [q, near ? x : x + P / 2]);
+  return cardPins(m, below).map((q, i) => [q, pinDx(m, i)]);
+}
+// A two-row board as a part: drawn as the controller is, seen from the top, the wired row towards the controller
+function drawBoardCard(p, x0, y0, wired, below, netcol) {
+  const m = p.m, w = m.size[0] * S, h = m.size[1] * S, unchecked = (m.verified || 'no') === 'no';
+  const edge = unchecked ? ' stroke="#e0a020" stroke-width="2.5" stroke-dasharray="7 5"' : '';
+  const flip = boardFlipped(m, below), colour = m.colour || '#333';
+  const o = [`<g class="module" data-part="${esc(p.id)}">`,
+    `<rect x="${f1(x0)}" y="${f1(y0)}" width="${f1(w)}" height="${f1(h)}" rx="7" fill="${colour}"${edge}/>`,
+    `<rect x="${f1(x0 + 3)}" y="${f1(y0 + 3)}" width="${f1(w - 6)}" height="${f1(h - 6)}" rx="5" fill="none" stroke="#ffffff" stroke-opacity=".12"/>`];
+  if (m.usb === 'left' || m.usb === 'right') {
+    const ux = (m.usb === 'left') !== flip ? x0 - 20 : x0 + w - 6;
+    o.push(`<rect x="${f1(ux)}" y="${f1(y0 + h / 2 - 28)}" width="26" height="56" rx="3" fill="#c9ccd1" stroke="#9aa0a6"/>`);
+    o.push(t(ux + 16, y0 + h / 2 + 3.5, 'USB', 9, 700, '#4b5157', 'middle', SANS, -90));
+  }
+  // the texts are drawn last and with an edge of the board's colour: a wire to the far row may pass under them
+  const halo = ` paint-order="stroke" stroke="${colour}" stroke-width="3.5" stroke-linejoin="round"`;
+  const texts = [t(x0 + w / 2, y0 + h / 2 + 1, fit(nameOf(p), w - 60, 13), 13, 700, '#ffffff', 'middle', SANS, null, halo),
+    t(x0 + w / 2, y0 + h / 2 + 16, fit(m.what || '', w - 60, 9.5), 9.5, 400, '#e3ece6', 'middle', SANS, null, halo)];
+  if (unchecked) {
+    const by = below ? y0 + h - 8 : y0 - 9;
+    o.push(`<rect x="${f1(x0 + w - 74)}" y="${f1(by)}" width="66" height="17" rx="8.5" fill="#e0a020"/>`);
+    o.push(t(x0 + w - 41, by + 12, 'check pins', 9, 700, '#22262b', 'middle'));
+  }
+  const pos = {}, far = [], yEdge = below ? y0 : y0 + h;
+  for (const [q, x, y, near] of boardPins(m, below)) {
+    const cx = x0 + x, cy = y0 + y, on = wired.has(q.n), upper = y < h / 2;
+    o.push(`<circle cx="${f1(cx)}" cy="${f1(cy)}" r="4.6" fill="#d9b44a"/><circle cx="${f1(cx)}" cy="${f1(cy)}" r="2" fill="#5c4a14"/>`);
+    texts.push(t(cx + 3.5, cy + (upper ? 11 : -11), q.name, on ? 8.6 : 8, on ? 700 : 400, on ? '#ffffff' : '#a9c4b4',
+      upper ? 'end' : 'start', MONO, -90, halo));
+    if (near || !on) pos[q.n] = [cx, cy];
+    else {
+      // a wire to the far row crosses the board, between the pins of the near row
+      const xo = cx + P / 2, turn = cy + (below ? -9 : 9), col = netcol[q.n] || WIRE.grey;
+      pos[q.n] = [xo, yEdge];
+      far.push(stroke(rounded([[cx, cy], [cx, turn], [xo, turn], [xo, yEdge]], 5), col, colour) + station(cx, cy, col));
+    }
+  }
+  o.push(...far, ...texts, '</g>');
+  return [o.join(''), pos, w];
+}
+function drawCard(p, x0, y0, wired, below, netcol = {}) {
+  if (isBoard(p.m)) return drawBoardCard(p, x0, y0, wired, below, netcol);
   const m = p.m, w = cardWidth(m), unchecked = (m.verified || 'no') === 'no';
   const edge = unchecked ? ' stroke="#e0a020" stroke-width="2.5" stroke-dasharray="7 5"' : '';
   const o = [`<g class="module" data-part="${esc(p.id)}">`,
@@ -398,6 +477,16 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
     const up = cn.filter((n) => topPins.has(n)).length;
     side[pid] = parts[pid].side || (up >= cn.length - up ? 'above' : 'below');
   }
+  // A two-row board turns the row with most of its wires towards the controller
+  for (const pid of Object.keys(side)) {
+    const m = parts[pid].m;
+    if (!isBoard(m)) continue;
+    const nEdge = { top: 0, bottom: 0 };
+    for (const net of nets) for (const [e, q] of net.ends) if (e === pid && q.edge in nEdge) nEdge[q.edge]++;
+    const natural = side[pid] === 'below' ? 'top' : 'bottom', other = natural === 'top' ? 'bottom' : 'top';
+    // a copy: two parts of one module share the module, and each turns its own way
+    parts[pid] = { ...parts[pid], m: { ...m, _near: nEdge[other] > nEdge[natural] ? other : natural } };
+  }
   for (const net of nets) {
     const s = new Set([...net.ends.filter(([e]) => e !== ctrl).map(([e]) => side[e]),
       ...net.ends.filter(([e]) => e === ctrl).map(([, q]) => (topPins.has(q.n) ? 'above' : 'below'))]);
@@ -417,14 +506,13 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
   for (const sd of ['above', 'below']) {
     const mods = Object.keys(parts).filter((p) => p !== ctrl && side[p] === sd), want = {};
     for (const pid of mods) {
-      const m = parts[pid].m, order = cardPins(m, sd === 'below'), votes = new Map();
+      const m = parts[pid].m, slot = new Map(cardSlots(m, sd === 'below').map(([q, dx]) => [q.n, dx])), votes = new Map();
       for (const net of nets) {
         if (net.ends.length !== 2) continue;
         const [[a, qa], [b, qb]] = net.ends;
         if (!((a === pid && b === ctrl) || (a === ctrl && b === pid))) continue;
         const [qm, qc] = a === pid ? [qa, qb] : [qb, qa];
-        const i = order.findIndex((q) => q.n === qm.n);
-        const off = Math.round((cpos0[qc.n][0] - pinDx(m, i)) * 10) / 10;
+        const off = Math.round((cpos0[qc.n][0] - slot.get(qm.n)) * 10) / 10;
         votes.set(off, (votes.get(off) || 0) + 1);
       }
       want[pid] = votes.size ? [...votes].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0] : 0;
@@ -443,7 +531,7 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
   const px = new Map(), pk = (e, n) => `${e}\u0000${n}`;
   for (const [pid, x] of Object.entries(cardX)) {
     const m = parts[pid].m;
-    cardPins(m, side[pid] === 'below').forEach((q, i) => px.set(pk(pid, q.n), x + ox + pinDx(m, i)));
+    for (const [q, dx] of cardSlots(m, side[pid] === 'below')) px.set(pk(pid, q.n), x + ox + dx);
   }
   for (const n of Object.keys(cpos0)) px.set(pk(ctrl, n), cpos0[n][0] + ox);
   const laneOf = {}, nLanes = {};
@@ -479,11 +567,12 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
   const has = { above: Object.values(side).includes('above'), below: Object.values(side).includes('below') };
   const chan = { above: Math.max(64, 40 + nLanes.above * LANE), below: Math.max(64, 40 + nLanes.below * LANE) };
   let y = 110;
-  const cardY = {};
-  if (has.above) { cardY.above = y; y += CARD_H + chan.above; } else if (nLanes.above) y += chan.above;
+  const cardY = {}, high = {};
+  for (const sd of ['above', 'below']) high[sd] = Math.max(...Object.keys(side).filter((q) => side[q] === sd).map((q) => cardH(parts[q].m)), 0) || CARD_H;
+  if (has.above) { cardY.above = y; y += high.above + chan.above; } else if (nLanes.above) y += chan.above;
   const ctrlY = y;
   y += ch;
-  if (has.below) { y += chan.below; cardY.below = y; y += CARD_H; } else if (nLanes.below) y += chan.below;
+  if (has.below) { y += chan.below; cardY.below = y; y += high.below; } else if (nLanes.below) y += chan.below;
   const bottom = y;
 
   const body = [], ctrlCol = {};
@@ -493,7 +582,11 @@ export function draw(w, checks, { src = 'wiring.toml', date = new Date().toLocal
   const pos = new Map(Object.entries(cpos).map(([n, v]) => [pk(ctrl, n), v]));
   for (const [pid, x] of Object.entries(cardX)) {
     const wired = new Set(nets.flatMap((n) => n.ends.filter(([e]) => e === pid).map(([, q]) => q.n)));
-    const [g, pp] = drawCard(parts[pid], x + ox, cardY[side[pid]], wired, side[pid] === 'below');
+    const netcol = {};
+    for (const n of nets) for (const [e, q] of n.ends) if (e === pid) netcol[q.n] = WIRE[n.colour_name];
+    // cards above the controller stand on the channel, whatever their height
+    const cy = cardY[side[pid]] + (side[pid] === 'above' ? high.above - cardH(parts[pid].m) : 0);
+    const [g, pp] = drawCard(parts[pid], x + ox, cy, wired, side[pid] === 'below', netcol);
     body.push(g);
     for (const [k, v] of Object.entries(pp)) pos.set(pk(pid, k), v);
   }

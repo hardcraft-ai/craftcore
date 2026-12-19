@@ -167,9 +167,15 @@ def check(parts, ctrl, nets):
         io = m.get("io", 3.3)
         if io == "supply":
             io = supply_of.get(pid)
+        # A board with a supply of its own (own_supply = true: its USB) needs no supply wire, only a ground; and one
+        # of its ground pins wired is enough, they are one ground on the board
+        own = p.get("own_supply", False)
+        grounded = any((pid, q["n"]) in used for q in m["_pins"] if q["kind"] == "ground")
         for q in m["_pins"]:
             if (pid, q["n"]) not in used:
-                if q["kind"] in ("supply", "ground"):
+                if (q["kind"] == "supply" and own) or (q["kind"] == "ground" and grounded):
+                    infos.append(f"{m['name']} {q['name']} is left open")
+                elif q["kind"] in ("supply", "ground"):
                     errors.append(f"{m['name']} {q['name']} is not connected")
                 elif q["kind"] != "nc":
                     infos.append(f"{m['name']} {q['name']} is left open")
@@ -267,6 +273,8 @@ def draw_controller(m, x0, y0, used, netcol):
 
 
 def card_width(m):
+    if is_board(m):
+        return m["size"][0] * S
     return max(len(m["_pins"]) * P + 30, 132, picture(m, False)[1] + 16)
 
 
@@ -289,6 +297,53 @@ def pin_dx(m, i):
     return (w - (len(m["_pins"]) - 1) * P) / 2 + i * P
 
 
+def is_board(m):
+    """A board with a row of pins along each long edge (a Pico, a LoRa-E5 mini) is drawn as it is, to the controller's
+    scale, and not as a card with all its pins in one row."""
+    edges = [c.get("edge") for c in m.get("connector", [])]
+    return "top" in edges and "bottom" in edges and all(c.get("dir", "x") in ("x", "-x") for c in m["connector"])
+
+
+def card_h(m):
+    return m["size"][1] * S if is_board(m) else CARD_H
+
+
+def board_flipped(m, below):
+    """The row with the wires (m["_near"], set when the sides are known) faces the controller: the board is turned
+    half a turn when that is not the row at that edge already."""
+    near = m.get("_near") or ("top" if below else "bottom")
+    return (near == "top") != below
+
+
+def board_pins(m, below):
+    """A board's pins where they are on its card: [(pin, x, y, near)], x and y from the card's top left corner."""
+    w, h = m["size"][0] * S, m["size"][1] * S
+    flip = board_flipped(m, below)
+    out = []
+    for c in m["connector"]:
+        top = c.get("edge") == "top"
+        n = len(c["pins"])
+        pitch = c.get("pitch", 2.54) * S * (-1 if c.get("dir") == "-x" else 1)
+        if c.get("pos"):
+            x1, y1 = c["pos"][0] * S, h - c["pos"][1] * S
+        else:
+            x1, y1 = (w - (n - 1) * pitch) / 2, (1.61 * S if top else h - 1.61 * S)
+        for i, q in enumerate(c["pins"]):
+            x, y = x1 + i * pitch, y1
+            if flip:
+                x, y = w - x, h - y
+            out.append((q, x, y, (y < h / 2) == below))
+    return out
+
+
+def card_slots(m, below):
+    """Where each pin's wire leaves the card: [(pin, x from the card's left edge)]. On a board the far row's wires
+    leave between the pins of the near row."""
+    if is_board(m):
+        return [(q, x if near else x + P / 2) for q, x, y, near in board_pins(m, below)]
+    return [(q, pin_dx(m, i)) for i, q in enumerate(card_pins(m, below))]
+
+
 def picture(m, below):
     """The module seen from above, its pins left to right as on the card: (svg around 0,0 to w,h, w, h). A photograph in
     the module's folder (photo-top.jpg or .png: your own, square to the board, the component side up) is taken before the
@@ -300,11 +355,17 @@ def picture(m, below):
     ends = [q for c in conns if not c["unused"] for q in c["pins"]]
     if len(ends) < 2:
         return "", 0, 0
-    # the angle that brings the way from the first pin to the last to point right (or left, where the card is reversed)
-    dx, dy = ends[-1]["x"] - ends[0]["x"], ends[-1]["y"] - ends[0]["y"]
-    turned = [q["n"] for q in card_pins(m, below)] != [q["n"] for q in m["_pins"]]
-    a = round(math.degrees(math.atan2(dy, dx)) / 90) * 90 + (180 if turned else 0)      # clockwise on the page, y down
-    a %= 360
+    has_photo = any(os.path.exists(os.path.join(os.path.dirname(m["_file"]), "photo-top." + x)) for x in ("jpg", "png"))
+    if is_board(m):
+        if not has_photo:               # the card is the board's drawing already
+            return "", 0, 0
+        a = 180 if board_flipped(m, below) else 0
+    else:
+        # the angle that brings the way from the first pin to the last to point right (or left, where the card is reversed)
+        dx, dy = ends[-1]["x"] - ends[0]["x"], ends[-1]["y"] - ends[0]["y"]
+        turned = [q["n"] for q in card_pins(m, below)] != [q["n"] for q in m["_pins"]]
+        a = round(math.degrees(math.atan2(dy, dx)) / 90) * 90 + (180 if turned else 0)      # clockwise on the page, y down
+        a %= 360
     out = max([0] + [max(-q["x"], -q["y"], q["x"] - w, q["y"] - h) + 1 for q in ends])     # legs beyond the board's edge
     W, H = (h, w) if a % 180 else (w, h)
     H += 2 * out
@@ -339,8 +400,57 @@ def picture(m, below):
     return "".join(o), W * PS, H * PS
 
 
-def draw_card(p, x0, y0, wired, below):
+def draw_board_card(p, x0, y0, wired, below, netcol):
+    """A two-row board as a part: drawn as the controller is, seen from the top, the wired row towards the controller."""
     m = p["m"]
+    w, h = m["size"][0] * S, m["size"][1] * S
+    unchecked = m.get("verified", "no") == "no"
+    edge = ' stroke="#e0a020" stroke-width="2.5" stroke-dasharray="7 5"' if unchecked else ""
+    flip = board_flipped(m, below)
+    o = [f'<g class="module">',
+         f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{h:.1f}" rx="7" fill="{m.get("colour", "#333")}"{edge}/>',
+         f'<rect x="{x0 + 3:.1f}" y="{y0 + 3:.1f}" width="{w - 6:.1f}" height="{h - 6:.1f}" rx="5" fill="none" stroke="#ffffff" stroke-opacity=".12"/>']
+    pic, pw, ph = picture(m, below)
+    if pic:
+        o.append(f'<g transform="translate({x0 + (w - pw) / 2:.1f} {y0 + h + (24 if unchecked else 10) if below else y0 - ph - (14 if unchecked else 10):.1f})">{pic}</g>')
+    if m.get("usb") in ("left", "right"):
+        ux = x0 - 20 if (m["usb"] == "left") != flip else x0 + w - 6
+        o.append(f'<rect x="{ux:.1f}" y="{y0 + h / 2 - 28:.1f}" width="26" height="56" rx="3" fill="#c9ccd1" stroke="#9aa0a6"/>')
+        o.append(t(ux + 16, y0 + h / 2 + 3.5, "USB", 9, 700, "#4b5157", "middle", rot=-90))
+    # the texts are drawn last and with an edge of the board's colour: a wire to the far row may pass under them
+    halo = f' paint-order="stroke" stroke="{m.get("colour", "#333")}" stroke-width="3.5" stroke-linejoin="round"'
+    texts = [t(x0 + w / 2, y0 + h / 2 + 1, fit(p.get("label", m["name"]), w - 60, 13), 13, 700, "#ffffff", "middle", extra=halo),
+             t(x0 + w / 2, y0 + h / 2 + 16, fit(m.get("what", ""), w - 60, 9.5), 9.5, 400, "#e3ece6", "middle", extra=halo)]
+    if unchecked:
+        by = y0 + h - 8 if below else y0 - 9
+        o.append(f'<rect x="{x0 + w - 74:.1f}" y="{by:.1f}" width="66" height="17" rx="8.5" fill="#e0a020"/>')
+        o.append(t(x0 + w - 41, by + 12, "check pins", 9, 700, "#22262b", "middle"))
+    pos, far = {}, []
+    y_edge = y0 if below else y0 + h
+    for q, x, y, near in board_pins(m, below):
+        cx, cy = x0 + x, y0 + y
+        on = q["n"] in wired
+        o.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="4.6" fill="#d9b44a"/><circle cx="{cx:.1f}" cy="{cy:.1f}" r="2" fill="#5c4a14"/>')
+        upper = y < h / 2
+        texts.append(t(cx + 3.5, cy + (11 if upper else -11), q["name"], 8.6 if on else 8, 700 if on else 400,
+                       "#ffffff" if on else "#a9c4b4", "end" if upper else "start", MONO, rot=-90, extra=halo))
+        if near or not on:
+            pos[q["n"]] = (cx, cy)
+        else:
+            # a wire to the far row crosses the board, between the pins of the near row
+            xo, turn = cx + P / 2, cy + (-9 if below else 9)
+            pos[q["n"]] = (xo, y_edge)
+            col = netcol.get(q["n"], WIRE["grey"])
+            far.append(stroke(rounded([(cx, cy), (cx, turn), (xo, turn), (xo, y_edge)], 5), col, m.get("colour", "#333")) + station(cx, cy, col))
+    o += far + texts
+    o.append("</g>")
+    return "".join(o), pos, w
+
+
+def draw_card(p, x0, y0, wired, below, netcol=None):
+    m = p["m"]
+    if is_board(m):
+        return draw_board_card(p, x0, y0, wired, below, netcol or {})
     w = card_width(m)
     unchecked = m.get("verified", "no") == "no"
     edge = ' stroke="#e0a020" stroke-width="2.5" stroke-dasharray="7 5"' if unchecked else ""
@@ -419,6 +529,18 @@ def draw(build, parts, ctrl, nets, checks, src):
         cn = [q["n"] for n in nets if any(e == pid for e, _ in n["ends"]) for e, q in n["ends"] if e == ctrl]
         up = sum(1 for n in cn if n in top_pins)
         side[pid] = parts[pid].get("side") or ("above" if up >= len(cn) - up else "below")
+    # A two-row board turns the row with most of its wires towards the controller
+    for pid in side:
+        m = parts[pid]["m"]
+        if is_board(m):
+            n_edge = {"top": 0, "bottom": 0}
+            for net in nets:
+                for e, q in net["ends"]:
+                    if e == pid and q.get("edge") in n_edge:
+                        n_edge[q["edge"]] += 1
+            natural = "top" if side[pid] == "below" else "bottom"
+            other = "bottom" if natural == "top" else "top"
+            m["_near"] = other if n_edge[other] > n_edge[natural] else natural
     for net in nets:
         sides = {side[e] for e, _ in net["ends"] if e != ctrl}
         cs = {"above" if q["n"] in top_pins else "below" for e, q in net["ends"] if e == ctrl}
@@ -440,7 +562,7 @@ def draw(build, parts, ctrl, nets, checks, src):
         want = {}
         for pid in mods:
             m = parts[pid]["m"]
-            order = card_pins(m, sd == "below")
+            slot = {q["n"]: dx for q, dx in card_slots(m, sd == "below")}
             votes = {}
             for net in nets:
                 if len(net["ends"]) != 2:
@@ -449,8 +571,7 @@ def draw(build, parts, ctrl, nets, checks, src):
                 if {a, b} != {pid, ctrl}:
                     continue
                 qm, qc = (qa, qb) if a == pid else (qb, qa)
-                i = [q["n"] for q in order].index(qm["n"])
-                off = round(cpos0[qc["n"]][0] - pin_dx(m, i), 1)
+                off = round(cpos0[qc["n"]][0] - slot[qm["n"]], 1)
                 votes[off] = votes.get(off, 0) + 1
             want[pid] = max(votes, key=lambda k: (votes[k], -k)) if votes else 0.0
         x_end = -1e9
@@ -469,8 +590,8 @@ def draw(build, parts, ctrl, nets, checks, src):
     px = {}
     for pid, x in card_x.items():
         m = parts[pid]["m"]
-        for i, q in enumerate(card_pins(m, side[pid] == "below")):
-            px[(pid, q["n"])] = x + ox + pin_dx(m, i)
+        for q, dx in card_slots(m, side[pid] == "below"):
+            px[(pid, q["n"])] = x + ox + dx
     for n in cpos0:
         px[(ctrl, n)] = cpos0[n][0] + ox
     lane_of, n_lanes = {}, {}
@@ -512,10 +633,11 @@ def draw(build, parts, ctrl, nets, checks, src):
     y = 110
     card_y = {}
     tall = {sd: max([picture(parts[q]["m"], sd == "below")[2] for q in side if side[q] == sd], default=0) for sd in ("above", "below")}
+    high = {sd: max([card_h(parts[q]["m"]) for q in side if side[q] == sd], default=CARD_H) for sd in ("above", "below")}
     if has["above"]:
         y += tall["above"] + 14
         card_y["above"] = y
-        y += CARD_H + chan["above"]
+        y += high["above"] + chan["above"]
     elif n_lanes["above"]:
         y += chan["above"]
     ctrl_y = y
@@ -523,7 +645,7 @@ def draw(build, parts, ctrl, nets, checks, src):
     if has["below"]:
         y += chan["below"]
         card_y["below"] = y
-        y += CARD_H + tall["below"] + 24
+        y += high["below"] + tall["below"] + 24
     elif n_lanes["below"]:
         y += chan["below"]
     bottom = y
@@ -539,7 +661,10 @@ def draw(build, parts, ctrl, nets, checks, src):
     pos = {(ctrl, n): v for n, v in cpos.items()}
     for pid, x in card_x.items():
         wired = {q["n"] for n in nets for e, q in n["ends"] if e == pid}
-        g, pp, _ = draw_card(parts[pid], x + ox, card_y[side[pid]], wired, side[pid] == "below")
+        netcol = {q["n"]: WIRE[n["colour_name"]] for n in nets for e, q in n["ends"] if e == pid}
+        # cards above the controller stand on the channel, whatever their height
+        cy_ = card_y[side[pid]] + (high["above"] - card_h(parts[pid]["m"]) if side[pid] == "above" else 0)
+        g, pp, _ = draw_card(parts[pid], x + ox, cy_, wired, side[pid] == "below", netcol)
         body.append(g)
         for k, v in pp.items():
             pos[(pid, k)] = v
