@@ -23,6 +23,11 @@
 // for one firmware's own types on its own executor: no promise that the futures are Send
 #![allow(async_fn_in_trait)]
 
+#[cfg(feature = "seal")]
+mod seal;
+#[cfg(feature = "seal")]
+pub use seal::{Random, Seal, SEALED};
+
 use embedded_storage::nor_flash::{ErrorType, NorFlash, ReadNorFlash};
 use sequential_storage::cache::{Cache, Uncached};
 use sequential_storage::map::{MapConfig, MapStorage};
@@ -46,6 +51,10 @@ pub enum Fault {
     Area,
     /// The flash did not take it, or what is in it is no store and could not be mended: [`Store::erase`] starts over
     Flash,
+    /// What is stored does not open: sealed in another board or under another label, changed, or not sealed at all
+    Seal,
+    /// No random bytes to seal with
+    Random,
 }
 
 /// Settings in a flash of their own. `N` bytes of working room: a value is at most `N - 16` bytes, and `N` a

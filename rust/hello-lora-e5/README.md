@@ -7,7 +7,11 @@ board's own USB serial port (115200 baud). Besides what every craftcore device a
 |---|---|
 | `++blink [ms]` | blink the red LED every ms milliseconds; 0 stops. Remembered over a restart and a firmware update |
 | `++lora TEXT` | send TEXT as one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm, private sync word |
+| `++secret [TEXT \| off]` | keep TEXT (at most 64 bytes) sealed in the flash, as a network's password is kept. Alone it says `none` or `kept, 17 bytes`, never the text |
 | any other line | answered with `hello, ` and the line |
+
+`++secret` is there to show a sealed setting at work ([craftcore-store](../craftcore-store)): the key is made from
+this chip's unique id, the nonce comes from the chip's random number generator, and nothing uses the text.
 
 `++lora` sends when asked and keeps no count: staying within the band's duty cycle (1 % at 868.1 MHz in Europe; a
 packet of 15 bytes is on the air for a third of a second) is the sender's business.
@@ -46,8 +50,8 @@ No probe needed from here on. Give the program a new version in Cargo.toml, buil
 
 ```sh
 cargo build --release
-cargo run --release --manifest-path ../fwpack/Cargo.toml -- \
-    target/thumbv7em-none-eabi/release/hello-lora-e5 lora_e5_mini 0.2.1 hello.fw
+(cd ../fwpack && cargo run --release -- \
+    ../hello-lora-e5/target/thumbv7em-none-eabi/release/hello-lora-e5 lora_e5_mini 0.2.1 ../hello-lora-e5/hello.fw)
 python3 ../../fw-pico/tools/update.py /dev/ttyUSB0 hello.fw
 ```
 
@@ -104,5 +108,10 @@ updated board, its log shown through the bootloader.
 Settings (0.3.0, which went onto the board over `++fw`): `++blink 250`, then `++rst`, then two more updates: `++blink`
 answered 250 after each.
 
-Not tested: that another LoRa radio reads the packets, receiving, the watchdog restarting a hung program, a power
-cut in the middle of an exchange, an update sent from the browser console.
+A sealed setting (0.4.0, 78 kB, over `++fw`): `++secret` with a text of 17 bytes, then `kept, 17 bytes`, the same
+after `++rst`; 64 bytes kept and 65 refused. The settings' pages read out through the probe held the name `secret`
+three times, once for each text stored, each with another nonce, and none of the texts.
+
+Not tested: a sealed setting copied into another board (the tests on the computer do that), that another LoRa radio
+reads the packets, receiving, the watchdog restarting a hung program, a power cut in the middle of an exchange, an
+update sent from the browser console.

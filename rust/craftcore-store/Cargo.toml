@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "craftcore-store"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.87"
 description = "Settings by name in a few pages of a chip's flash, for a craftcore device"
@@ -13,3 +13,9 @@ categories = ["embedded", "no-std"]
 sequential-storage = "8"
 embedded-storage = "0.3"
 embedded-storage-async = "0.4"
+chacha20poly1305 = { version = "0.11", default-features = false, optional = true }
+craftcore = { path = "../craftcore", optional = true }
+
+[features]
+# Values sealed with a key of the board's own: `Seal`, `Store::set_sealed`, `Store::get_sealed`
+seal = ["dep:chacha20poly1305", "dep:craftcore"]

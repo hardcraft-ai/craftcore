@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! hello on a Seeed LoRa-E5 mini (STM32WLE5JC), in Rust: craftcore's line protocol on the board's USB serial port
-//! (115200 baud), and two commands of its own:
+//! (115200 baud), and three commands of its own:
 //!
-//!   ++blink [ms]     blink the red LED every ms milliseconds; 0 stops. Kept over a restart and an update
-//!   ++lora TEXT      send TEXT as one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm
+//!   ++blink [ms]            blink the red LED every ms milliseconds; 0 stops. Kept over a restart and an update
+//!   ++lora TEXT             send TEXT as one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm
+//!   ++secret [TEXT | off]   keep TEXT sealed in the flash, as a network's password is kept; never shown again
 //!
 //! Any other line is answered with "hello, " and the line. The watchdog runs from the start.
 //!
@@ -21,17 +22,18 @@ use craftcore::fw::Update;
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink};
 use craftcore_boot::layout::STM32WL_256K as LAYOUT;
 use craftcore_boot::{BootSlots, Part};
-use craftcore_store::Store;
+use craftcore_store::{Fault, Random, Seal, Store};
 use defmt::{info, warn};
 use embassy_executor::Spawner;
 use embassy_futures::select::{select, Either};
 use embassy_stm32::flash::{Blocking, Flash};
 use embassy_stm32::gpio::{Level, Output, Speed};
+use embassy_stm32::rng::{self, Rng};
 use embassy_stm32::spi::Spi;
 use embassy_stm32::usart::{self, BufferedUart};
 use embassy_stm32::wdg::IndependentWatchdog;
 use embassy_stm32::{bind_interrupts, dma, peripherals};
-use embassy_time::{Delay, Duration, Instant, Timer};
+use embassy_time::{with_timeout, Delay, Duration, Instant, Timer};
 use embedded_io_async::{Read, Write};
 use lora_phy::mod_params::{Bandwidth, CodingRate, RadioError, SpreadingFactor};
 use lora_phy::sx126x::{self, Stm32wl, Sx126x, TcxoCtrlVoltage};
@@ -41,6 +43,7 @@ use {defmt_rtt as _, panic_probe as _};
 bind_interrupts!(struct Irqs {
     USART1 => usart::BufferedInterruptHandler<peripherals::USART1>;
     SUBGHZ_RADIO => radio::RadioIrq;
+    RNG => rng::InterruptHandler<peripherals::RNG>;
     DMA1_CHANNEL1 => dma::InterruptHandler<peripherals::DMA1_CH1>;
     DMA1_CHANNEL2 => dma::InterruptHandler<peripherals::DMA1_CH2>;
 });
@@ -85,6 +88,23 @@ struct Hello<'a> {
     lora: Option<Radio>,
     /// None: the settings' pages of flash could not be used
     store: Option<Store<Part<'a, Flash<'static, Blocking>>>>,
+    /// Seals what `++secret` keeps: the key is made from this chip's id
+    seal: Seal<ChipRandom>,
+}
+
+/// The chip's random number generator, for the nonce of a sealed value
+struct ChipRandom(Rng<'static, peripherals::RNG>);
+
+impl Random for ChipRandom {
+    async fn fill(&mut self, bytes: &mut [u8]) -> bool {
+        // a seed error mends itself and asks to be tried again; a generator without its clock would never answer
+        for _ in 0..3 {
+            if let Ok(Ok(())) = with_timeout(Duration::from_millis(500), self.0.async_fill_bytes(bytes)).await {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 impl Device for Hello<'_> {
@@ -119,6 +139,34 @@ impl Device for Hello<'_> {
                     }
                 },
             }
+        } else if let Some(a) = is_cmd(line, "secret") {
+            let Some(store) = self.store.as_mut() else {
+                reply.text("error: no settings\n");
+                return true;
+            };
+            match a {
+                None => match store.get_sealed(&self.seal, "secret").await {
+                    Ok(Some(kept)) => {
+                        let _ = writeln!(reply, "kept, {} bytes", kept.len());
+                    }
+                    Ok(None) => reply.text("none\n"),
+                    Err(Fault::Seal) => reply.text("error: what is stored does not open in this board\n"),
+                    Err(_) => reply.text("error: not read\n"),
+                },
+                Some(_) if !reply.trusted() => reply.text("error: the secret can only be changed over USB or Bluetooth\n"),
+                Some(a) if a.len() > 64 => reply.text("error: ++secret TEXT, at most 64 bytes\n"),
+                Some(a) => {
+                    let done = match a {
+                        "off" => store.remove("secret").await,
+                        _ => store.set_sealed(&mut self.seal, "secret", a.as_bytes()).await,
+                    };
+                    match done {
+                        Ok(()) => reply.text("ok\n"),
+                        Err(Fault::Random) => reply.text("error: no random numbers to seal with\n"),
+                        Err(_) => reply.text("error: not stored\n"),
+                    }
+                }
+            }
         } else {
             return false;
         }
@@ -130,7 +178,8 @@ impl Device for Hello<'_> {
         reply.text("\n");
     }
     fn help(&self) -> &str {
-        "++blink [ms] (kept over a restart)  ++lora TEXT (one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm)\n"
+        "++blink [ms] (kept over a restart)  ++lora TEXT (one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm)\n\
+         ++secret [TEXT | off] (kept sealed, never shown)\n"
     }
 }
 
@@ -158,7 +207,10 @@ impl Sink for Out {
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
-    let p = embassy_stm32::init(Default::default());
+    // The random number generator runs from the same 4 MHz oscillator as the rest: its usual clock, the PLL, is off
+    let mut config = embassy_stm32::Config::default();
+    config.rcc.mux.rngsel = embassy_stm32::rcc::mux::Rngsel::MSI;
+    let p = embassy_stm32::init(config);
     // The bootloader started the watchdog; from here on it has four seconds
     let dog = RefCell::new(IndependentWatchdog::new(p.IWDG, 4_000_000));
     dog.borrow_mut().unleash();
@@ -204,7 +256,9 @@ async fn main(_spawner: Spawner) {
     };
 
     let board = Board { led: Output::new(p.PB5, Level::High, Speed::Low), update };
-    let mut craft = Craft::new(INFO, board, Hello { blink_ms, lora, store });
+    // What ++secret keeps is sealed with a key of this chip's id: a copy of the flash does not show it
+    let seal = Seal::new(&embassy_stm32::uid::uid(), "hello secret", ChipRandom(Rng::new(p.RNG, Irqs)));
+    let mut craft = Craft::new(INFO, board, Hello { blink_ms, lora, store, seal });
     info!("{}, serial {}, {} {}", craft.name(), craft.serial(), INFO.fw, INFO.version);
     if craft.platform.update.on_trial() {
         info!("on trial: ++fw confirm keeps this program");
