@@ -11,10 +11,12 @@
 #define PID 0x000C
 #define VENDOR_REQ_MS_OS_20 1
 
+// The device version is 2.20: probe-rs turns a probe of this USB ID away when its version is below that (an old
+// firmware of Raspberry Pi's own probe had a fault there). The firmware's own version is DAP Info 0x09.
 static const tusb_desc_device_t device = {
     .bLength = sizeof(tusb_desc_device_t), .bDescriptorType = TUSB_DESC_DEVICE, .bcdUSB = 0x0210,
     .bDeviceClass = 0, .bDeviceSubClass = 0, .bDeviceProtocol = 0,
-    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE, .idVendor = VID, .idProduct = PID, .bcdDevice = 0x0100,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE, .idVendor = VID, .idProduct = PID, .bcdDevice = 0x0220,
     .iManufacturer = 1, .iProduct = 2, .iSerialNumber = 3, .bNumConfigurations = 1,
 };
 

@@ -208,7 +208,7 @@ static uint32_t info(uint8_t id, uint8_t *out) {
     case 0x04: s = "2.1.0"; break;
     case 0x09: s = PROBE_VERSION; break;
     case 0xF0: out[0] = 1; out[1] = 0x01; return 2;                       // SWD
-    case 0xFB: out[0] = 1; out[1] = DAP_PACKET_COUNT; return 2;
+    case 0xFE: out[0] = 1; out[1] = DAP_PACKET_COUNT; return 2;
     case 0xFF: out[0] = 2; out[1] = DAP_PACKET_SIZE; out[2] = 0; return 3;
     default: out[0] = 0; return 1;
     }

@@ -18,7 +18,7 @@ project(probe_pico C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-set(PROBE_VERSION "0.1.0" CACHE STRING "Firmware version")
+set(PROBE_VERSION "0.1.1" CACHE STRING "Firmware version")
 add_executable(probe-pico main.c dap.c usb.c)
 target_include_directories(probe-pico PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 target_compile_definitions(probe-pico PRIVATE PROBE_VERSION="${PROBE_VERSION}")
