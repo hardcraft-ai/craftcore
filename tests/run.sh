@@ -17,6 +17,10 @@ if command -v cargo >/dev/null; then
     "${CARGO_TARGET_DIR:-rust/craftcore/target}/debug/examples/host" < tests/line.in > "$OUT/line.rs.out"
     cmp "$OUT/line.c.out" "$OUT/line.rs.out"
     echo "line: C and Rust agree, $(wc -c < "$OUT/line.c.out" | tr -d ' ') bytes of replies"
+    # Firmware update: images the whole way round on a flash in memory, with the bootloader's own code
+    (cd rust/craftcore-boot && cargo test -q)
+    (cd rust/fwpack && cargo build -q)
+    echo "fw: update, trial and the way back on a flash in memory"
 else
     echo "line: no cargo here, the Rust craftcore was not compared"
 fi

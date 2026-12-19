@@ -6,7 +6,9 @@ target = "thumbv7em-none-eabi"
 # cargo run --release: probe-rs writes the firmware through a debug probe and shows the log. Without
 # --no-catch-reset probe-rs leaves the chip set to stop at every reset, and ++rst would hang it until power is cycled.
 runner = "probe-rs run --chip STM32WLE5JC --no-catch-reset"
-rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
+# --nmagic: without it the linker lays the file's own headers out as a piece to load, 64 kB below the program, where
+# the bootloader is
+rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
 
 [env]
 DEFMT_LOG = "info"

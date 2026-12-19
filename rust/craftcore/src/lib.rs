@@ -50,10 +50,16 @@
 // the traits are for one firmware's own types on its own executor: no promise that their futures are Send
 #![allow(async_fn_in_trait)]
 
+#[cfg(test)]
+extern crate std;
+
+pub mod fw;
+mod sha256;
 mod text;
 
 use core::fmt::{self, Write};
 
+pub use sha256::Sha256;
 pub use text::Str;
 
 /// Where the replies to a link go. It does not wait: a firmware keeps what it is given and sends it when the line has
@@ -191,12 +197,12 @@ impl<P: Platform, D: Device> Craft<P, D> {
         Self { info, platform, device, name, ble_name, serial }
     }
 
-    /// "<name>-xxxxxx", e.g. "buscraft-1a2b3c": six hex digits hashed from the chip's unique id. Host and mDNS name.
+    /// `<name>-xxxxxx`, e.g. "buscraft-1a2b3c": six hex digits hashed from the chip's unique id. Host and mDNS name.
     pub fn name(&self) -> &str {
         self.name.as_str()
     }
 
-    /// "<Title>-xxxxxx", the same digits: the Bluetooth name.
+    /// `<Title>-xxxxxx`, the same digits: the Bluetooth name.
     pub fn ble_name(&self) -> &str {
         self.ble_name.as_str()
     }
@@ -206,7 +212,7 @@ impl<P: Platform, D: Device> Craft<P, D> {
         self.serial.as_str()
     }
 
-    /// The reply to `++id` and to a discovery query: "<name>-xxxxxx, serial <hex>, <fw> <version>\n".
+    /// The reply to `++id` and to a discovery query: `<name>-xxxxxx, serial <hex>, <fw> <version>\n`.
     pub fn id_line(&self, to: &mut impl Write) -> fmt::Result {
         writeln!(to, "{}, serial {}, {} {}", self.name(), self.serial(), self.info.fw, self.info.version)
     }

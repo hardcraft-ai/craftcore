@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "craftcore-boot"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "craftcore's firmware update on Embassy's bootloader: the two slots of any flash that embedded-storage knows"
+license = "Apache-2.0"
+repository = "https://github.com/hardcraft-ai/craftcore"
+categories = ["embedded", "no-std"]
+
+[dependencies]
+craftcore = { path = "../craftcore" }
+embassy-boot = "0.7"
+embedded-storage = "0.3"

@@ -6,17 +6,25 @@
 //!   ++lora TEXT      send TEXT as one LoRa packet: 868.1 MHz, SF10, 125 kHz, 14 dBm
 //!
 //! Any other line is answered with "hello, " and the line. The watchdog runs from the start.
+//!
+//! The program lives in slot A of the update bootloader (../boot-stm32wl), which starts it, and `++fw` takes the
+//! next one over the same serial port.
 #![no_std]
 #![no_main]
 
 mod radio;
 
+use core::cell::RefCell;
 use core::fmt::Write as _;
 
+use craftcore::fw::Update;
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink};
+use craftcore_boot::layout::STM32WL_256K as LAYOUT;
+use craftcore_boot::BootSlots;
 use defmt::{info, warn};
 use embassy_executor::Spawner;
 use embassy_futures::select::{select, Either};
+use embassy_stm32::flash::{Blocking, Flash};
 use embassy_stm32::gpio::{Level, Output, Speed};
 use embassy_stm32::spi::Spi;
 use embassy_stm32::usart::{self, BufferedUart};
@@ -39,12 +47,16 @@ bind_interrupts!(struct Irqs {
 const LORA_HZ: u32 = 868_100_000;
 const LORA_DBM: i32 = 14;
 
-struct Board {
+/// The board's name in an update file: an image built for another board is refused
+const TARGET: &str = "lora_e5_mini";
+
+struct Board<'a> {
     /// The red LED, D5 on PB5: lit when the pin is low
     led: Output<'static>,
+    update: Update<BootSlots<'a, Flash<'static, Blocking>>>,
 }
 
-impl Platform for Board {
+impl Platform for Board<'_> {
     fn uid(&self, out: &mut [u8; 16]) -> usize {
         let uid = embassy_stm32::uid::uid();
         out[..uid.len()].copy_from_slice(&uid);
@@ -59,8 +71,8 @@ impl Platform for Board {
     fn led_state(&self) -> bool {
         self.led.is_set_low()
     }
-    async fn fw(&mut self, _args: Option<&str>, reply: &mut Reply<'_>) {
-        let _ = writeln!(reply, "{} {} (lora-e5-mini), no update bootloader: install through the debug port", INFO.fw, INFO.version);
+    async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
+        self.update.command(args, reply).await
     }
 }
 
@@ -135,8 +147,16 @@ impl Sink for Out {
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let p = embassy_stm32::init(Default::default());
-    let mut dog = IndependentWatchdog::new(p.IWDG, 4_000_000);
-    dog.unleash();
+    // The bootloader started the watchdog; from here on it has four seconds
+    let dog = RefCell::new(IndependentWatchdog::new(p.IWDG, 4_000_000));
+    dog.borrow_mut().unleash();
+    let feed = || dog.borrow_mut().pet();
+
+    // Firmware update: the two slots are in the chip's own flash, and checking one reads a hundred kilobytes
+    // through SHA-256, which takes seconds at 4 MHz: the watchdog is fed at every piece read
+    let flash = RefCell::new(Flash::new_blocking(p.FLASH));
+    let mut update = Update::new(BootSlots::new(&flash, LAYOUT, &feed), INFO.fw, INFO.version, TARGET);
+    update.start().await;
 
     // The board's USB serial bridge is on USART1: PB6 sends, PB7 receives
     let (mut tx_buf, mut rx_buf) = ([0u8; 256], [0u8; 256]);
@@ -161,16 +181,24 @@ async fn main(_spawner: Spawner) {
         }
     };
 
-    let board = Board { led: Output::new(p.PB5, Level::High, Speed::Low) };
+    let board = Board { led: Output::new(p.PB5, Level::High, Speed::Low), update };
     let mut craft = Craft::new(INFO, board, Hello { blink_ms: 0, lora });
-    info!("{}, serial {}", craft.name(), craft.serial());
+    info!("{}, serial {}, {} {}", craft.name(), craft.serial(), INFO.fw, INFO.version);
+    if craft.platform.update.on_trial() {
+        info!("on trial: ++fw confirm keeps this program");
+    }
 
     let mut input = Input::<512>::new(true);
     let mut out = Out { buf: [0; 1024], len: 0 };
     let mut bytes = [0u8; 64];
     let mut blink_at = Instant::now();
     loop {
-        dog.pet();
+        feed();
+        // an installation was asked for, or a trial ran out: the bootloader does the rest
+        if craft.platform.update.poll(Instant::now().as_millis() as u32) {
+            let _ = uart.flush().await;
+            craft.platform.reboot();
+        }
         let blink = craft.device.blink_ms;
         let wake = if blink > 0 { blink_at } else { Instant::now() + Duration::from_millis(500) };
         match select(uart.read(&mut bytes), Timer::at(wake)).await {
