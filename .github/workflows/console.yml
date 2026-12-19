@@ -138,7 +138,8 @@ jobs:
   # (examples/hello-nrf52: a .uf2 for the Adafruit bootloader; for the nRF52 DK a .bin for the debug port) and EFR32MG22, EFR32MG24 and SiMG301 boards (examples/hello-efr32: a .bin to
   # install through the debug port), the CC2652R LaunchPad (examples/hello-cc26x2: a .hex, the same way), the MAX32657EVKIT
   # (examples/hello-max32: a .bin, the same way), Microchip's Curiosity Nano boards (examples/hello-sam: the same),
-  # the NUCLEO-H563ZI, G071RB and WBA55CG (examples/hello-stm32h5, hello-stm32g0 and hello-stm32wba: the same), and the browser's bundles
+  # the NUCLEO-H563ZI, G071RB, WBA55CG and WL33CC1 (examples/hello-stm32h5, hello-stm32g0, hello-stm32wba and hello-stm32wl3: the same),
+  # and the browser's bundles
   hello-stm32:
     strategy:
       fail-fast: false
@@ -158,6 +159,7 @@ jobs:
           - { example: hello-stm32h5, fw: fw-stm32h5, set: CRAFT_BOARD=nucleo_h563zi, board: nucleo_h563zi, files: bin hex }
           - { example: hello-stm32g0, fw: fw-stm32g0, set: CRAFT_BOARD=nucleo_g071rb, board: nucleo_g071rb, files: bin hex }
           - { example: hello-stm32wba, fw: fw-stm32wba, set: CRAFT_BOARD=nucleo_wba55cg, board: nucleo_wba55cg, files: bin hex }
+          - { example: hello-stm32wl3, fw: fw-stm32wl3, set: CRAFT_BOARD=nucleo_wl33cc1, board: nucleo_wl33cc1, files: bin hex }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
