@@ -7,3 +7,16 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 ${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_STORE=1 -Icommon tests/store.c common/store.c -o "$OUT/store"
 "$OUT/store"
+
+# The line protocol: the C craftcore and the Rust one (rust/craftcore) answer the same bytes the same way
+${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_FW='"fw-test"' -DCRAFT_VERSION='"1.2.3"' \
+    -Icommon tests/line_host.c common/line.c common/id.c -o "$OUT/line"
+"$OUT/line" < tests/line.in > "$OUT/line.c.out"
+if command -v cargo >/dev/null; then
+    (cd rust/craftcore && cargo test -q && cargo build -q --example host)
+    "${CARGO_TARGET_DIR:-rust/craftcore/target}/debug/examples/host" < tests/line.in > "$OUT/line.rs.out"
+    cmp "$OUT/line.c.out" "$OUT/line.rs.out"
+    echo "line: C and Rust agree, $(wc -c < "$OUT/line.c.out" | tr -d ' ') bytes of replies"
+else
+    echo "line: no cargo here, the Rust craftcore was not compared"
+fi

@@ -6,6 +6,9 @@ brings only what makes it that device.
 > **Status:** taken out of [BusCraft](https://github.com/hardcraft-ai/buscraft) in December 2026, where all of it was
 > written and tested first. BusCraft is the first device built on it, [ObdCraft](https://github.com/hardcraft-ai/obdcraft)
 > the second.
+>
+> **Rust first:** new work here is written in Rust ([rust/](rust)). The C code stays for the boards it runs on and is
+> maintained, but it is the legacy path. [More below](#rust-first).
 
 ## What a device gets
 
@@ -102,6 +105,35 @@ int main(void) {
 
 [common/craft.h](common/craft.h) is the whole interface, the same on every platform.
 
+## Rust first
+
+New work in craftcore is written in Rust: new boards, new features, and the libraries a device is built from. That is
+where firmware is going. The compiler rules out whole kinds of faults that C leaves for the bench (a buffer overrun, a
+pointer kept too long, two interrupts on one variable), waiting is written as `async` without an operating system
+under it, and one tool builds, fetches libraries and tests. craftcore goes that way, and C does not come along as an
+equal.
+
+What that means here:
+
+- **Rust is where things are added.** [rust/craftcore](rust/craftcore) is the crate: `no_std`, no dependencies, no
+  `unsafe`. Its interface is made for Rust and not bent to fit C: handlers are `async`, the hardware is reached
+  through embedded-hal and [Embassy](https://embassy.dev), a driver is an ordinary crate.
+- **C is the legacy path.** `common/` and the `fw-*` platforms stay for the boards they run on, and faults in them are
+  fixed. New features are not written there first, and some will not come there at all.
+- **A host sees no difference.** The line protocol and the commands every device answers are the same in both, and
+  `tests/run.sh` holds them to it: the same bytes go to the C code and to the crate, and every byte of their replies
+  is compared.
+
+Today the Rust side is young: the line protocol, the identity, and a hello for a Seeed LoRa-E5 mini (STM32WLE5JC)
+that sends a LoRa packet on request. Most of what this page describes (the network links, firmware update, the store
+of settings, loadable modules, the in-browser compiler) is C only so far. [rust/README.md](rust/README.md) says what
+is there and what is not.
+
+The browser is to compile Rust too, with nothing installed, as it does C. The back half works in a first trial: the
+compiler the console already carries (LLVM as WebAssembly) took the Rust compiler's intermediate output, made a
+program of it, and the program ran on a board. Running the Rust compiler itself in the browser is the part still to
+do.
+
 ## What has been tested, and on what
 
 | | |
@@ -112,6 +144,7 @@ int main(void) {
 | Boards without a radio | Builds; not run |
 | STM32F042 and STM32F072 | hello on an STM32F042 board: the commands, `++dfu` into the ROM (DFU in under a second), the console's DFU code installing a program built by its in-browser compiler (one changed page in 1.6 s), the watchdog restarting a hung program in 5.6 s. The same on an STM32F072 board, where `++dfu` leaves the flash as it is (DFU in 0.1 s) and the watchdog restarts in 5.5 s |
 | nRF52840 | hello on a Seeed XIAO nRF52840 Sense: the commands, `++uf2` and the 1200 baud touch into the bootloader (its drive in about 2 s), the watchdog restarting a hung program in 5.6 s (the bootloader lives with it running), a program from the in-browser compiler installed through the bootloader's serial port (18 kB in 1.3 s). With Bluetooth: the line protocol from a Mac over Bluetooth LE (MTU 247) and over USB at once, `++uf2` and the 1200 baud touch with the SoftDevice running, a program built in the browser installed and answering over Bluetooth. Encrypted: a Mac pairing by LE Secure Connections on its first write, the bond in flash encrypting again at once after a restart and after a new program is installed, `++uf2` over the encrypted link, `++ble forget` and pairing again |
+| Rust (rust/) | The crate against the C line protocol on a desk: the same replies to the same 1890 bytes. hello on a LoRa-E5 mini: the commands over its serial port, `++rst`, LoRa packets seen on a spectrum receiver; not read by another radio |
 | Update bootloader (RP2350, Arm) | The same bootloader in hello on a Pico 2 W: an update over USB (545 kB in 6.8 s, back on trial in 2.5 s), 36 restarts injected into the exchange and into the way back |
 
 ## Licences

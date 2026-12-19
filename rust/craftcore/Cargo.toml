@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "craftcore"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "What every Hardcraft device has in common: the line protocol, the commands every device answers, and a name of its own"
+license = "Apache-2.0"
+repository = "https://github.com/hardcraft-ai/craftcore"
+categories = ["embedded", "no-std"]
+
+[dependencies]
