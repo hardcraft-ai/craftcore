@@ -10,6 +10,7 @@ bool ieee154_hw_ready(void);                    // starts the radio when it is n
 bool ieee154_hw_channel(int channel);           // 11..26; a radio that listens goes on listening, on the new channel
 bool ieee154_hw_listen(bool on);
 bool ieee154_hw_energy(int channel, int ms, int *strongest, int *mean);     // dBm; keeps the watchdog fed
+extern const char *ieee154_hw_no_scan;              // a platform without an energy scan yet says why here (else NULL)
 bool ieee154_hw_power(int dbm);                 // false: not a power this radio has
 extern const char ieee154_hw_powers[];          // the powers it has, in words
 bool ieee154_hw_send(const uint8_t *frame, int len);                        // without its FCS, which the radio adds

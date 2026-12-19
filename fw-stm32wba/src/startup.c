@@ -22,7 +22,7 @@ void Default_Handler(void) { for (;;) {} }
 #define WEAK(name) void name##Handler(void) __attribute__((weak, alias("Default_Handler")));
 WEAK(NMI_) WEAK(HardFault_) WEAK(SVC_) WEAK(PendSV_) WEAK(SysTick_)
 #define IRQS(X) X(EXTI0) X(EXTI1) X(EXTI2) X(EXTI3) X(EXTI4) X(EXTI5) X(EXTI6) X(EXTI7) X(EXTI8) X(EXTI9) X(EXTI10) \
-    X(EXTI11) X(EXTI12) X(EXTI13) X(EXTI14) X(EXTI15) X(TIM16) X(USART1) X(USART2)
+    X(EXTI11) X(EXTI12) X(EXTI13) X(EXTI14) X(EXTI15) X(TIM16) X(USART1) X(USART2) X(HASH) X(RADIO)
 #define WEAK_IRQ(name) WEAK(name##_IRQ)
 IRQS(WEAK_IRQ)
 

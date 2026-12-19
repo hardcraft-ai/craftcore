@@ -16,3 +16,25 @@
   it: 96 / 3.
 - The ADC is ADC4, unlike the other families' ADCs; not written yet.
 - GPIOH is at GPIOA + 0x1C00, so the port address is still GPIOA + 0x400 × port.
+
+## The radio (CRAFT_RADIO154)
+
+- RM0493 documents the radio's power, clocks and memories, not its registers (a 4 kB block at 0x48020000). ST's link
+  layer library drives it. Its raw 802.15.4 interface (`st_802154_ral_*`, in `LinkLayer_802_15_4_V3_0.a` itself) is
+  enough for `++radio`; ST's MAC library above it is not needed.
+- The library asks the platform for the `LINKLAYER_PLAT_*` calls (ll_glue.c) and a few an application gives
+  (`ll_sys_config_params`, `ll_sys_schedule_bg_process`, ...). Its background work runs from `craft_poll()`.
+- Two interrupts: RADIO (66) at the top priority, and a second, lower one the library triggers by software; ST's
+  examples use HASH (61), which nothing else here uses.
+- ST's headers need `MAC` and `MAC_LAYER` defined, as ST builds its 802.15.4 examples, or they stop at an `#error`
+  about the configurable library; `OPENTHREAD_CONFIG_FILE` keeps `ll_sys_startup.c` from wanting ST's MAC.
+- Order: `st_802154_ral_init()` first, then `ll_sys_thread_init()`. The other way round the library's timer pool is
+  not set up yet and the deep-sleep set-up dereferences a null timer (a bus fault at 0x17).
+- The frame length given to `st_802154_ral_transmit()`, and the one received, count the two bytes of the FCS.
+- HSE32 must run before the radio's baseband clock is turned on (`BBCLKEN`); its trim is 0x0C, as ST's examples set
+  when the chip's OTP holds none. The sleep timer runs from LSE (the board's 32.768 kHz crystal), LSI if it does not
+  start; the RNG takes the same clock.
+- The energy scan: `st_802154_ral_energy_detection()` answers once per request, after the time asked, but its value
+  is not dBm (from -128 to 127 on a quiet channel, 0 often), with the receiver on or off; `st_802154_ral_get_rssi()`
+  gives the last frame's RSSI, 0 before any. `++radio scan` says so until this is understood.
+- A frame with a bad CRC comes with 0 dBm.

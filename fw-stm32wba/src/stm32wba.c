@@ -13,6 +13,10 @@
 #include "line.h"
 #include "platform.h"
 #include "stm32wba.h"
+#ifdef CRAFT_RADIO154
+#include "ieee154.h"
+#include "radio154.h"
+#endif
 
 #define BAUD 115200u
 
@@ -66,6 +70,7 @@ static void clock_init(void) {
 // ---- the watchdog, on the chip's own 32 kHz
 
 static inline void watchdog_feed(void) { IWDG->KR = 0xaaaa; }
+void craft_watchdog(void) { watchdog_feed(); }
 static void watchdog_init(void) {
     DBGMCU->APB1LFZR |= DBGMCU_APB1LFZR_DBG_IWDG_STOP;              // it waits while a debugger has stopped the core
     IWDG->KR = 0xcccc;
@@ -126,11 +131,21 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
+#ifdef CRAFT_RADIO154
+const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  ";
+#else
 const char craft_platform_help[] = "";
+#endif
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
     (void)trusted;
+#ifdef CRAFT_RADIO154
+    if (craft_is_cmd(line, "radio", &a)) {
+        ieee154_command(a);
+        return true;
+    }
+#endif
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -160,4 +175,7 @@ void craft_poll(void) {
     static craft_input_t link = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
     while (rx_tail != rx_head) craft_feed(&link, rx[rx_tail++ % sizeof rx]);
+#ifdef CRAFT_RADIO154
+    radio154_poll();
+#endif
 }

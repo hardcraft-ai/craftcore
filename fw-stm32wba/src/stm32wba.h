@@ -33,6 +33,7 @@ const struct route *wba_route_adc(int pin);
 // ---- uart.c: the UARTs, for the line protocol and for hal.h
 
 int  wba_uart_open(int tx, int rx, uint32_t baud, void (*in)(int part, uint8_t c));      // the UART's number, or -1
+void craft_watchdog(void);              // feeds it, for what keeps the main loop waiting
 void wba_uart_close(int part);
 void wba_uart_out(int part, uint8_t c);
 bool wba_uart_ready(int part);                           // there is room for a byte

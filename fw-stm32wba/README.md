@@ -13,9 +13,15 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The pins, edges, a timer, SPI, UART and PWM of [common/hal.h](../common/hal.h). No ADC yet: `craft_hal_adc()`
   answers -1.
 - No update bootloader: a program goes in through the debug port (the board's own ST-LINK).
+- With `-DCRAFT_RADIO154=ON`, `++radio`: IEEE 802.15.4 at 2.4 GHz, the radio under Thread and Zigbee, as on the other
+  boards with it ([common/ieee154.h](../common/ieee154.h)): channel, listening (every frame, described), sending, power
+  from -20 to 10 dBm. No energy scan yet. The radio's registers are not documented; ST's link layer library drives
+  it. The build fetches it, with the few ST sources around it, under ST's licence (SLA0044: for ST's chips only); it
+  is not part of craftcore, so the option is off until you turn it on. It adds about 50 kB of flash and 11 kB of RAM.
 
 The core and the buses run at 96 MHz from PLL1 on the chip's own HSI16 oscillator, in voltage range 1; AHB5 at 32 MHz.
-No crystal is needed. TrustZone stays off. The radio is not used.
+No crystal is needed, except for the radio: it starts the 32 MHz crystal and the 32.768 kHz one (or the chip's own
+LSI for its sleep timer) at the first `++radio`. TrustZone stays off.
 
 ## Building
 
@@ -30,6 +36,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_CHIP` | `stm32wba55cg` | the only one so far |
 | `CRAFT_LED` | `PB4-` | the LED's pin (LD1, blue, lights low), empty for none |
 | `CRAFT_UART` | `PB12,PA8` | TX and RX pins, on one UART |
+| `CRAFT_RADIO154` | `OFF` | `++radio`, with ST's link layer library (ST's licence) |
 
 The build fetches Arm's CMSIS core headers and ST's device headers for the family, each checked against its SHA-256;
 see NOTICE. What each pin can do (`src/pins_*.h`) is written from ST's open pin data by
@@ -48,5 +55,10 @@ On a NUCLEO-WBA55CG through its own ST-LINK and OpenOCD: hello written to flash 
 `++help`, `++led` (PB4 driven low for on, read back over the debug port), `++blink`, `++watch` (100 lines in 10 s at 100 ms), `++pin` with pull-ups
 and pull-downs, the pins the device keeps for itself refused, a 200-byte line echoed whole, `++rst`; the switch to the PLL read back from RCC.
 
-Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
+With the radio, on Thread's channel 25 next to a Thread network: a beacon request sent, and the network's three routers
+answering with beacons (-48 to -85 dBm), with the network's data, MAC commands and acknowledgements heard and
+described; 100 frames of 110 bytes sent one after another, all reported sent; at 10 dBm a peak of 31 dB over the noise
+on 2474-2476 MHz in a HackRF's sweep.
+
+Not tested: the energy scan (the library's values are not dBm: see NOTES.md), the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
 program, running from RAM, the console's probe and its **Install on a Nucleo**.
