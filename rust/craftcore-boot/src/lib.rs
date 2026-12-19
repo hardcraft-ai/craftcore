@@ -150,7 +150,11 @@ impl<F: NorFlash> NorFlash for Part<'_, F> {
 ///
 /// `PAGE` is the flash's erase unit in bytes. An error is the flash's, and the exchange may be half done: restart
 /// and call again.
-pub fn prepare<F: NorFlash, const PAGE: usize>(flash: &RefCell<F>, layout: &Layout, feed: &dyn Fn()) -> Result<(), Fault> {
+pub fn prepare<F: NorFlash, const PAGE: usize>(
+    flash: &RefCell<F>,
+    layout: &Layout,
+    feed: &dyn Fn(),
+) -> Result<(), Fault> {
     let mut page = AlignedBuffer([0; PAGE]);
     let mut boot = BootLoader::new(BootLoaderConfig {
         active: Part::new(flash, layout.active, feed),

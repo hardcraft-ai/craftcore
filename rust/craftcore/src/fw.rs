@@ -86,7 +86,8 @@ impl Manifest {
         if b[0..4] != MANIFEST_MAGIC.to_le_bytes() || b[80..] != crc32(&b[..80]).to_le_bytes() {
             return None;
         }
-        let mut m = Self { size: u32::from_le_bytes([b[4], b[5], b[6], b[7]]), sha256: [0; 32], version: [0; 24], target: [0; 16] };
+        let size = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let mut m = Self { size, sha256: [0; 32], version: [0; 24], target: [0; 16] };
         m.sha256.copy_from_slice(&b[8..40]);
         m.version.copy_from_slice(&b[40..64]);
         m.target.copy_from_slice(&b[64..80]);
