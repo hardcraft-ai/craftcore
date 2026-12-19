@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The parts of an STM32WL3 for common/hal.h: TIM16 as the alarm, PWM on TIM2, SPI1 and SPI3. The ADC is not here yet.
+// The parts of an STM32WL3 for common/hal.h: TIM16 as the alarm, PWM on TIM2, SPI1 and SPI3, the ADC.
 #include "hal.h"
 #include "stm32wl3.h"
 
@@ -94,11 +94,67 @@ bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty) {
     return true;
 }
 
-// ---- the ADC: not yet
+// ---- the ADC: millivolts on the 0 to 3.6 V range, ST's gain and offset for the chip, 16 samples averaged
+
+// The pins the ADC reaches, and their input: VINM0..3 are 0..3, VINP0..3 are 4..7 (the datasheet's pin table).
+static const uint8_t adc_pins[][2] = {
+    { PB(2), 0 }, { PB(0), 1 }, { PA(2), 2 }, { PB(4), 3 },
+    { PB(3), 4 }, { PB(1), 5 }, { PA(3), 6 }, { PB(5), 7 },
+};
+
+static uint32_t adc_comp(uint32_t at, uint32_t gain) {               // a calibration word, or the plain gain
+    const uint32_t w = *(const volatile uint32_t *)at;
+    return w == 0xffffffffu ? gain : (w & 0xfff) | (w >> 12 & 0xff) << 12;
+}
+
+static uint32_t adc_sample(uint32_t input) {                        // 16 bits: 65536 is 3.6 V
+    ADC1->SEQ_1 = input;
+    ADC1->IRQ_STATUS = 0x3f;
+    ADC1->CTRL |= ADC_CTRL_START_CONV;
+    uint32_t n = 0;
+    while (!(ADC1->IRQ_STATUS & ADC_IRQ_STATUS_EODS_IRQ) && ++n < 100000) {}
+    const uint32_t v = ADC1->DS_DATAOUT & 0xffff;
+    ADC1->CTRL |= ADC_CTRL_STOP_OP_MODE;
+    craft_wait_us(10);                                              // before the next start, the manual says
+    return n < 100000 ? v : 0;
+}
+
+uint32_t wl3_adc(int input) {
+    static bool ready;
+    if (!ready) {
+        RCC->APB1ENR |= RCC_APB1ENR_ADCDIGEN | RCC_APB1ENR_ADCANAEN;
+        (void)RCC->APB1ENR;
+        ADC1->CONF = ADC_CONF_ADC_CONT_1V2 | ADC_CONF_BIT_INVERT_SN | ADC_CONF_OVR_DS_CFG
+                   | 7u << ADC_CONF_SAMPLE_RATE_MSB_Pos | 3u << ADC_CONF_SAMPLE_RATE_Pos   // 16 MHz / 140: 114 kHz
+                   | ADC_CONF_SEQUENCE | ADC_CONF_CONT;               // runs until stopped: the averager needs 16
+        ADC1->DS_CONF = 4u << 3 | 4u;                                // 16 samples to 16 bits
+        ADC1->SWITCH = 0xffff;                                       // every input on the 3.6 V range
+        ADC1->COMP_1 = adc_comp(0x10001e20, 0x555);                  // ST's values for single positive, 3.6 V: gain 1/3
+        ADC1->COMP_2 = adc_comp(0x10001e1c, 0x555);                  // single negative, 3.6 V, VBAT too
+        ADC1->COMP_3 = adc_comp(0x10001e08, 0xfff);                  // single positive, 1.2 V: the temperature sensor
+        ADC1->COMP_SEL = 0u << ADC_COMP_SEL_OFFSET_GAIN7_Pos | 1u << ADC_COMP_SEL_OFFSET_GAIN6_Pos
+                       | 2u << ADC_COMP_SEL_OFFSET_GAIN1_Pos;
+        ADC1->IRQ_ENABLE = 0;
+        ADC1->CTRL = ADC_CTRL_ADC_ON_OFF;
+        craft_wait_us(20);
+        ready = true;
+    }
+    return adc_sample((uint32_t)input);
+}
+
+int wl3_temperature(void) {                                        // tenths of a degree, from ST's point at 30 C
+    const int32_t c30 = *(const volatile int32_t *)0x10001e60, tck = *(const volatile int32_t *)0x10001e5c;
+    return (int)((int32_t)(wl3_adc(13) >> 4) - c30 + tck);
+}
 
 int craft_hal_adc(int pin) {
-    (void)pin;
-    return -1;
+    int input = -1;
+    for (size_t k = 0; k < sizeof adc_pins / sizeof *adc_pins; k++) if (adc_pins[k][0] == pin) input = adc_pins[k][1];
+    if (input < 0) return -1;
+    const uint32_t was = wl3_pin_function(pin, 16);                 // the pin's pull does nothing meanwhile
+    const uint32_t mv = wl3_adc(input) * 3600 / 65536;
+    wl3_pin_restore(pin, was);
+    return (int)mv;
 }
 
 // ---- SPI

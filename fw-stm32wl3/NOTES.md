@@ -27,6 +27,16 @@ What to know before wiring something to a NUCLEO-WL33CC1 or writing a driver. Th
   ticks of the slow clock to end (RCC CIFR.WDGRSTF says when).
 - The slow clock (the watchdog's, the RTC's, the radio's wake-up timer's) is chosen in RCC CFGR.CLKSLOWSEL: nothing at
   reset, craftcore takes the internal LSI (24 to 49 kHz, depending on the chip).
+- **The ADC is not ST's usual one.** Eight pins reach it as single inputs, VINP0..3 (PB3, PB1, PA3, PB5) and
+  VINM0..3 (PB2, PB0, PA2, PB4), in pairs for differential ones; each input has its range (1.2, 2.4 or 3.6 V)
+  against the chip's own reference, not against VDD. craftcore uses 3.6 V for all and turns the code into
+  millivolts with ST's gain and offset words for the chip (0x10001E00 to 0x10001E20). A conversion goes through
+  the averager (16 samples to 16 bits), so the ADC runs continuously until the result is in and is then stopped.
+- The ADC sees a pin only in analog mode: a pin driven as an output reads nothing useful. In analog mode the GPIO
+  pulls are off, but the PWR block's pulls (PWR_PUCRx/PDCRx with CR1.APC) still act: that is how the inputs were
+  tested without wires.
+- The temperature sensor is on the 1.2 V range: tenths of a degree = the 12-bit code - C30 (0x10001E60) + the
+  temperature of that point (0x10001E5C, 300 = 30 C).
 - Edges are kept in SYSCFG, one bit for each pin of both ports: every pin can be watched at once.
 - **For probe tools:**
   - The flash starts at 0x10040000 and has 2 kB pages. It is written through its command register at 0x40001000:

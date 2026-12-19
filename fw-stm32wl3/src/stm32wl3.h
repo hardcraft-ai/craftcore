@@ -34,3 +34,8 @@ int  wl3_uart_open(int tx, int rx, uint32_t baud, void (*in)(int part, uint8_t c
 void wl3_uart_close(int part);
 void wl3_uart_out(int part, uint8_t c);
 bool wl3_uart_ready(int part);                          // there is room for a byte
+
+// ---- periph.c: the ADC by its input: 0..3 VINM0..3, 4..7 VINP0..3 (all on the 3.6 V range), 12 VBAT, 13 the
+// temperature sensor (1.2 V). 16 bits, 65536 is the top of the range; 0 when no result came.
+uint32_t wl3_adc(int input);
+int wl3_temperature(void);                              // the chip's, in tenths of a degree

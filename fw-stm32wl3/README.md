@@ -11,8 +11,11 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   ST-LINK/V3 (its first port). Received bytes go into a ring from the UART's interrupt.
 - The name and serial number (`++id`) from the chip's own 64-bit number, `++ver`, `++led`, `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in some four seconds.
-- The pins, edges, a timer, SPI, UART and PWM of [common/hal.h](../common/hal.h). No ADC yet, and the radio is not
-  used yet.
+- The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The radio is not used
+  yet.
+- The ADC in millivolts from 0 to 3.6 V on PB3, PB1, PB5 (and PA3), PB2, PB0 (and PA2, PB4), with ST's gain and
+  offset for each chip and 16 samples averaged; `wl3_adc()` and `wl3_temperature()` in
+  [src/stm32wl3.h](src/stm32wl3.h) read VBAT and the chip's temperature.
 - No update bootloader: a program goes in through the debug port, at the start of the flash (0x10040000).
 
 The core and its parts run at 64 MHz from the chip's own oscillator; no crystal is needed until the radio is used.
@@ -45,7 +48,8 @@ few seconds through the flash's command registers), starting from the flash afte
 serial port; inputs with pull-ups and pull-downs on both ports, the board's three buttons, edges on both ports, the
 timer at 1 and 10 kHz, PWM from 50 Hz to 100 kHz on TIM2 (one frequency for all its pins), 0 and 100 percent, SPI1
 and SPI3 from 1 to 32 MHz, an I2C scan, the watchdog restarting a core left in a loop and one stopped by a fault, and
-the reason for the last reset.
+the reason for the last reset. The ADC on all eight of its pins held up and down by the PWR block's pulls (3303 to
+3311 mV up, 0 mV down on the free pins), VBAT (3308 mV) and the chip's temperature (16.7 C in a cool room).
 
-Not tested yet: the LED seen lit, SPI and I2C with a device, a UART other than the console's, a module, the ADC (not
-written yet), the radio, the low-power modes.
+Not tested yet: the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
+console's, a module, the radio, the low-power modes.
