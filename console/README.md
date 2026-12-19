@@ -8,8 +8,12 @@ compiler's worker and the chat's module, nothing to install. Served from main at
 - A device that answers `++id` is a Hardcraft device: the console names it and makes a button for each of its
   commands from `++help`. Anything else gets a plain line terminal.
 - **Firmware:** a Pico restarts into its drive (BOOTSEL) from a button, by `++bootsel` or by the Pico SDK's 1200 baud
-  signal; a Hardcraft device on an RP2040 or RP2350 takes a `.fw` file over USB through its update bootloader (the steps of
-  `fw-pico/tools/update.py`).
+  signal; a Hardcraft device with an update bootloader takes a `.fw` file (the steps of `fw-pico/tools/update.py`):
+  one on an RP2040 or RP2350 over its own USB, and a board behind a serial adapter over that, as the Rust hello on a
+  LoRa-E5 mini is. The page waits through the silence while the bootloader exchanges the programs, and after a
+  restart it opens the same device again, not another one it has leave to open. Tested with a LoRa-E5 mini behind
+  its adapter (78 kB: sent in 14.3 s, running and confirmed 24.6 s from the start) and a Pico on its own USB (sent
+  in 1.3 s, confirmed after 5.0 s), the page having leave to open both.
 - **Install** writes a `.uf2` onto a Pico in BOOTSEL through its boot ROM's own USB interface (PICOBOOT, over
   WebUSB): erased, written and read back sector by sector, then the Pico restarts. Nothing to drag. Windows needs a
   driver for that interface on an RP2040; there the drive is the way.

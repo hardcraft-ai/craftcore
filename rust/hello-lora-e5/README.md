@@ -70,6 +70,9 @@ confirms it once it answers with the new version. A program that does not come u
 five minutes, is exchanged back at the next restart. The six seconds of silence after `++fw install` are the
 exchange: all 114 kB of both slots, whatever the program's size.
 
+The [console](../../console) in a browser does the same without Python: connect the serial adapter, then **Update
+from a .fw file…**. It sends the file, waits through the exchange and confirms the program that answers.
+
 ## Things to know
 
 - **A new or erased chip.** An STM32WL notes at power-on that its flash is empty and starts its ROM bootloader, and
@@ -128,10 +131,15 @@ they stopped. Then 6 resets while an unconfirmed program was exchanged back: the
 these the slot was checked against its SHA-256 (`++fw verify`), and `++blink` and `++secret` answered as before:
 117 resets, 32 checks, none failed.
 
+From the browser console (Chrome, the board behind its serial adapter): 0.4.1 and then 0.4.2, 78 kB each, sent
+in 14.3 s, answering with the new version and confirmed 24.6 s from the start; `++fw verify` named slot A whole
+after each. The second time the page also had leave to open a Pico on the same computer, and came back to this
+board. The page as it was before asked for the version once, three seconds long, in the middle of the exchange,
+and said the new program was not running while it was, on trial.
+
 The watchdog: with 0.4.0's main loop and `++blink 60000` the chip's reset flags named the watchdog three seconds
 after they were cleared; with the mended loop not after twelve.
 
 Not tested: the supply itself cut in the middle of an exchange (a reset leaves it up while the flash is written), a
 reset in the few milliseconds in which the bootloader rewrites its own note, a sealed setting copied into another
-board (the tests on the computer do that), that another LoRa radio reads the packets, receiving, an update sent
-from the browser console.
+board (the tests on the computer do that), that another LoRa radio reads the packets, receiving.

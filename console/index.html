@@ -181,7 +181,7 @@
       <button id="bootsel" disabled title="Restarts a Pico on USB into its own drive, to drop a .uf2 on it">Pico to its drive (BOOTSEL)</button>
     </div>
     <div class="row">
-      <button id="update" disabled title="A .fw file of a Hardcraft device, sent over USB through its update bootloader">Update from a .fw file…</button>
+      <button id="update" disabled title="A .fw file of a Hardcraft device, sent over USB or a serial adapter through its update bootloader">Update from a .fw file…</button>
       <input type="file" id="fwfile" accept=".fw" hidden>
     </div>
     <div class="row">
@@ -190,7 +190,8 @@
       <span id="dfupick" hidden></span>
     </div>
     <progress id="progress" max="1" value="0"></progress>
-    <p class="muted">A Hardcraft device on an RP2040 (Pico, Pico W) takes a <code>.fw</code> file here: the new program is checked before it runs,
+    <p class="muted">A Hardcraft device with an update bootloader (a Pico or Pico W; a board in Rust such as the LoRa-E5 mini, behind
+      its serial adapter) takes a <code>.fw</code> file here: the new program is checked before it runs,
       and the old one comes back if the new one does not answer. Any Pico in BOOTSEL takes a <code>.uf2</code> with <b>Install a file</b>;
       an STM32 in its boot ROM's DFU mode (<i>STM32 BOOTLOADER</i>) a <code>.bin</code> (written at the start of flash),
       <code>.hex</code> or <code>.dfu</code>, after which it starts the program. An nRF52840 board with the Adafruit bootloader
@@ -286,8 +287,14 @@ async function gather(line, ms) {
   return got;
 }
 
+// What reconnect() knows a device by: the ids of a port this page has opened and when, and the ports that have
+// appeared since (a device on its own USB comes back from a restart as a new port)
+const opened = new WeakMap(), arrived = new WeakMap();
+if ('serial' in navigator) navigator.serial.addEventListener('connect', (e) => arrived.set(e.target, performance.now()));
+
 async function openUsb(port, baud) {
   await port.open({ baudRate: baud, bufferSize: 65536 });
+  if (!opened.has(port)) opened.set(port, { at: performance.now(), info: port.getInfo() });
   const writer = port.writable.getWriter(), write = (await probesMod()).writing(port, writer);
   const reader = port.readable.getReader();
   const dec = new TextDecoder();
@@ -502,8 +509,18 @@ async function update(fw) {
   const port = link.port;
   await reply('++fw install', 3000);
   await disconnect('installing: the device restarts with the new program…');
-  if (!(await reconnect(port, 90000))) throw new Error('the device did not come back on USB; connect it again and see ++fw');
-  const id = await ask('++id', { wait: 3000 });
+  // A device on its own USB goes away and comes back. Behind a serial adapter the port stays, and the device is
+  // silent for as long as its bootloader exchanges the programs: ask until it answers. An answer with another
+  // version is the previous program, back because the new one did not start; that takes two exchanges.
+  await new Promise((ok) => setTimeout(ok, 1000));
+  let id = null;
+  for (const t1 = performance.now(); performance.now() - t1 < 90000;) {
+    if (!link && !(await reconnect(port, 90000 - (performance.now() - t1)))) break;
+    const a = await ask('++id', { wait: 1500, match: (x) => / \d+\.\d+\.\d+\S*$/.test(x) });
+    if (a) id = a;
+    if (a && (a.endsWith(` ${version}`) || performance.now() - t1 > 30000)) break;
+  }
+  if (!link) throw new Error('the device did not come back on USB; connect it again and see ++fw');
   if (!id || !id.endsWith(` ${version}`)) throw new Error('the new program is not running: ' + (id || 'no answer') + '. The previous one comes back by itself.');
   log(id);
   r = await reply('++fw confirm');
@@ -511,11 +528,16 @@ async function update(fw) {
   await hello(true);
 }
 
-// The same port comes back once the device is up again; this page may open it without asking.
+// The same device comes back once it is up again; this page may open it without asking. It is the same port (a
+// serial adapter's stays), or a port with the same USB ids that appeared after this one was opened: never just any
+// port this page has leave to open, which may be another device.
 async function reconnect(port, ms) {
+  const was = opened.get(port) || { at: 0, info: port.getInfo() };
+  const same = (p) => p === port || (arrived.get(p) >= was.at && p.getInfo().usbVendorId === was.info.usbVendorId
+    && p.getInfo().usbProductId === was.info.usbProductId);
   for (const end = performance.now() + ms; !link && performance.now() < end;) {
     await new Promise((ok) => setTimeout(ok, 250));
-    const ports = await navigator.serial.getPorts(), again = ports.find((p) => p === port) || ports[0];
+    const again = (await navigator.serial.getPorts()).find(same);
     if (!again) continue;
     try { link = await openUsb(again, +$('baud').value); } catch { link = null; }
   }
