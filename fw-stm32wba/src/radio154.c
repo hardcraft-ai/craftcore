@@ -61,7 +61,14 @@ static void on_tx(uint8_t *f, st_802154_ral_error_t error, const st_802154_ral_t
     tx_done = true;
 }
 
-static void on_ed(int8_t dbm) { (void)dbm; }
+// The library's energy detection gives, despite its name for it, an IEEE 802.15.4 ED level: 0..255 in 40 steps of
+// 1 dB (6, 12, 19 ... 249, 255). Against the RSSI of received frames, level 0 is about -100 dBm, so 255 is -60 dBm
+// and more (NOTES.md).
+#define ED_FLOOR_DBM (-100)
+static volatile bool ed_done;
+static volatile uint8_t ed_level;
+static void on_ed(int8_t level) { ed_level = (uint8_t)level; ed_done = true; }
+static int ed_dbm(unsigned level) { return ED_FLOOR_DBM + (int)((level * 40 + 127) / 255); }
 
 static void on_cca(uint8_t error) { (void)error; }
 static void on_ack_started(bool fpb, bool seb) { (void)fpb; (void)seb; }
@@ -133,15 +140,28 @@ bool ieee154_hw_listen(bool on) {
     return on ? receive() : true;
 }
 
-// The library's energy detection answers once per request, on time, but with values that are not dBm (from -128 to
-// 127 on a quiet channel, 0 often), and its RSSI reading is that of the last frame. Until that is understood, no scan.
-const char *ieee154_hw_no_scan = "error: no energy scan on this radio yet\n";
-
+// One detection a 2 ms piece of the time asked: the strongest of them, and their mean in dBm.
 bool ieee154_hw_energy(int ch, int ms, int *strongest, int *mean) {
-    (void)ch;
-    (void)ms;
-    *strongest = *mean = -128;
-    return false;
+    int max = -128, sum = 0, n = 0;
+    measuring = true;
+    for (uint32_t t = craft_ms(); n == 0 || craft_ms() - t < (uint32_t)ms;) {
+        const st_802154_ral_scan_ed_metadata_t about = { .channel = (uint8_t)ch };
+        uint16_t piece = ms < 2 ? (uint16_t)ms : 2;
+        ed_done = false;
+        if (st_802154_ral_energy_detection(piece, &about) != ST_802154_RAL_ERROR_NONE) break;
+        for (uint32_t t0 = craft_ms(); !ed_done && craft_ms() - t0 < piece + 100u;) { craft_watchdog(); ll_glue_poll(); }
+        if (!ed_done) break;
+        int dbm = ed_dbm(ed_level);
+        if (dbm > max) max = dbm;
+        sum += dbm;
+        n++;
+    }
+    measuring = false;
+    *strongest = max;
+    *mean = n ? sum / n : -128;
+    if (listening) return receive() && n > 0;
+    idle();
+    return n > 0;
 }
 
 bool ieee154_hw_send(const uint8_t *frame, int len) {

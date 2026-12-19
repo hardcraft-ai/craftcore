@@ -34,7 +34,10 @@
 - HSE32 must run before the radio's baseband clock is turned on (`BBCLKEN`); its trim is 0x0C, as ST's examples set
   when the chip's OTP holds none. The sleep timer runs from LSE (the board's 32.768 kHz crystal), LSI if it does not
   start; the RNG takes the same clock.
-- The energy scan: `st_802154_ral_energy_detection()` answers once per request, after the time asked, but its value
-  is not dBm (from -128 to 127 on a quiet channel, 0 often), with the receiver on or off; `st_802154_ral_get_rssi()`
-  gives the last frame's RSSI, 0 before any. `++radio scan` says so until this is understood.
+- The energy scan: `st_802154_ral_energy_detection()` answers once per request, after the time asked (in ms), with
+  a value its headers call the strongest RSSI. It is not: as a byte it is an IEEE 802.15.4 ED level, 0 to 255 in 40
+  steps of 1 dB (6, 12, 19 ... 249, 255), read wrongly as dBm when taken as a signed byte. Against the RSSI of frames
+  heard on the same channel (two routers at -66 and -86 dBm, levels 217-224 and 70-89), level 0 is about -100 dBm,
+  so the scale ends at -60 dBm: a stronger signal reads -60. `++radio scan` asks one detection every 2 ms of the time
+  given and reports the strongest and the mean in dBm. `st_802154_ral_get_rssi()` gives the last frame's RSSI.
 - A frame with a bad CRC comes with 0 dBm.

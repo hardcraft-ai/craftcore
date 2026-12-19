@@ -15,7 +15,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - No update bootloader: a program goes in through the debug port (the board's own ST-LINK).
 - With `-DCRAFT_RADIO154=ON`, `++radio`: IEEE 802.15.4 at 2.4 GHz, the radio under Thread and Zigbee, as on the other
   boards with it ([common/ieee154.h](../common/ieee154.h)): channel, listening (every frame, described), sending, power
-  from -20 to 10 dBm. No energy scan yet. The radio's registers are not documented; ST's link layer library drives
+  from -20 to 10 dBm, the energy scan (-100 to -60 dBm: NOTES.md). The radio's registers are not documented; ST's link layer library drives
   it. The build fetches it, with the few ST sources around it, under ST's licence (SLA0044: for ST's chips only); it
   is not part of craftcore, so the option is off until you turn it on. It adds about 50 kB of flash and 11 kB of RAM.
 
@@ -58,7 +58,8 @@ and pull-downs, the pins the device keeps for itself refused, a 200-byte line ec
 With the radio, on Thread's channel 25 next to a Thread network: a beacon request sent, and the network's three routers
 answering with beacons (-48 to -85 dBm), with the network's data, MAC commands and acknowledgements heard and
 described; 100 frames of 110 bytes sent one after another, all reported sent; at 10 dBm a peak of 31 dB over the noise
-on 2474-2476 MHz in a HackRF's sweep.
+on 2474-2476 MHz in a HackRF's sweep. The energy scan: the quietest channel where a HackRF sweep found it (20),
+levels that match the RSSI of the frames heard, listening going on after it.
 
-Not tested: the energy scan (the library's values are not dBm: see NOTES.md), the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
+Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
 program, running from RAM, the console's probe and its **Install on a Nucleo**.
