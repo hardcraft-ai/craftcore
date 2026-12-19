@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "hello-pico"
+version = "0.2.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# For trying a program on a board with no probe on it and nobody to press its button: a program that panics, or is
+# not taken into use by a computer within 15 s, goes to the boot ROM's USB drive (BOOTSEL) by itself. With the
+# bootloader's own `rescue`, which catches the program that does not get that far
+rescue = []
+
+[dependencies]
+craftcore = { path = "../craftcore" }
+craftcore-boot = { path = "../craftcore-boot" }
+craftcore-store = { path = "../craftcore-store" }
+# boot2-none: the boot ROM's second stage is the bootloader's, at the start of the flash
+embassy-rp = { version = "0.10", features = ["rp2040", "time-driver", "critical-section-impl", "boot2-none"] }
+embassy-usb = { version = "0.6", default-features = false }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5"
+embassy-futures = "0.1"
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2

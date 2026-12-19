@@ -62,6 +62,16 @@ pub mod layout {
         active: Area { at: 0x6800, size: 0x1_c800 },
         staging: Area { at: 0x2_3000, size: 0x1_d000 },
     };
+
+    /// RP2040 with 2 MB of flash in units of 4 kB, as on a Raspberry Pi Pico: 32 kB for the bootloader (the boot
+    /// ROM's second stage in its first 256 bytes), 4 kB of state, 28 kB of settings, and a program of at most
+    /// 508 kB. The megabyte after slot B is nobody's.
+    pub const RP2040_2M: Layout = Layout {
+        state: Area { at: 0x8000, size: 0x1000 },
+        settings: Area { at: 0x9000, size: 0x7000 },
+        active: Area { at: 0x1_0000, size: 0x8_0000 },
+        staging: Area { at: 0x9_0000, size: 0x8_1000 },
+    };
 }
 
 /// An [`Area`] of a flash that others use too, as a flash of its own.

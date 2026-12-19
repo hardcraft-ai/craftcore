@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "boot-rp2040"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# For a Pico nobody is near: the third start in a row that the program did not clear the count of goes to the boot
+# ROM's USB drive (BOOTSEL). The program clears it when built with its own `rescue`
+rescue = []
+
+[dependencies]
+craftcore-boot = { path = "../craftcore-boot" }
+embassy-rp = { version = "0.10", default-features = false, features = ["rp2040", "rt", "critical-section-impl"] }
+embassy-time = "0.5"
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"
