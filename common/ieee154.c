@@ -16,7 +16,6 @@
 #include "craft.h"
 #include "ieee154.h"
 
-__attribute__((weak)) const char *ieee154_hw_no_scan;     // not const: a weak constant may be folded where it is read
 
 #define MAX_FRAME 125                   // 127 bytes on air, two of them the FCS
 
@@ -171,7 +170,6 @@ static void status(void) {
 }
 
 static void scan(int ms) {
-    if (ieee154_hw_no_scan) { craft_reply(ieee154_hw_no_scan); return; }
     char b[16 * 14 + 40], *o = put(b, "scan, strongest/mean dBm:");
     for (int ch = 11; ch <= 26; ch++) {
         int strongest, mean;
