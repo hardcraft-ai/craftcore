@@ -32,3 +32,6 @@ craftcore contains parts of them:
   its compiled radio libraries, each under its own licence): fw-esp32. The builder installs it; nothing here fetches it.
 - LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.
 - The Anthropic TypeScript SDK (MIT): the console's chat module, built by tools/chat.
+- Rust crates from crates.io, at the versions in each Cargo.lock: Embassy (embassy-stm32, embassy-executor,
+  embassy-time, embassy-sync, embassy-futures and what they bring), lora-phy, cortex-m, cortex-m-rt, defmt and
+  panic-probe (each MIT or Apache-2.0): rust/hello-lora-e5. rust/craftcore itself uses none.
