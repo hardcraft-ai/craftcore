@@ -425,7 +425,33 @@ const stm32wba = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, stm32wba, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+// STM32WL3: its flash controller takes commands. ADDRESS is a word's number from the start of the flash; a page is
+// erased whole (2 kB), and a write is a burst of four words from DATA0..3. IRQRAW bit 0 says a command ended, bits 2
+// and 3 that it failed; all are cleared by writing them.
+const WL3 = 0x40001000;
+const stm32wl3 = {
+  async command(t, cmd, addr, what) {
+    await t.write32(WL3 + 0x10, 0x1f);
+    await t.write32(WL3 + 0x18, (addr - t.chip.flash) >>> 2);
+    await t.write32(WL3, cmd);
+    await until(t, WL3 + 0x10, 1, 1, what);
+    const raw = await t.read32(WL3 + 0x10);
+    await t.write32(WL3 + 0x10, 0x1f);
+    if (raw & 0xc) throw new Error(`flash ${what} failed (0x${raw.toString(16)}) at 0x${addr.toString(16)}`);
+  },
+  async erase(t, page) { await this.command(t, 0x11, page, 'erase'); },
+  async write(t, addr, data) {
+    const w = words(data);
+    while (w.length & 3) w.push(0xffffffff);
+    for (let i = 0; i < w.length; i += 4) {
+      if (w[i] === 0xffffffff && w[i + 1] === 0xffffffff && w[i + 2] === 0xffffffff && w[i + 3] === 0xffffffff) continue;
+      await t.write(WL3 + 0x40, w.slice(i, i + 4));
+      await this.command(t, 0xcc, addr + i * 4, 'write');
+    }
+  },
+};
+
+export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, stm32wba, stm32wl3, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;
