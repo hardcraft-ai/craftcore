@@ -18,6 +18,7 @@ use core::fmt::Write as _;
 use portable_atomic::{AtomicBool, Ordering};
 
 use craftcore::fw::Update;
+use craftcore::mdns::{self, Host, To};
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
 use craftcore_boot::{BootSlots, Part};
@@ -29,7 +30,7 @@ use embassy_futures::join::join;
 use embassy_futures::select::{select3, select4, Either3, Either4};
 use embassy_net::tcp::{State, TcpSocket};
 use embassy_net::udp::{PacketMetadata, UdpSocket};
-use embassy_net::{Stack, StackResources};
+use embassy_net::{IpAddress, IpEndpoint, Ipv4Address, Stack, StackResources};
 use embassy_rp::clocks::RoscRng;
 use embassy_rp::flash::{Blocking, Flash};
 use embassy_rp::gpio::{Level, Output};
@@ -352,6 +353,8 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
                     match control.join(n.ssid.as_str(), options).await {
                         Ok(()) => {
                             joined = true;
+                            // the radio passes multicast frames up only for addresses it is told: mDNS's group
+                            let _ = control.add_multicast_address([0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb]).await;
                             set_link(Link::NoAddress);
                         }
                         Err(e) => {
@@ -491,6 +494,50 @@ async fn finder_task(stack: Stack<'static>, id: Str<96>) -> ! {
     }
 }
 
+/// Answers to `<name>.local` (mDNS), and tells the network the name and address whenever the address is new.
+#[embassy_executor::task]
+async fn mdns_task(stack: Stack<'static>, name: Str<32>) -> ! {
+    let (mut rx_meta, mut tx_meta) = ([PacketMetadata::EMPTY; 4], [PacketMetadata::EMPTY; 4]);
+    let (mut rx, mut tx) = ([0u8; 1024], [0u8; 512]);
+    let mut socket = UdpSocket::new(stack, &mut rx_meta, &mut rx, &mut tx_meta, &mut tx);
+    while socket.bind(mdns::PORT).is_err() {
+        Timer::after_secs(1).await;
+    }
+    let group = IpAddress::Ipv4(Ipv4Address::from(mdns::GROUP));
+    let (mut q, mut out) = ([0u8; 512], [0u8; 512]);
+    let (mut addr, mut announce) = (None, 0u8);
+    loop {
+        let now = stack.config_v4().map(|c| c.address.address().octets());
+        if now != addr {
+            addr = now;
+            announce = if now.is_some() { 2 } else { 0 };
+            if now.is_some() {
+                let _ = stack.join_multicast_group(group);
+            }
+        }
+        let Some(a) = addr else {
+            Timer::after_secs(1).await;
+            continue;
+        };
+        let host = Host { name: name.as_str(), addr: a, service: None, port: PORT };
+        if announce > 0 {
+            announce -= 1;
+            if let Some(n) = host.announce(&mut out) {
+                let _ = socket.send_to(&out[..n], IpEndpoint::new(group, mdns::PORT)).await;
+            }
+        }
+        if let Ok(Ok((n, meta))) = with_timeout(Duration::from_secs(1), socket.recv_from(&mut q)).await {
+            if let Some((m, to)) = host.reply(&q[..n], meta.endpoint.port, &mut out) {
+                let back = match to {
+                    To::Group => IpEndpoint::new(group, mdns::PORT),
+                    To::Sender => meta.endpoint,
+                };
+                let _ = socket.send_to(&out[..m], back).await;
+            }
+        }
+    }
+}
+
 // ---- Start ----
 
 #[embassy_executor::main]
@@ -543,7 +590,7 @@ async fn main(spawner: Spawner) {
     control.set_power_management(cyw43::PowerManagementMode::None).await;
     feed();
 
-    static NET: StaticCell<StackResources<4>> = StaticCell::new();
+    static NET: StaticCell<StackResources<6>> = StaticCell::new();
     let (stack, net_runner) = embassy_net::new(
         device,
         embassy_net::Config::dhcpv4(Default::default()),
@@ -559,6 +606,9 @@ async fn main(spawner: Spawner) {
     let mut id = Str::<96>::new();
     let _ = craft.id_line(&mut id);
     spawner.spawn(finder_task(stack, id).unwrap());
+    let mut name = Str::<32>::new();
+    let _ = write!(name, "{}", craft.name());
+    spawner.spawn(mdns_task(stack, name).unwrap());
     if let Some(n) = network {
         craft.device.ssid = n.ssid;
         set_link(Link::Joining);

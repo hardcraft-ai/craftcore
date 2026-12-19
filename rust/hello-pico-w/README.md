@@ -15,6 +15,10 @@ A datagram `++id` to UDP port 5025, sent to the network's broadcast address, is 
 packet finds every device. Over TCP the device is not trusted: `++wifi` with settings, `++bootsel` and `++fw` are
 refused there. One client at a time; a new one takes the place of the last.
 
+The device answers to its name on the network, `hello-e327da.local` (mDNS), and tells the network that name
+and its address each time it gets an address. The answering is [craftcore's](../craftcore/src/mdns.rs): it
+answers for IPv4 and says it has no IPv6 address, so a computer asking for both need not wait. Ping is answered.
+
 The radio is [cyw43](https://crates.io/crates/cyw43) on a PIO, the network [embassy-net](https://crates.io/crates/embassy-net)
 (smoltcp, DHCP). The network's name and password are sealed with a key of this board's own
 ([craftcore-store](../craftcore-store)): a copy of the flash does not show them.
@@ -60,7 +64,7 @@ with the target `pico_w_rust`.
 - The random bits of the seal's nonce and of the network stack come from the RP2040's ring oscillator, which is
   not a vetted random number generator. The RP2040 keeps no key away from someone holding the board: the seal keeps
   a flash copy from showing the password, no more.
-- No mDNS (`hello-e327da.local`) and no web page yet, which the C firmware has; no Bluetooth.
+- No web page yet, which the C firmware has; no Bluetooth.
 - `rescue` as in hello-pico.
 
 ## Tested
@@ -78,5 +82,10 @@ On a home network (WPA2), the name and password given over USB: `up` with an add
 (the first got a reset), and three more after it in a row; a client that closed was followed by the next at once.
 The UDP answer came to a packet sent to the board's address (4 ms) and to the network's broadcast address (60 ms).
 0.1.2 sent with `update.py`: 357 kB in 7.5 s, back after 14.2 s, on the network again.
+
+mDNS, 0.1.4: on the Mac `dns-sd`, `getaddrinfo` (6 ms, IPv4 only), `ping` and a TCP connection by name
+(18 ms to the `++id` line) found the board; `dns-sd -Q ... AAAA` showed "No Such Record"; `dig -p 5353` sent
+straight to the board got the answer with a time to live of 10 s and class IN. On Linux (nss-mdns) `getent hosts`
+found it in 26 ms.
 
 Not tested yet: the browser console on this board, a network that goes away and comes back.
