@@ -283,9 +283,13 @@ def fit(s, px, size):
 
 def card_pins(m, below):
     """Pins left to right as drawn, seen from the top: a connector whose pin 1 is at the right (dir = "-x") runs
-    backwards, and a card below the controller is turned round, so its order reverses again."""
+    backwards, and so does a board whose first row is along its top edge (a board of two rows, read from the side its
+    first row faces); a card below the controller is turned round, so its order reverses again."""
     pins = list(m["_pins"])
-    if any(c.get("dir") == "-x" for c in m.get("connector", [])):
+    conns = m.get("connector", [])
+    if any(c.get("dir") == "-x" for c in conns):
+        pins.reverse()
+    if conns and conns[0].get("edge") == "top":
         pins.reverse()
     return list(reversed(pins)) if below else pins
 

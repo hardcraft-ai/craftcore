@@ -354,8 +354,11 @@ function drawController(m, x0, y0, used, netcol) {
 const cardWidth = (m) => Math.max(m._pins.length * P + 30, 132);
 function fit(s, px, size) { const n = Math.floor(px / (size * 0.58)); return s.length <= n ? s : s.slice(0, Math.max(1, n - 1)).replace(/[ ,·]+$/, '') + '…'; }
 export function cardPins(m, below) {
+  // a connector whose pin 1 is at the right runs backwards, and so does a board whose first row is along its top edge
   let pins = [...m._pins];
-  if ((m.connector || []).some((c) => c.dir === '-x')) pins.reverse();
+  const conns = m.connector || [];
+  if (conns.some((c) => c.dir === '-x')) pins.reverse();
+  if (conns.length && conns[0].edge === 'top') pins.reverse();
   return below ? pins.reverse() : pins;
 }
 const pinDx = (m, i) => (cardWidth(m) - (m._pins.length - 1) * P) / 2 + i * P;
