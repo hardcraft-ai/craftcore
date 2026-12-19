@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "craftcore-store"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+description = "Settings by name in a few pages of a chip's flash, for a craftcore device"
+license = "Apache-2.0"
+repository = "https://github.com/hardcraft-ai/craftcore"
+categories = ["embedded", "no-std"]
+
+[dependencies]
+sequential-storage = "8"
+embedded-storage = "0.3"
+embedded-storage-async = "0.4"

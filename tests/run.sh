@@ -19,8 +19,9 @@ if command -v cargo >/dev/null; then
     echo "line: C and Rust agree, $(wc -c < "$OUT/line.c.out" | tr -d ' ') bytes of replies"
     # Firmware update: images the whole way round on a flash in memory, with the bootloader's own code
     (cd rust/craftcore-boot && cargo test -q)
+    (cd rust/craftcore-store && cargo test -q)
     (cd rust/fwpack && cargo build -q)
-    echo "fw: update, trial and the way back on a flash in memory"
+    echo "fw: update, trial and the way back on a flash in memory; settings through thousands of writes"
 else
     echo "line: no cargo here, the Rust craftcore was not compared"
 fi

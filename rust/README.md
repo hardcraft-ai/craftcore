@@ -11,8 +11,9 @@ from the chip's unique id. The console and the IDE talk to it as they talk to an
 |---|---|
 | [craftcore/](craftcore) | The crate: the line protocol, the commands every device answers, the device's names, and firmware update over the protocol (`++fw`). `no_std`, no dependencies, no `unsafe`, no allocation. |
 | [craftcore-boot/](craftcore-boot) | Firmware update on [Embassy's bootloader](https://docs.embassy.dev/embassy-boot), for any flash `embedded-storage` knows: what a bootloader calls, and what the firmware hands to craftcore. No `unsafe`. |
+| [craftcore-store/](craftcore-store) | Settings by name in a few pages of flash, on [sequential-storage](https://crates.io/crates/sequential-storage): what a device remembers over a restart and an update. No `unsafe`. |
 | [boot-stm32wl/](boot-stm32wl) | The update bootloader for an STM32WL with 256 kB of flash: 5.6 kB of it. |
-| [hello-lora-e5/](hello-lora-e5) | hello on a Seeed LoRa-E5 mini (STM32WLE5JC), on [Embassy](https://embassy.dev): the protocol on the board's USB serial port, a blinking LED, a LoRa packet on request, and its next version over `++fw`. |
+| [hello-lora-e5/](hello-lora-e5) | hello on a Seeed LoRa-E5 mini (STM32WLE5JC), on [Embassy](https://embassy.dev): the protocol on the board's USB serial port, a blinking LED, a LoRa packet on request, and its next version over `++fw`, and a setting it remembers. |
 | [fwpack/](fwpack) | On the computer: packs what cargo built into an update file. |
 
 ## A device
@@ -85,6 +86,22 @@ One thing differs from a Pico. After an update `++fw` shows slot B as empty, whe
 Embassy's bootloader leaves the previous program one page further on than an image is received to. It is there, and
 it comes back if the new one is not confirmed.
 
+## Settings
+
+What a device must remember (a period, a network's name, a calibration) goes by name into
+[craftcore-store](craftcore-store): some pages of the chip's flash that the layout keeps out of an update's way.
+
+```rust
+let mut store: Store<_> = Store::new(Part::new(&flash, LAYOUT.settings, &feed))?;
+let blink = store.get_u32("blink").await?.unwrap_or(0);
+store.set_u32("blink", 250).await?;         // written only if it is not 250 already
+store.set("ssid", b"workshop").await?;       // any bytes, up to 112 of them
+```
+
+The storing is sequential-storage's: a new value is written after the old ones, a page is erased only when it is
+full of values that have been replaced, and a power cut leaves the old value or the new one. In the test, three
+pages of 2 kB took 5715 writes (a number 5000 times, a short text 715 times) in 93 page erases.
+
 ## Tests
 
 `tests/run.sh` at the top of the repository feeds the same bytes (commands, plain lines, both line ends, ESC, lines
@@ -94,17 +111,19 @@ commands on two slots in memory among them.
 
 `cargo test` in `craftcore-boot/` takes images the whole way round on a flash in memory, with the bootloader's own
 code doing the exchange: received, exchanged, on trial, confirmed; not confirmed and brought back; a second update
-over a first. `tests/run.sh` runs it too.
+over a first. `cargo test` in `craftcore-store/` stores, replaces and removes settings on such a flash, one that
+refuses a word written twice as an STM32's does, through thousands of writes and a restart. `tests/run.sh` runs
+both.
 
 One difference is meant: a command line that is not UTF-8 is an unknown command here, where the C code hands its
 bytes on.
 
 ## What is not here yet
 
-The crates cover the line protocol, the identity and firmware update. Still C only: the store of settings, the
-network links (USB, TCP, Bluetooth), and the in-browser compiler. They come here one by one, from crates that exist
-where one does the job, and written for Rust and not translated: the hardware is reached through embedded-hal and
-Embassy, not through a copy of `common/hal.h`, and a driver is an ordinary crate.
+The crates cover the line protocol, the identity, firmware update and settings. Still C only: the network links
+(USB, TCP, Bluetooth), Wi-Fi settings kept encrypted, and the in-browser compiler. They come here one by one, from
+crates that exist where one does the job, and written for Rust and not translated: the hardware is reached through
+embedded-hal and Embassy, not through a copy of `common/hal.h`, and a driver is an ordinary crate.
 
 The browser compiles C today and is to compile Rust as well; until it does, a Rust device is built with `cargo` on a
 computer. Modules loaded into a running device are C drivers compiled in the browser: what they become in Rust is

@@ -15,7 +15,7 @@ cut or a reset. The watchdog is started here, with eight seconds, and fed at eve
 |---|---|---|
 | 0x08000000 | 16 kB | the bootloader; its last 16 bytes are its version, which `++fw` shows |
 | 0x08004000 | 4 kB | the bootloader's notes |
-| 0x08005000 | 6 kB | left alone by updates: for settings |
+| 0x08005000 | 6 kB | the device's settings ([craftcore-store](../craftcore-store)): left alone by updates |
 | 0x08006800 | 114 kB | slot A: the program, at most 112 kB, and in the last page what it is (size, SHA-256, version) |
 | 0x08023000 | 116 kB | slot B: a new image is received here |
 

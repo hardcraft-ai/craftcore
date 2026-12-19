@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "hello-lora-e5"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 craftcore = { path = "../craftcore" }
 craftcore-boot = { path = "../craftcore-boot" }
+craftcore-store = { path = "../craftcore-store" }
 embassy-stm32 = { version = "0.6", features = ["stm32wle5jc", "time-driver-any", "defmt", "exti", "unstable-pac"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
 embassy-time = { version = "0.5", features = ["defmt", "defmt-timestamp-uptime", "tick-hz-32_768"] }

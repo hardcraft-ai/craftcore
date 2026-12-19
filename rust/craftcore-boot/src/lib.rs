@@ -30,11 +30,13 @@ pub struct Area {
 /// Where things are in a chip's flash. Every area is a whole number of the flash's erase units.
 ///
 /// The bootloader is at the start of the flash and ends at `state`; its last 16 bytes are its version as text, zero
-/// padded. What lies between `state` and `active` is neither read nor written by an update: a place for settings.
+/// padded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Layout {
     /// The bootloader's notes: what was asked for, and how far an exchange has come
     pub state: Area,
+    /// Neither read nor written by an update: the device's settings (craftcore-store)
+    pub settings: Area,
     /// Slot A: the program that runs. Its last erase unit holds the manifest, so a program has that much less
     pub active: Area,
     /// Slot B: one erase unit longer than `active`, which the exchange needs
@@ -53,9 +55,10 @@ pub mod layout {
     use super::{Area, Layout};
 
     /// STM32WLE5JC and its kin with 256 kB of flash in pages of 2 kB: 16 kB for the bootloader, 4 kB of state, 6 kB
-    /// left alone, and a program of at most 112 kB.
+    /// of settings, and a program of at most 112 kB.
     pub const STM32WL_256K: Layout = Layout {
         state: Area { at: 0x4000, size: 0x1000 },
+        settings: Area { at: 0x5000, size: 0x1800 },
         active: Area { at: 0x6800, size: 0x1_c800 },
         staging: Area { at: 0x2_3000, size: 0x1_d000 },
     };
