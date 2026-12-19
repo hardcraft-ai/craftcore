@@ -71,4 +71,12 @@ found`, and again after a restart; the settings area read out through picotool h
 the network's name nor its password. `++blink 500` kept over a restart. 0.1.1 sent with `update.py`: 357 kB in
 6.5 s, back after 13.6 s, confirmed, slot A checked against its SHA-256, the network and the setting kept.
 
-Not tested yet: joining a real network, TCP, the UDP answer.
+On a home network (WPA2), the name and password given over USB: `up` with an address from DHCP
+(the status read before that: `joining` four times, then `no address yet`). Over TCP from a Mac on the same network: connected in 14 ms,
+`++id` answered in 4.6 ms (median of 50, slowest 23 ms), lines of 100, 400 and 504 bytes came back whole.
+`++wifi NAME PASSWORD`, `++bootsel` and `++fw` were refused over TCP. A second client took the place of the first
+(the first got a reset), and three more after it in a row; a client that closed was followed by the next at once.
+The UDP answer came to a packet sent to the board's address (4 ms) and to the network's broadcast address (60 ms).
+0.1.2 sent with `update.py`: 357 kB in 7.5 s, back after 14.2 s, on the network again.
+
+Not tested yet: the browser console on this board, a network that goes away and comes back.

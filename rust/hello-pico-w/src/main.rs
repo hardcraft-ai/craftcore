@@ -26,8 +26,8 @@ use cyw43::JoinOptions;
 use cyw43_pio::{PioSpi, DEFAULT_CLOCK_DIVIDER};
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
-use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
-use embassy_net::tcp::TcpSocket;
+use embassy_futures::select::{select3, select4, Either3, Either4};
+use embassy_net::tcp::{State, TcpSocket};
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{Stack, StackResources};
 use embassy_rp::clocks::RoscRng;
@@ -391,53 +391,84 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
     }
 }
 
-/// One client at a time on the line protocol's TCP port; its bytes go through the pipes to the main loop
+/// Waits for a client on the socket that listens. `accept` puts it to listen; when that wait was given up for
+/// something else, the socket listens still, and is watched until a client has come.
+async fn incoming(socket: &mut TcpSocket<'_>) -> bool {
+    if socket.state() == State::Closed {
+        return socket.accept(PORT).await.is_ok();
+    }
+    while matches!(socket.state(), State::Listen | State::SynReceived) {
+        Timer::after_millis(20).await;
+    }
+    socket.state() == State::Established
+}
+
+/// The line protocol's TCP port, one client at a time: a new client takes the place of the last, as in the C
+/// firmware. Two sockets: one serves, the other listens. Bytes go through the pipes to the main loop and back.
 #[embassy_executor::task]
 async fn tcp_task(stack: Stack<'static>) -> ! {
-    let (mut rx, mut tx) = ([0u8; 1024], [0u8; 1024]);
+    let (mut rx_a, mut tx_a, mut rx_b, mut tx_b) = ([0u8; 1024], [0u8; 1024], [0u8; 1024], [0u8; 1024]);
+    let mut a = TcpSocket::new(stack, &mut rx_a, &mut tx_a);
+    let mut b = TcpSocket::new(stack, &mut rx_b, &mut tx_b);
     let (mut buf, mut reply) = ([0u8; 128], [0u8; 128]);
+    let mut swapped = false;
     loop {
-        let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
-        // a client gone without a word (its Wi-Fi off) is noticed and let go
-        socket.set_keep_alive(Some(Duration::from_secs(10)));
-        socket.set_timeout(Some(Duration::from_secs(30)));
-        if socket.accept(PORT).await.is_err() {
-            Timer::after_secs(1).await;
-            continue;
-        }
-        socket.set_nagle_enabled(false);
-        TCP_OUT.clear();
-        TCP_NEW.store(true, Ordering::Relaxed);
-        TCP_CLIENT.store(true, Ordering::Relaxed);
-        loop {
-            match select(socket.read(&mut buf), TCP_OUT.read(&mut reply)).await {
-                Either::First(Ok(0) | Err(_)) => break,
-                Either::First(Ok(n)) => {
+        let (serving, listening) = if swapped { (&mut b, &mut a) } else { (&mut a, &mut b) };
+        let client = TCP_CLIENT.load(Ordering::Relaxed);
+        let new = if !client {
+            incoming(listening).await
+        } else {
+            match select3(serving.read(&mut buf), TCP_OUT.read(&mut reply), incoming(listening)).await {
+                Either3::First(Ok(0) | Err(_)) => {
+                    serving.abort();
+                    let _ = with_timeout(Duration::from_secs(1), serving.flush()).await;
+                    TCP_CLIENT.store(false, Ordering::Relaxed);
+                    false
+                }
+                Either3::First(Ok(n)) => {
                     // the main loop takes what fits; a client that sends faster than lines are handled waits
                     let mut rest = &buf[..n];
                     while !rest.is_empty() {
                         let k = TCP_IN.write(rest).await;
                         rest = &rest[k..];
                     }
+                    false
                 }
-                Either::Second(n) => {
+                Either3::Second(n) => {
                     let mut rest = &reply[..n];
                     while !rest.is_empty() {
-                        match socket.write(rest).await {
+                        match serving.write(rest).await {
                             Ok(k) if k > 0 => rest = &rest[k..],
                             _ => break,
                         }
                     }
-                    if !rest.is_empty() {
-                        break;
-                    }
-                    let _ = socket.flush().await;
+                    let _ = serving.flush().await;
+                    false
+                }
+                Either3::Third(ok) => {
+                    serving.abort();
+                    let _ = with_timeout(Duration::from_millis(200), serving.flush()).await;
+                    ok
                 }
             }
+        };
+        if new {
+            // the listening socket has its client: it serves from now on, and the other one listens
+            let (serving, _) = if swapped { (&mut a, &mut b) } else { (&mut b, &mut a) };
+            // a client gone without a word (its Wi-Fi off) is noticed and let go
+            serving.set_keep_alive(Some(Duration::from_secs(10)));
+            serving.set_timeout(Some(Duration::from_secs(30)));
+            serving.set_nagle_enabled(false);
+            swapped = !swapped;
+            TCP_OUT.clear();
+            TCP_NEW.store(true, Ordering::Relaxed);
+            TCP_CLIENT.store(true, Ordering::Relaxed);
+        } else if !TCP_CLIENT.load(Ordering::Relaxed) && !client {
+            // the listening socket failed: a moment, then listen again
+            let (_, listening) = if swapped { (&mut b, &mut a) } else { (&mut a, &mut b) };
+            listening.abort();
+            Timer::after_secs(1).await;
         }
-        TCP_CLIENT.store(false, Ordering::Relaxed);
-        socket.abort();
-        let _ = with_timeout(Duration::from_secs(1), socket.flush()).await;
     }
 }
 
