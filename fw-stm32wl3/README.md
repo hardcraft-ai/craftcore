@@ -40,8 +40,12 @@ flash ([common/ramrun.cmake](../common/ramrun.cmake)).
 
 ## Tested
 
-On a NUCLEO-WL33CC1 through its own ST-LINK/V3 and OpenOCD: hello run from RAM and written to flash (9 kB in about
-three seconds through the flash's command registers), starting from the flash after a reset, the clocks, the
-watchdog, the UART sending.
+On a NUCLEO-WL33CC1 through its own ST-LINK/V3 and OpenOCD: hello run from RAM and written to flash (9 to 17 kB in a
+few seconds through the flash's command registers), starting from the flash after a reset. hello's commands over the
+serial port; inputs with pull-ups and pull-downs on both ports, the board's three buttons, edges on both ports, the
+timer at 1 and 10 kHz, PWM from 50 Hz to 100 kHz on TIM2 (one frequency for all its pins), 0 and 100 percent, SPI1
+and SPI3 from 1 to 32 MHz, an I2C scan, the watchdog restarting a core left in a loop and one stopped by a fault, and
+the reason for the last reset.
 
-Not tested yet: the commands over the serial port, the LED and button, pins, edges, the timer, PWM, SPI, a module.
+Not tested yet: the LED seen lit, SPI and I2C with a device, a UART other than the console's, a module, the ADC (not
+written yet), the radio, the low-power modes.

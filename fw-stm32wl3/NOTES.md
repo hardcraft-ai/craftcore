@@ -8,9 +8,17 @@ What to know before wiring something to a NUCLEO-WL33CC1 or writing a driver. Th
 
 - PA2 and PA3 are the debug port (SWDIO, SWCLK), PA1 and PA15 the serial port, PB4 the LED (LD2, lights low): all
   refused by `craft_pin()`. LD1 is on PA14 and LD3 on PB5, both lighting low.
-- Buttons B1 on PA0, B2 on PA11 and B3 on PB15, each low when pressed; give them a pull-up.
+- Buttons B1 on PA0, B2 on PA11 and B3 on PB15, each low when pressed; give them a pull-up. Each has a capacitor:
+  a pin read right after its pull was changed still shows the old level for some milliseconds.
 
 ## Good to know
+
+- **The ROM starts the program with interrupts masked** (PRIMASK set): craftcore unmasks them at the start. A start-up
+  file of your own that does not will see no interrupt at all.
+- **After reset the pulls come from the PWR block, not from GPIOx_PUPDR** (PWR_CR1.APC is set, and the ports start
+  with pull-ups on every pin). craftcore clears APC, so that `CRAFT_PIN_UP` and `CRAFT_PIN_DOWN` work.
+- The ROM copies the reset flags of RCC_CSR to RAM at 0x20000010 and clears the register: read the reason for the
+  last reset there (bit 29 the watchdog, bit 28 software, bit 27 power-on, bit 26 the reset pin).
 
 - **The UARTs count their baud rate from a fixed 16 MHz**, whatever the core runs at; the timers from 64 MHz, SPI
   from the core's clock.
@@ -29,3 +37,6 @@ What to know before wiring something to a NUCLEO-WL33CC1 or writing a driver. Th
   - OpenOCD 0.12 has no target for the chip: a plain cortex_m target on the SWD port works, with `reset_config
     sysresetreq`. A `reset halt` stops in the ROM.
   - The 64-bit unique number is at 0x10001EF0.
+- On Linux, ModemManager probes a new serial port with AT commands, and the ST-LINK/V3 then takes no more data
+  towards the board until it is plugged in again (writes time out; what the board sends still arrives). Tell
+  ModemManager to leave ST's devices alone: a udev rule `ATTRS{idVendor}=="0483", ENV{ID_MM_DEVICE_IGNORE}="1"`.

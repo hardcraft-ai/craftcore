@@ -27,6 +27,7 @@ static void clock_init(void) {
     FLASH->CONFIG = (FLASH->CONFIG & ~FLASH_CONFIG_WAIT_STATES) | 1u << FLASH_CONFIG_WAIT_STATES_Pos;
     RCC->CFGR &= ~RCC_CFGR_CLKSYSDIV;
     while (RCC->CFGR & RCC_CFGR_CLKSYSDIV_STATUS) {}
+    PWR->CR1 &= ~PWR_CR1_APC;                                       // pulls from GPIOx_PUPDR, not from PWR (on at start)
 
     SysTick->LOAD = WL3_CORE_HZ / 1000 - 1;
     SysTick->VAL = 0;

@@ -12,6 +12,7 @@ void __attribute__((noreturn)) Reset_Handler(void) {
     __DSB(); __ISB();
     for (uint32_t *s = &_sidata, *d = &_sdata; d < &_edata;) *d++ = *s++;
     for (uint32_t *d = &_sbss; d < &_ebss;) *d++ = 0;
+    __enable_irq();                                                 // the ROM starts the program with interrupts masked
     main();
     for (;;) {}
 }
