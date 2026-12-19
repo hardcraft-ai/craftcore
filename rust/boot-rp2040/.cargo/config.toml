@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+[build]
+target = "thumbv6m-none-eabi"
+
+[target.thumbv6m-none-eabi]
+# cargo run --release: picotool writes the bootloader onto a Pico in BOOTSEL, which stays there for the program
+runner = "picotool load -u -v -t elf"
+rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tlink-rp.x"]

@@ -14,7 +14,8 @@ from the chip's unique id. The console and the IDE talk to it as they talk to an
 | [craftcore-store/](craftcore-store) | Settings by name in a few pages of flash, on [sequential-storage](https://crates.io/crates/sequential-storage): what a device remembers over a restart and an update, a secret among it sealed with a key of the board's own. No `unsafe`. |
 | [boot-stm32wl/](boot-stm32wl) | The update bootloader for an STM32WL with 256 kB of flash: 5.6 kB of it. |
 | [hello-lora-e5/](hello-lora-e5) | hello on a Seeed LoRa-E5 mini (STM32WLE5JC), on [Embassy](https://embassy.dev): the protocol on the board's USB serial port, a blinking LED, a LoRa packet on request, and its next version over `++fw`, and a setting it remembers. |
-| [hello-pico/](hello-pico) | hello on a Raspberry Pi Pico (RP2040), on Embassy: the protocol on the Pico's own USB, as a serial port. |
+| [boot-rp2040/](boot-rp2040) | The update bootloader for an RP2040 with 2 MB of flash, such as a Raspberry Pi Pico: 6 kB of it, the same forty lines. |
+| [hello-pico/](hello-pico) | hello on a Raspberry Pi Pico (RP2040), on Embassy: the protocol on the Pico's own USB, as a serial port, its next version over `++fw` on that port, and a setting it remembers. |
 | [fwpack/](fwpack) | On the computer: packs what cargo built into an update file. |
 
 ## A device

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* A Raspberry Pi Pico: 2 MB of flash, its first 256 bytes the second stage of the boot ROM's start-up. */
+/* The program's place behind the update bootloader: slot A of craftcore-boot's layout RP2040_2M, less its last
+   erase unit, which holds the manifest. */
 MEMORY
 {
-    BOOT2 : ORIGIN = 0x10000000, LENGTH = 0x100
-    FLASH : ORIGIN = 0x10000100, LENGTH = 2048K - 0x100
+    FLASH : ORIGIN = 0x10010000, LENGTH = 512K - 4K
     RAM   : ORIGIN = 0x20000000, LENGTH = 264K
 }

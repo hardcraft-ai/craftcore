@@ -2,23 +2,30 @@
 //! hello on a Raspberry Pi Pico (RP2040), in Rust: craftcore's line protocol on the Pico's own USB, as a serial
 //! port, and two commands of its own:
 //!
-//!   ++blink [ms]   blink the LED every ms milliseconds; 0 stops
+//!   ++blink [ms]   blink the LED every ms milliseconds; 0 stops. Kept over a restart and an update
 //!   ++bootsel      restart into the Pico's own USB drive, to put another program on it
 //!
 //! Any other line is answered with "hello, " and the line. The watchdog runs from the start.
+//!
+//! The program lives in slot A of the update bootloader (../boot-rp2040), which starts it, and `++fw` takes the
+//! next one over the same USB port.
 #![no_std]
 #![no_main]
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
 
+use craftcore::fw::Update;
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
+use craftcore_boot::layout::RP2040_2M as LAYOUT;
+use craftcore_boot::{BootSlots, Part};
+use craftcore_store::Store;
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use embassy_futures::select::{select3, Either3};
 use embassy_rp::flash::{Blocking, Flash};
 use embassy_rp::gpio::{Level, Output};
-use embassy_rp::peripherals::USB;
+use embassy_rp::peripherals::{FLASH, USB};
 use embassy_rp::usb::{Driver, InterruptHandler};
 use embassy_rp::watchdog::Watchdog;
 use embassy_rp::{bind_interrupts, rom_data};
@@ -35,30 +42,32 @@ const USB_VID: u16 = 0x2e8a;
 const USB_PID: u16 = 0x000a;
 /// A computer that sets this speed on the port asks for the boot ROM's drive, as the Pico SDK has it
 const BOOTSEL_BAUD: u32 = 1200;
-/// Marks the count of starts that `rescue` keeps
-#[cfg(feature = "rescue")]
-const RESCUE_MARK: u32 = 0xc4af_7000;
+/// The board's name in an update file: an image built for another board is refused
+const TARGET: &str = "pico_rust";
+const FLASH_SIZE: usize = 2 * 1024 * 1024;
+type PicoFlash = Flash<'static, FLASH, Blocking, FLASH_SIZE>;
 /// A full speed USB packet
 const PACKET: usize = 64;
 /// The watchdog restarts a program that has not come round its main loop in this time
 const DOG: Duration = Duration::from_secs(4);
 
-struct Board {
+struct Board<'a> {
     /// The green LED, on GPIO 25
     led: Output<'static>,
-    dog: Watchdog,
+    dog: &'a RefCell<Watchdog>,
     uid: [u8; 8],
     /// Asked for by `++bootsel`: done once the answer has gone out
     bootsel: bool,
+    update: Update<BootSlots<'a, PicoFlash>>,
 }
 
-impl Platform for Board {
+impl Platform for Board<'_> {
     fn uid(&self, out: &mut [u8; 16]) -> usize {
         out[..8].copy_from_slice(&self.uid);
         8
     }
     fn reboot(&mut self) {
-        self.dog.trigger_reset();
+        self.dog.borrow_mut().trigger_reset();
     }
     fn led(&mut self, on: bool) {
         self.led.set_level(if on { Level::High } else { Level::Low });
@@ -81,17 +90,31 @@ impl Platform for Board {
     fn help(&self) -> &str {
         "++bootsel (to the Pico's own USB drive)  "
     }
+    async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
+        self.update.command(args, reply).await
+    }
 }
 
-struct Hello {
+struct Hello<'a> {
     blink_ms: u32,
+    /// None: the settings' part of the flash could not be used
+    store: Option<Store<Part<'a, PicoFlash>>>,
 }
 
-impl Device for Hello {
+impl Device for Hello<'_> {
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         let Some(a) = is_cmd(line, "blink") else { return false };
         match a {
-            Some(a) => self.blink_ms = craftcore::atoi(a).max(0) as u32,
+            Some(a) => {
+                self.blink_ms = craftcore::atoi(a).max(0) as u32;
+                let stored = match self.store.as_mut() {
+                    Some(store) => store.set_u32("blink", self.blink_ms).await.is_ok(),
+                    None => false,
+                };
+                if !stored {
+                    reply.text("error: not stored, it lasts until the next restart\n");
+                }
+            }
             None => reply.int(self.blink_ms as i32),
         }
         true
@@ -102,7 +125,7 @@ impl Device for Hello {
         reply.text("\n");
     }
     fn help(&self) -> &str {
-        "++blink [ms]\n"
+        "++blink [ms] (kept over a restart)\n"
     }
 }
 
@@ -148,30 +171,28 @@ fn bootsel() -> ! {
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
-    let mut dog = Watchdog::new(p.WATCHDOG);
-    // Starts that no computer took into use are counted in a register that outlasts a restart: the third in a row
-    // goes to the boot ROM's drive
-    #[cfg(feature = "rescue")]
-    {
-        let starts = match dog.get_scratch(0) {
-            n if n & !0xff == RESCUE_MARK => n & 0xff,
-            _ => 0,
-        };
-        if starts >= 2 {
-            dog.set_scratch(0, 0);
-            bootsel();
-        }
-        dog.set_scratch(0, RESCUE_MARK | (starts + 1));
-    }
-    dog.start(DOG);
+    // The bootloader started the watchdog; from here on it has four seconds
+    let dog = RefCell::new(Watchdog::new(p.WATCHDOG));
+    dog.borrow_mut().start(DOG);
+    let feed = || dog.borrow_mut().feed(DOG);
 
     // The board's unique id is its flash chip's
     let mut uid = [0u8; 8];
-    let mut flash = Flash::<_, Blocking, { 2 * 1024 * 1024 }>::new_blocking(p.FLASH);
+    let mut flash: PicoFlash = Flash::new_blocking(p.FLASH);
     let _ = flash.blocking_unique_id(&mut uid);
 
-    let board = Board { led: Output::new(p.PIN_25, Level::Low), dog, uid, bootsel: false };
-    let mut craft = Craft::new(INFO, board, Hello { blink_ms: 0 });
+    // Firmware update: the two slots are in the same flash, and so are the settings, which an update leaves alone
+    let flash = RefCell::new(flash);
+    let mut update = Update::new(BootSlots::new(&flash, LAYOUT, &feed), INFO.fw, INFO.version, TARGET);
+    update.start().await;
+    let mut store = Store::new(Part::new(&flash, LAYOUT.settings, &feed)).ok();
+    let blink_ms = match store.as_mut() {
+        Some(store) => store.get_u32("blink").await.ok().flatten().unwrap_or(0),
+        None => 0,
+    };
+
+    let board = Board { led: Output::new(p.PIN_25, Level::Low), dog: &dog, uid, bootsel: false, update };
+    let mut craft = Craft::new(INFO, board, Hello { blink_ms, store });
 
     // USB: one serial port, numbered by the board's id as `++id` gives it
     let mut serial = Str::<32>::new();
@@ -197,10 +218,16 @@ async fn main(_spawner: Spawner) {
         let mut bytes = [0u8; PACKET];
         let mut blink_at = Instant::now();
         loop {
-            craft.platform.dog.feed(DOG);
+            feed();
+            // an installation was asked for, or a trial ran out: the bootloader does the rest
+            if craft.platform.update.poll(Instant::now().as_millis() as u32) {
+                Timer::after_millis(100).await;
+                craft.platform.reboot();
+            }
+            // a computer has the device in use: the bootloader's count of starts that none did begins again
             #[cfg(feature = "rescue")]
             if seen.get() {
-                craft.platform.dog.set_scratch(0, 0);
+                dog.borrow_mut().set_scratch(0, 0);
             } else if Instant::now().as_secs() >= 15 {
                 bootsel();
             }
