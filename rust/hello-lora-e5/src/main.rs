@@ -13,7 +13,7 @@ mod radio;
 
 use core::fmt::Write as _;
 
-use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
+use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink};
 use defmt::{info, warn};
 use embassy_executor::Spawner;
 use embassy_futures::select::{select, Either};
@@ -59,40 +59,48 @@ impl Platform for Board {
     fn led_state(&self) -> bool {
         self.led.is_set_low()
     }
-    fn fw(&mut self, _args: Option<&str>, reply: &mut Reply) {
+    async fn fw(&mut self, _args: Option<&str>, reply: &mut Reply<'_>) {
         let _ = writeln!(reply, "{} {} (lora-e5-mini), no update bootloader: install through the debug port", INFO.fw, INFO.version);
     }
 }
 
-#[derive(Default)]
+type Radio = LoRa<Sx126x<radio::SubghzSpi<'static>, radio::E5Switch<'static>, Stm32wl>, Delay>;
+
 struct Hello {
     blink_ms: u32,
-    /// A packet asked for with ++lora: sent by the main loop, which can wait for the radio
-    send: Option<Str<64>>,
+    /// None: the radio did not start
+    lora: Option<Radio>,
 }
 
 impl Device for Hello {
-    fn command(&mut self, line: &str, reply: &mut Reply) -> bool {
+    async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if let Some(a) = is_cmd(line, "blink") {
             match a {
                 Some(a) => self.blink_ms = craftcore::atoi(a).max(0) as u32,
                 None => reply.int(self.blink_ms as i32),
             }
         } else if let Some(a) = is_cmd(line, "lora") {
-            match a {
-                Some(a) if a.len() <= 64 => {
-                    let mut text = Str::new();
-                    let _ = text.write_str(a);
-                    self.send = Some(text);
-                }
-                _ => reply.text("error: ++lora TEXT, at most 64 bytes\n"),
+            match (a, self.lora.as_mut()) {
+                (Some(a), _) if a.len() > 64 => reply.text("error: ++lora TEXT, at most 64 bytes\n"),
+                (None, _) => reply.text("error: ++lora TEXT, at most 64 bytes\n"),
+                (Some(_), None) => reply.text("error: the radio did not start\n"),
+                // the handler waits for the packet to be on the air: a third of a second for 15 bytes
+                (Some(a), Some(lora)) => match send(lora, a.as_bytes()).await {
+                    Ok(()) => {
+                        let _ = writeln!(reply, "sent {} bytes", a.len());
+                    }
+                    Err(e) => {
+                        warn!("lora: {}", e);
+                        reply.text("error: the radio did not send\n");
+                    }
+                },
             }
         } else {
             return false;
         }
         true
     }
-    fn line(&mut self, data: &[u8], reply: &mut Reply) {
+    async fn line(&mut self, data: &[u8], reply: &mut Reply<'_>) {
         reply.text("hello, ");
         reply.out(data);
         reply.text("\n");
@@ -136,10 +144,6 @@ async fn main(_spawner: Spawner) {
     config.baudrate = 115_200;
     let mut uart = BufferedUart::new(p.USART1, p.PB7, p.PB6, &mut tx_buf, &mut rx_buf, Irqs, config).unwrap();
 
-    let board = Board { led: Output::new(p.PB5, Level::High, Speed::Low) };
-    let mut craft = Craft::new(INFO, board, Hello::default());
-    info!("{}, serial {}", craft.name(), craft.serial());
-
     // The radio: the module's crystal oscillator is fed from the radio's DIO3, and only the high power output is wired
     let spi = radio::SubghzSpi::new(Spi::new_subghz(p.SUBGHZSPI, p.DMA1_CH1, p.DMA1_CH2, Irqs));
     let switch = radio::E5Switch::new(Output::new(p.PA4, Level::Low, Speed::Low), Output::new(p.PA5, Level::Low, Speed::Low));
@@ -149,13 +153,17 @@ async fn main(_spawner: Spawner) {
         use_dcdc: true,
         rx_boost: false,
     };
-    let mut lora = match LoRa::new(Sx126x::new(spi, switch, config), false, Delay).await {
+    let lora = match LoRa::new(Sx126x::new(spi, switch, config), false, Delay).await {
         Ok(lora) => Some(lora),
         Err(e) => {
             warn!("no radio: {}", e);
             None
         }
     };
+
+    let board = Board { led: Output::new(p.PB5, Level::High, Speed::Low) };
+    let mut craft = Craft::new(INFO, board, Hello { blink_ms: 0, lora });
+    info!("{}, serial {}", craft.name(), craft.serial());
 
     let mut input = Input::<512>::new(true);
     let mut out = Out { buf: [0; 1024], len: 0 };
@@ -168,7 +176,7 @@ async fn main(_spawner: Spawner) {
         match select(uart.read(&mut bytes), Timer::at(wake)).await {
             Either::First(Ok(n)) => {
                 for &c in &bytes[..n] {
-                    craft.feed(&mut input, c, &mut out);
+                    craft.feed(&mut input, c, &mut out).await;
                 }
             }
             Either::First(Err(_)) => {} // a framing error or an overrun: the line is lost, the next one is not
@@ -179,34 +187,10 @@ async fn main(_spawner: Spawner) {
             craft.platform.led(!on);
             blink_at = Instant::now() + Duration::from_millis(craft.device.blink_ms as u64);
         }
-        if let Some(text) = craft.device.send.take() {
-            let res = match lora.as_mut() {
-                Some(lora) => send(lora, text.as_bytes()).await,
-                None => Err(RadioError::Reset),
-            };
-            match res {
-                Ok(()) => {
-                    let _ = writeln!(Text(&mut out), "sent {} bytes", text.as_bytes().len());
-                }
-                Err(e) => {
-                    warn!("lora: {}", e);
-                    out.out(b"error: the radio did not send\n");
-                }
-            }
-        }
         if out.len > 0 {
             let _ = uart.write_all(&out.buf[..out.len]).await;
             out.len = 0;
         }
-    }
-}
-
-struct Text<'a>(&'a mut Out);
-
-impl core::fmt::Write for Text<'_> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.0.out(s.as_bytes());
-        Ok(())
     }
 }
 

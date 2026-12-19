@@ -24,7 +24,7 @@ impl Platform for Desk {
     fn led_state(&self) -> bool {
         self.led
     }
-    fn command(&mut self, line: &str, reply: &mut Reply) -> bool {
+    async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         let Some(a) = is_cmd(line, "plat") else { return false };
         let _ = writeln!(reply, "plat {} {}", a.unwrap_or("-"), reply.trusted() as i32);
         true
@@ -32,7 +32,7 @@ impl Platform for Desk {
     fn help(&self) -> &str {
         "++plat [x]  "
     }
-    fn fw(&mut self, args: Option<&str>, reply: &mut Reply) {
+    async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
         let _ = writeln!(reply, "fw {} {}", args.unwrap_or("-"), reply.trusted() as i32);
     }
 }
@@ -40,7 +40,7 @@ impl Platform for Desk {
 struct Test;
 
 impl Device for Test {
-    fn command(&mut self, line: &str, reply: &mut Reply) -> bool {
+    async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if let Some(a) = is_cmd(line, "echo") {
             let _ = writeln!(reply, "[{}]", a.unwrap_or(""));
         } else if let Some(a) = is_cmd(line, "num") {
@@ -50,7 +50,7 @@ impl Device for Test {
         }
         true
     }
-    fn line(&mut self, data: &[u8], reply: &mut Reply) {
+    async fn line(&mut self, data: &[u8], reply: &mut Reply<'_>) {
         let _ = write!(reply, "line {}: ", data.len());
         reply.out(data);
         reply.text("\n");
@@ -75,6 +75,17 @@ fn main() {
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes).unwrap();
     for c in bytes {
-        craft.feed(&mut input, c, &mut Stdout);
+        block_on(craft.feed(&mut input, c, &mut Stdout));
+    }
+}
+
+/// Nothing here waits for anything, so a future is done at its first poll
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
     }
 }

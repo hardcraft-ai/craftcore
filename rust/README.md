@@ -18,12 +18,12 @@ commands and lines of its own), and feeds it the bytes of each link:
 struct Hello;
 
 impl Device for Hello {
-    fn command(&mut self, line: &str, reply: &mut Reply) -> bool {
+    async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         let Some(arg) = is_cmd(line, "greet") else { return false };
         let _ = writeln!(reply, "good day, {}", arg.unwrap_or("you"));
         true
     }
-    fn line(&mut self, data: &[u8], reply: &mut Reply) {
+    async fn line(&mut self, data: &[u8], reply: &mut Reply<'_>) {
         reply.text("hello, ");
         reply.out(data);
         reply.text("\n");
@@ -37,12 +37,13 @@ let mut craft = Craft::new(INFO, board, Hello);
 let mut input = Input::<512>::new(true);        // one per link; true: this link may change the device itself
 loop {
     let c = next_byte().await;
-    craft.feed(&mut input, c, &mut out);          // replies to a finished line go to `out`, a Sink
+    craft.feed(&mut input, c, &mut out).await;    // replies to a finished line go to `out`, a Sink
 }
 ```
 
-Handlers do not wait: one that needs time (a radio packet, a measurement) notes what was asked, and the firmware's
-loop does it and answers when it is done. [hello-lora-e5](hello-lora-e5/src/main.rs) does that for `++lora`.
+Handlers are `async`: one that needs time (a radio packet, a measurement) waits for it and answers when it is done,
+as `++lora` does in [hello-lora-e5](hello-lora-e5/src/main.rs). Lines on a link are handled one at a time; bytes that
+arrive meanwhile wait in the link's own buffer.
 
 ## Tests
 

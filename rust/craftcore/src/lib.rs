@@ -6,7 +6,9 @@
 //! `++help` itself, hands the platform its own commands, and gives every other command, and every line that is not a
 //! command, to the device. A host that talks to a C craftcore device talks to this one the same way.
 //!
-//! The crate has no dependencies and no `unsafe`, and does not allocate. A firmware gives it three things:
+//! The crate has no dependencies and no `unsafe`, and does not allocate. Handlers are `async`: one that needs time (a
+//! radio packet, a measurement) waits for it and then answers, and the firmware's executor runs the rest meanwhile.
+//! A firmware gives the crate three things:
 //!
 //! - a [`Platform`]: the chip's unique id, restart, the LED, firmware update;
 //! - a [`Device`]: the commands and lines of its own;
@@ -23,7 +25,7 @@
 //! }
 //! struct Hello;
 //! impl Device for Hello {
-//!     fn line(&mut self, data: &[u8], reply: &mut Reply) {
+//!     async fn line(&mut self, data: &[u8], reply: &mut Reply<'_>) {
 //!         let _ = writeln!(reply, "hello, {}", core::str::from_utf8(data).unwrap_or("?"));
 //!     }
 //! }
@@ -33,11 +35,20 @@
 //! let info = Info { name: "hello", title: "Hello", what: "Hello device", fw: "fw-rust", version: "0.1.0" };
 //! let mut craft = Craft::new(info, Board, Hello);
 //! let (mut input, mut out) = (Input::<512>::new(true), Out(Vec::new()));
-//! for &c in b"++id\nworld\n" { craft.feed(&mut input, c, &mut out); }
+//! # fn block_on<F: core::future::Future>(f: F) -> F::Output {
+//! #     let mut f = core::pin::pin!(f);
+//! #     let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+//! #     loop { if let core::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) { return v; } }
+//! # }
+//! # block_on(async {
+//! for &c in b"++id\nworld\n" { craft.feed(&mut input, c, &mut out).await; }
+//! # });
 //! assert_eq!(String::from_utf8(out.0).unwrap(), "hello-34a87d, serial 01020304, fw-rust 0.1.0\nhello, world\n");
 //! ```
 #![no_std]
 #![forbid(unsafe_code)]
+// the traits are for one firmware's own types on its own executor: no promise that their futures are Send
+#![allow(async_fn_in_trait)]
 
 mod text;
 
@@ -45,7 +56,8 @@ use core::fmt::{self, Write};
 
 pub use text::Str;
 
-/// Where the replies to a link go.
+/// Where the replies to a link go. It does not wait: a firmware keeps what it is given and sends it when the line has
+/// been handled.
 pub trait Sink {
     fn out(&mut self, data: &[u8]);
 }
@@ -111,7 +123,7 @@ pub trait Platform {
         false
     }
     /// A command of the platform's own, without its `++`: true if it was one. Asked before the device.
-    fn command(&mut self, _line: &str, _reply: &mut Reply) -> bool {
+    async fn command(&mut self, _line: &str, _reply: &mut Reply<'_>) -> bool {
         false
     }
     /// Those commands for `++help`, between craftcore's and the device's: "++wifi [ssid password | off]  "
@@ -119,7 +131,7 @@ pub trait Platform {
         ""
     }
     /// `++fw`: the firmware update, or what stands for it on this platform.
-    fn fw(&mut self, _args: Option<&str>, reply: &mut Reply) {
+    async fn fw(&mut self, _args: Option<&str>, reply: &mut Reply<'_>) {
         reply.text("no firmware update on this platform\n");
     }
 }
@@ -127,11 +139,11 @@ pub trait Platform {
 /// The device's own part.
 pub trait Device {
     /// A command craftcore does not know, without its `++`. False if the device does not know it either.
-    fn command(&mut self, _line: &str, _reply: &mut Reply) -> bool {
+    async fn command(&mut self, _line: &str, _reply: &mut Reply<'_>) -> bool {
         false
     }
     /// A line that is not a command: its bytes, ESC already resolved.
-    fn line(&mut self, _data: &[u8], _reply: &mut Reply) {}
+    async fn line(&mut self, _data: &[u8], _reply: &mut Reply<'_>) {}
     /// The device's own commands for `++help`: text ending in "\n", or nothing.
     fn help(&self) -> &str {
         ""
@@ -199,8 +211,9 @@ impl<P: Platform, D: Device> Craft<P, D> {
         writeln!(to, "{}, serial {}, {} {}", self.name(), self.serial(), self.info.fw, self.info.version)
     }
 
-    /// One byte from a link. When it ends a line, the line is handled and its replies go to `sink`.
-    pub fn feed<const N: usize>(&mut self, input: &mut Input<N>, c: u8, sink: &mut dyn Sink) {
+    /// One byte from a link. When it ends a line, the line is handled and its replies go to `sink`; the future ends
+    /// when the handler has.
+    pub async fn feed<const N: usize>(&mut self, input: &mut Input<N>, c: u8, sink: &mut dyn Sink) {
         if input.escape {
             input.escape = false;
         } else if c == 27 {
@@ -210,9 +223,9 @@ impl<P: Platform, D: Device> Craft<P, D> {
             let line = &input.line[..input.len];
             let mut reply = Reply { sink, trusted: input.trusted };
             if line.starts_with(b"++") {
-                self.command(&line[2..], &mut reply);
+                self.command(&line[2..], &mut reply).await;
             } else if !line.is_empty() {
-                self.device.line(line, &mut reply);
+                self.device.line(line, &mut reply).await;
             }
             input.line[..input.len].fill(0); // the line may have carried a password
             input.len = 0;
@@ -224,7 +237,7 @@ impl<P: Platform, D: Device> Craft<P, D> {
         }
     }
 
-    fn command(&mut self, line: &[u8], reply: &mut Reply) {
+    async fn command(&mut self, line: &[u8], reply: &mut Reply<'_>) {
         // A command is text: it ends at a zero byte, and one that is not UTF-8 is no command of anybody's
         let line = &line[..line.iter().position(|&c| c == 0).unwrap_or(line.len())];
         let Ok(line) = core::str::from_utf8(line) else {
@@ -236,7 +249,7 @@ impl<P: Platform, D: Device> Craft<P, D> {
         } else if is_cmd(line, "ver").is_some() {
             let _ = writeln!(reply, "{}, {} {}", self.info.what, self.info.fw, self.info.version);
         } else if let Some(a) = is_cmd(line, "fw") {
-            self.platform.fw(a, reply);
+            self.platform.fw(a, reply).await;
         } else if is_cmd(line, "rst").is_some() {
             self.platform.reboot();
         } else if let Some(a) = is_cmd(line, "led") {
@@ -249,8 +262,8 @@ impl<P: Platform, D: Device> Craft<P, D> {
             reply.text(self.platform.help());
             reply.text("++led [0|1]  ++rst  ++help\n");
             reply.text(self.device.help());
-        } else if self.platform.command(line, reply) {
-        } else if !self.device.command(line, reply) {
+        } else if self.platform.command(line, reply).await {
+        } else if !self.device.command(line, reply).await {
             reply.text(UNKNOWN);
         }
     }
