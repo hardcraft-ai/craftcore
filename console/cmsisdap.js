@@ -32,7 +32,7 @@ export const HID_FILTERS = [
 const CMD = { INFO: 0x00, HOST_STATUS: 0x01, CONNECT: 0x02, DISCONNECT: 0x03, TRANSFER_CONFIGURE: 0x04, TRANSFER: 0x05,
   WRITE_ABORT: 0x08, SWJ_PINS: 0x10, SWJ_CLOCK: 0x11, SWJ_SEQUENCE: 0x12, SWD_CONFIGURE: 0x13, JTAG_SEQUENCE: 0x14,
   JTAG_CONFIGURE: 0x15, JTAG_IDCODE: 0x16, SWD_SEQUENCE: 0x1d };
-const INFO = { VENDOR: 0x01, PRODUCT: 0x02, SERIAL: 0x03, PROTOCOL: 0x04, FIRMWARE: 0x09, CAPS: 0xf0, COUNT: 0xfb, SIZE: 0xff };
+const INFO = { VENDOR: 0x01, PRODUCT: 0x02, SERIAL: 0x03, PROTOCOL: 0x04, FIRMWARE: 0x09, CAPS: 0xf0, COUNT: 0xfe, SIZE: 0xff };
 
 const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
 const le32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
