@@ -9,7 +9,7 @@ from the chip's unique id. The console and the IDE talk to it as they talk to an
 
 | | |
 |---|---|
-| [craftcore/](craftcore) | The crate: the line protocol, the commands every device answers, the device's names, and firmware update over the protocol (`++fw`). `no_std`, no dependencies, no `unsafe`, no allocation. |
+| [craftcore/](craftcore) | The crate: the line protocol, the commands every device answers, the device's names, firmware update over the protocol (`++fw`), and the answering side of mDNS (`name.local`). `no_std`, no dependencies, no `unsafe`, no allocation. |
 | [craftcore-boot/](craftcore-boot) | Firmware update on [Embassy's bootloader](https://docs.embassy.dev/embassy-boot), for any flash `embedded-storage` knows: what a bootloader calls, and what the firmware hands to craftcore. No `unsafe`. |
 | [craftcore-store/](craftcore-store) | Settings by name in a few pages of flash, on [sequential-storage](https://crates.io/crates/sequential-storage): what a device remembers over a restart and an update, a secret among it sealed with a key of the board's own. No `unsafe`. |
 | [boot-stm32wl/](boot-stm32wl) | The update bootloader for an STM32WL with 256 kB of flash: 5.6 kB of it. |
@@ -139,7 +139,7 @@ bytes on.
 ## What is not here yet
 
 The crates cover the line protocol, the identity, firmware update and settings, sealed ones too, and the links USB
-([hello-pico](hello-pico)), Wi-Fi and TCP ([hello-pico-w](hello-pico-w)). Still C only: Bluetooth, mDNS, the
+([hello-pico](hello-pico)), Wi-Fi, TCP and mDNS ([hello-pico-w](hello-pico-w)). Still C only: Bluetooth, the
 device's web page, and the in-browser compiler. They come here one by one, from crates that exist where one does
 the job, and written for Rust and not translated: the hardware is reached through embedded-hal and Embassy, not
 through a copy of `common/hal.h`, and a driver is an ordinary crate.
