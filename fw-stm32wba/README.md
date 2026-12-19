@@ -1,0 +1,68 @@
+# fw-stm32wba
+
+craftcore for ST's STM32WBA55, as on the NUCLEO-WBA55CG.
+
+Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
+
+## What a device gets
+
+- The line protocol on a UART (115200 baud, 8N1). On the board that is USART1 (TX PB12, RX PA8), the serial port of
+  its own debugger, the STLINK-V3. Received bytes go into a ring from the UART's interrupt.
+- The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++rst`, `++help`.
+- The watchdog, fed in `craft_poll()`.
+- The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The ADC is ADC4, in
+  millivolts against the chip's own reference: PA0, PA1, PA2, PA5, PA6, PA7 and PB9 (PA8, its eighth input, is the
+  board's serial port).
+- No update bootloader: a program goes in through the debug port (the board's own ST-LINK).
+- With `-DCRAFT_RADIO154=ON`, `++radio`: IEEE 802.15.4 at 2.4 GHz, the radio under Thread and Zigbee, as on the other
+  boards with it ([common/ieee154.h](../common/ieee154.h)): channel, listening (every frame, described), sending, power
+  from -20 to 10 dBm, the energy scan (-100 to -60 dBm: NOTES.md). The radio's registers are not documented; ST's link layer library drives
+  it. The build fetches it, with the few ST sources around it, under ST's licence (SLA0044: for ST's chips only); it
+  is not part of craftcore, so the option is off until you turn it on. It adds about 50 kB of flash and 11 kB of RAM.
+
+The core and the buses run at 96 MHz from PLL1 on the chip's own HSI16 oscillator, in voltage range 1; AHB5 at 32 MHz.
+No crystal is needed, except for the radio: it starts the 32 MHz crystal and the 32.768 kHz one (or the chip's own
+LSI for its sleep timer) at the first `++radio`. TrustZone stays off.
+
+## Building
+
+```sh
+cmake -S examples/hello-stm32wba -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-stm32wba/toolchain.cmake
+ninja -C build          # build/hello.bin and build/hello.hex
+```
+
+| Setting | Default | |
+| --- | --- | --- |
+| `CRAFT_BOARD` | `nucleo_wba55cg` | its name in `++fw`; another name is a board of your own |
+| `CRAFT_CHIP` | `stm32wba55cg` | the only one so far |
+| `CRAFT_LED` | `PB4-` | the LED's pin (LD1, blue, lights low), empty for none |
+| `CRAFT_UART` | `PB12,PA8` | TX and RX pins, on one UART |
+| `CRAFT_RADIO154` | `OFF` | `++radio`, with ST's link layer library (ST's licence) |
+
+The build fetches Arm's CMSIS core headers and ST's device headers for the family, each checked against its SHA-256;
+see NOTICE. What each pin can do (`src/pins_*.h`) is written from ST's open pin data by
+[fw-stm32h5/tools/pins.py](../fw-stm32h5/tools/pins.py).
+
+To write the program with OpenOCD, use a build that knows the family (`target/stm32wbax.cfg`, in xPack OpenOCD
+0.12.0-7 and later):
+
+```sh
+openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.elf verify reset exit"
+```
+
+## Tested
+
+On a NUCLEO-WBA55CG through its own ST-LINK and OpenOCD: hello written to flash (10 kB), `++id`, `++ver`, `++fw`,
+`++help`, `++led` (PB4 driven low for on, read back over the debug port), `++blink`, `++watch` (100 lines in 10 s at 100 ms), `++pin` with pull-ups
+and pull-downs, the pins the device keeps for itself refused, a 200-byte line echoed whole, `++rst`; the switch to the PLL read back from RCC.
+The ADC: in a build made for it, the internal reference read through the whole path 1211 mV and the core's supply
+1215 mV (1.2 V in range 1); `++adc` on the free inputs of the board 24 to 53 mV, 0 after a pull-down.
+
+With the radio, on Thread's channel 25 next to a Thread network: a beacon request sent, and the network's three routers
+answering with beacons (-48 to -85 dBm), with the network's data, MAC commands and acknowledgements heard and
+described; 100 frames of 110 bytes sent one after another, all reported sent; at 10 dBm a peak of 31 dB over the noise
+on 2474-2476 MHz in a HackRF's sweep. The energy scan: the quietest channel where a HackRF sweep found it (20),
+levels that match the RSSI of the frames heard, listening going on after it.
+
+Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
+program, running from RAM, the console's probe and its **Install on a Nucleo**.

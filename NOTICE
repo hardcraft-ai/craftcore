@@ -7,12 +7,15 @@ craftcore contains parts of them:
 - Raspberry Pi Pico SDK (BSD-3-Clause), with the libraries it brings (TinyUSB, BTstack, lwIP, Mbed TLS, cyw43-driver,
   each under its own licence): fw-pico, and the console's browser bundles for the Pico boards.
 - Arm CMSIS 6 core headers (Apache-2.0): fw-stm32, fw-nrf52, fw-efr32, fw-cc26x2, fw-max32, fw-sam,
-  fw-stm32g0, fw-stm32h5.
+  fw-stm32g0, fw-stm32h5, fw-stm32wba.
 - STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32; for the STM32G0 (Apache-2.0): fw-stm32g0; for the
-  STM32H5 (Apache-2.0): fw-stm32h5.
+  STM32H5 (Apache-2.0): fw-stm32h5; for the STM32WBA (Apache-2.0): fw-stm32wba.
 - Silicon Labs' device headers for the EFR32MG22, EFR32MG24 and SiMG301 (Zlib), from the Simplicity SDK: fw-efr32.
 - Silicon Labs' RAIL radio library for the SiMG301 (a compiled library and its headers, Zlib), from the Simplicity SDK:
   fw-efr32.
+- STMicroelectronics' link layer library for the STM32WBA radio (a compiled library, its headers, a few sources around
+  it, and the chip's transmit power table from one of its examples; ST's licence SLA0044: for use with ST's chips),
+  from STM32CubeWBA: fw-stm32wba with CRAFT_RADIO154 on, which is off by default.
 - Texas Instruments' register headers, start-up trims, radio command headers and IEEE 802.15.4 radio patch for the
   CC13x2 and CC26x2 (BSD-3-Clause), from its driver library as the Zephyr project keeps it: fw-cc26x2.
 - Analog Devices' register headers for the MAX32657 (Apache-2.0), from its MSDK as the Zephyr project keeps it: fw-max32.
