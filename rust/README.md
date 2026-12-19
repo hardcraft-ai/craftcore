@@ -127,6 +127,9 @@ over a first. `cargo test` in `craftcore-store/` stores, replaces and removes se
 refuses a word written twice as an STM32's does, through thousands of writes and a restart, and with `--features
 seal` seals values and tries to open them changed, moved and in another board. `tests/run.sh` runs both.
 
+On a board, [hello-lora-e5/tools/cut.py](hello-lora-e5/tools/cut.py) resets the chip through the probe in the middle
+of the bootloader's exchange, at many moments, and checks what comes up after each.
+
 One difference is meant: a command line that is not UTF-8 is an unknown command here, where the C code hands its
 bytes on.
 
