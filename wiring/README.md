@@ -41,7 +41,9 @@ A wiring drawing is read at the bench, with a wire in one hand. So:
   leave the line.
 - **Line index.** At the right, one row per lane, on the lane's own height: the net, the wire colour, the stations.
 - **The real thing.** The controller is drawn as seen from above with its pins numbered as on the board; each module
-  as a card with its connector facing the controller and its pins in the order they have on the module.
+  as a card with its connector facing the controller and its pins in the order they have on the module. A module with
+  a row of pins along each long edge (another board: a Pico, a LoRa-E5 mini) is drawn as the board it is, both rows
+  where they are, turned so that the row with most wires faces the controller; a wire to the far row crosses the board.
 - **Doubt is drawn.** A module whose pin order has not been checked against a real one has a dashed edge, and the
   notes say what to check. Pin order comes from the maker's documentation or from a module in hand, never from a
   guess; a silkscreen can be wrong.
