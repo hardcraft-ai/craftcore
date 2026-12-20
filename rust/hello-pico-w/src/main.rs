@@ -171,6 +171,8 @@ struct Hello<'a> {
     seal: Seal<ChipRandom>,
     /// The network's name, for `++wifi`
     ssid: Str<32>,
+    /// The device's own name on the network, without `.local`
+    name: Str<32>,
 }
 
 /// `NAME PASSWORD`, or `"A NAME" PASSWORD` for a name with spaces in it; a network without a password has none
@@ -225,12 +227,13 @@ impl Hello<'_> {
             Link::Off => writeln!(reply, "wifi off"),
             Link::Up(ip) => writeln!(
                 reply,
-                "wifi {}: up, {}.{}.{}.{} port {PORT}{}",
+                "wifi {}: up, {}.{}.{}.{} port {PORT} ({}.local){}",
                 self.ssid.as_str(),
                 ip[0],
                 ip[1],
                 ip[2],
                 ip[3],
+                self.name.as_str(),
                 if TCP_CLIENT.load(Ordering::Relaxed) { ", client connected" } else { "" }
             ),
             l => writeln!(
@@ -602,12 +605,13 @@ async fn main(spawner: Spawner) {
     spawner.spawn(tcp_task(stack).unwrap());
 
     let board = Board { dog: &dog, uid, led: false, bootsel: false, update };
-    let mut craft = Craft::new(INFO, board, Hello { blink_ms, store, seal, ssid: Str::new() });
+    let mut craft = Craft::new(INFO, board, Hello { blink_ms, store, seal, ssid: Str::new(), name: Str::new() });
     let mut id = Str::<96>::new();
     let _ = craft.id_line(&mut id);
     spawner.spawn(finder_task(stack, id).unwrap());
     let mut name = Str::<32>::new();
     let _ = write!(name, "{}", craft.name());
+    craft.device.name = name;
     spawner.spawn(mdns_task(stack, name).unwrap());
     if let Some(n) = network {
         craft.device.ssid = n.ssid;
