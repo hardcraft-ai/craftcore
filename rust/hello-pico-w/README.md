@@ -88,4 +88,8 @@ mDNS, 0.1.4: on the Mac `dns-sd`, `getaddrinfo` (6 ms, IPv4 only), `ping` and a 
 straight to the board got the answer with a time to live of 10 s and class IN. On Linux (nss-mdns) `getent hosts`
 found it in 26 ms.
 
-Not tested yet: the browser console on this board, a network that goes away and comes back.
+The browser console (Chrome, over USB): `++id`, `++wifi`, `++blink`, a plain line and `++fw` answered; 0.1.5 sent
+from the console: 356 kB in 7.2 s, back as 0.1.5 and confirmed. From 0.1.5 the `++wifi` line names the device as
+the C firmware's does (`port 5025 (hello-e327da.local)`), where the console reads it.
+
+Not tested yet: a network that goes away and comes back.
