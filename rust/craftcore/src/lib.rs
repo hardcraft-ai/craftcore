@@ -55,6 +55,7 @@ extern crate std;
 
 pub mod fw;
 pub mod mdns;
+pub mod web;
 mod sha256;
 mod text;
 

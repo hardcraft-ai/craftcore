@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Puts memory.x where the linker looks for it, and fetches the radio chip's firmware.
+//! Puts memory.x where the linker looks for it, gzips the console page, and fetches the radio chip's firmware.
 //!
 //! The CYW43439 on a Pico W runs firmware of Infineon's, which the program carries and loads into the chip at every
 //! start. It is not in this repository: it is fetched here, once, from the commit of Embassy's repository that cyw43
@@ -26,6 +26,13 @@ fn main() {
     fs::copy("memory.x", out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
+
+    // The console page the device serves at http://NAME.local/, gzipped as the C firmware has it
+    let page = "../../console/index.html";
+    println!("cargo:rerun-if-changed={page}");
+    let gz = Command::new("gzip").args(["-9", "-n", "-c", page]).output().expect("gzip");
+    assert!(gz.status.success(), "gzip {page}");
+    fs::write(out.join("page.html.gz"), gz.stdout).unwrap();
 
     // CYW43_FIRMWARE names a folder that already holds the files: for a machine without the network
     let given = env::var_os("CYW43_FIRMWARE").map(PathBuf::from);

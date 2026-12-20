@@ -15,10 +15,11 @@
 
 use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 
 use craftcore::fw::Update;
 use craftcore::mdns::{self, Host, To};
+use craftcore::web::{self, Event, Frames, Request};
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
 use craftcore_boot::{BootSlots, Part};
@@ -27,7 +28,7 @@ use cyw43::JoinOptions;
 use cyw43_pio::{PioSpi, DEFAULT_CLOCK_DIVIDER};
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
-use embassy_futures::select::{select3, select4, Either3, Either4};
+use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
 use embassy_net::tcp::{State, TcpSocket};
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{IpAddress, IpEndpoint, Ipv4Address, Stack, StackResources};
@@ -42,6 +43,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
+use embassy_sync::watch::Watch;
 use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embassy_usb::class::cdc_acm::{self, CdcAcmClass};
 use embassy_usb::Builder;
@@ -98,6 +100,17 @@ static TCP_OUT: Pipe<M, 1024> = Pipe::new();
 /// Set when a new client has connected: the line it had begun is dropped
 static TCP_NEW: AtomicBool = AtomicBool::new(false);
 static TCP_CLIENT: AtomicBool = AtomicBool::new(false);
+/// The same for the web page's WebSocket; each new one takes a new number, and an older one sees it and goes
+static WS_IN: Pipe<M, 512> = Pipe::new();
+static WS_OUT: Pipe<M, 1024> = Pipe::new();
+static WS_NEW: AtomicBool = AtomicBool::new(false);
+static WS_GEN: AtomicU32 = AtomicU32::new(0);
+/// The newest client's number, watched by the older one: it goes at once, before it can take the new one's replies
+static WS_NEWEST: Watch<M, u32, WEB_TASKS> = Watch::new();
+
+/// The console page, gzipped by build.rs from console/index.html
+static PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/page.html.gz"));
+const WEB_PORT: u16 = 80;
 
 fn link() -> Link {
     LINK.lock(|l| l.get())
@@ -227,12 +240,13 @@ impl Hello<'_> {
             Link::Off => writeln!(reply, "wifi off"),
             Link::Up(ip) => writeln!(
                 reply,
-                "wifi {}: up, {}.{}.{}.{} port {PORT} ({}.local){}",
+                "wifi {}: up, {}.{}.{}.{} port {PORT} ({}.local), console http://{}.local/{}",
                 self.ssid.as_str(),
                 ip[0],
                 ip[1],
                 ip[2],
                 ip[3],
+                self.name.as_str(),
                 self.name.as_str(),
                 if TCP_CLIENT.load(Ordering::Relaxed) { ", client connected" } else { "" }
             ),
@@ -541,6 +555,149 @@ async fn mdns_task(stack: Stack<'static>, name: Str<32>) -> ! {
     }
 }
 
+// ---- The web page ----
+
+const WEB_TASKS: usize = 3;
+
+async fn write_all(socket: &mut TcpSocket<'_>, mut data: &[u8]) -> bool {
+    while !data.is_empty() {
+        match socket.write(data).await {
+            Ok(k) if k > 0 => data = &data[k..],
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// http://NAME.local/ is the console page; /ws a WebSocket that is a line link like the TCP socket, one at a time,
+/// the newest taking the place of the last, and not trusted. A few of these tasks listen on port 80 together, so that a
+/// browser fetching the page while the WebSocket is open is served.
+#[embassy_executor::task(pool_size = WEB_TASKS)]
+async fn web_task(stack: Stack<'static>) -> ! {
+    let (mut rx, mut tx) = ([0u8; 1024], [0u8; 2048]);
+    let mut head = [0u8; 768];
+    loop {
+        let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
+        socket.set_timeout(Some(Duration::from_secs(10)));
+        if socket.accept(WEB_PORT).await.is_err() {
+            Timer::after_secs(1).await;
+            continue;
+        }
+        let mut n = 0;
+        let end = loop {
+            match socket.read(&mut head[n..]).await {
+                Ok(0) | Err(_) => break None,
+                Ok(k) => {
+                    n += k;
+                    if let Some(e) = web::head_end(&head[..n]) {
+                        break Some(e);
+                    }
+                    if n == head.len() {
+                        break None;
+                    }
+                }
+            }
+        };
+        if let Some(req) = end.and_then(|e| Request::parse(&head[..e])) {
+            let mut reply = [0u8; 192];
+            match (req.method, req.path, req.ws_key) {
+                ("GET", "/ws", Some(key)) => {
+                    let k = web::upgrade_head(key, &mut reply);
+                    if write_all(&mut socket, &reply[..k]).await {
+                        websocket(&mut socket).await;
+                    }
+                }
+                ("GET", "/" | "/index.html", _) => {
+                    let mut h = Str::<192>::new();
+                    let _ = write!(
+                        h,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\n\
+                         Cache-Control: no-cache\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        PAGE.len()
+                    );
+                    if write_all(&mut socket, h.as_bytes()).await {
+                        write_all(&mut socket, PAGE).await;
+                    }
+                }
+                ("GET", ..) => {
+                    write_all(&mut socket, b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                }
+                _ => {
+                    write_all(&mut socket, b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                }
+            }
+        }
+        socket.close();
+        let _ = with_timeout(Duration::from_secs(2), socket.flush()).await;
+        socket.abort();
+        let _ = with_timeout(Duration::from_millis(200), socket.flush()).await;
+    }
+}
+
+/// A WebSocket client, until it goes or a newer one comes.
+async fn websocket(socket: &mut TcpSocket<'_>) {
+    let gen = WS_GEN.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+    let Some(mut newest) = WS_NEWEST.receiver() else { return };
+    WS_NEWEST.sender().send(gen);
+    let _ = newest.try_changed();
+    socket.set_nagle_enabled(false);
+    socket.set_keep_alive(Some(Duration::from_secs(10)));
+    socket.set_timeout(Some(Duration::from_secs(30)));
+    WS_OUT.clear();
+    WS_NEW.store(true, Ordering::Relaxed);
+    let mut frames = Frames::new();
+    let (mut buf, mut reply) = ([0u8; 256], [0u8; 512]);
+    loop {
+        match select3(socket.read(&mut buf), WS_OUT.read(&mut reply), newest.changed()).await {
+            Either3::First(Ok(0) | Err(_)) => return,
+            Either3::First(Ok(n)) => {
+                // the frames' bytes are taken out first, and sent on after: the pipe is waited on
+                let (mut data, mut len) = ([0u8; 256], 0);
+                let (mut pong, mut pong_len, mut close) = ([0u8; 125], None, false);
+                let ok = frames.feed(&buf[..n], |e| match e {
+                    Event::Data(d) => {
+                        data[len..len + d.len()].copy_from_slice(d);
+                        len += d.len();
+                    }
+                    Event::Ping(d) => {
+                        pong[..d.len()].copy_from_slice(d);
+                        pong_len = Some(d.len());
+                    }
+                    Event::Close => close = true,
+                });
+                let mut rest = &data[..len];
+                while !rest.is_empty() {
+                    let k = WS_IN.write(rest).await;
+                    rest = &rest[k..];
+                }
+                let mut h = [0u8; 4];
+                if let Some(k) = pong_len {
+                    let hn = web::frame_head(0xa, k, &mut h);
+                    let _ = write_all(socket, &h[..hn]).await && write_all(socket, &pong[..k]).await;
+                }
+                if close || !ok {
+                    let hn = web::frame_head(0x8, 0, &mut h);
+                    write_all(socket, &h[..hn]).await;
+                    return;
+                }
+            }
+            Either3::Second(n) => {
+                let mut h = [0u8; 4];
+                let hn = web::frame_head(2, n, &mut h);
+                if !(write_all(socket, &h[..hn]).await && write_all(socket, &reply[..n]).await) {
+                    return;
+                }
+            }
+            Either3::Third(g) => {
+                if g != gen {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 // ---- Start ----
 
 #[embassy_executor::main]
@@ -593,7 +750,7 @@ async fn main(spawner: Spawner) {
     control.set_power_management(cyw43::PowerManagementMode::None).await;
     feed();
 
-    static NET: StaticCell<StackResources<6>> = StaticCell::new();
+    static NET: StaticCell<StackResources<10>> = StaticCell::new();
     let (stack, net_runner) = embassy_net::new(
         device,
         embassy_net::Config::dhcpv4(Default::default()),
@@ -603,6 +760,9 @@ async fn main(spawner: Spawner) {
     spawner.spawn(net_task(net_runner).unwrap());
     spawner.spawn(wifi_task(control, stack).unwrap());
     spawner.spawn(tcp_task(stack).unwrap());
+    for _ in 0..WEB_TASKS {
+        spawner.spawn(web_task(stack).unwrap());
+    }
 
     let board = Board { dog: &dog, uid, led: false, bootsel: false, update };
     let mut craft = Craft::new(INFO, board, Hello { blink_ms, store, seal, ssid: Str::new(), name: Str::new() });
@@ -639,9 +799,10 @@ async fn main(spawner: Spawner) {
     let mut usb = builder.build();
 
     let lines = async {
-        let (mut usb_in, mut tcp_in) = (Input::<512>::new(true), Input::<512>::new(false));
+        let (mut usb_in, mut tcp_in, mut ws_in) =
+            (Input::<512>::new(true), Input::<512>::new(false), Input::<512>::new(false));
         let mut out = Out { buf: [0; 1024], len: 0 };
-        let (mut bytes, mut tcp_bytes) = ([0u8; PACKET], [0u8; 128]);
+        let (mut bytes, mut tcp_bytes, mut ws_bytes) = ([0u8; PACKET], [0u8; 128], [0u8; 128]);
         let mut blink_at = Instant::now();
         loop {
             feed();
@@ -658,10 +819,10 @@ async fn main(spawner: Spawner) {
             // Twice a second at least, whatever the blink period: the watchdog is fed here
             let idle = Instant::now() + Duration::from_millis(500);
             let wake = if craft.device.blink_ms > 0 { blink_at.min(idle) } else { idle };
-            let mut to_tcp = false;
+            let (mut to_tcp, mut to_ws) = (false, false);
             match select4(
                 rx.read_packet(&mut bytes),
-                TCP_IN.read(&mut tcp_bytes),
+                select(TCP_IN.read(&mut tcp_bytes), WS_IN.read(&mut ws_bytes)),
                 Timer::at(wake),
                 usb_control.control_changed(),
             )
@@ -673,7 +834,16 @@ async fn main(spawner: Spawner) {
                     }
                 }
                 Either4::First(Err(_)) => Timer::after_millis(100).await,
-                Either4::Second(n) => {
+                Either4::Second(Either::Second(n)) => {
+                    if WS_NEW.swap(false, Ordering::Relaxed) {
+                        ws_in = Input::new(false);
+                    }
+                    for &c in &ws_bytes[..n] {
+                        craft.feed(&mut ws_in, c, &mut out).await;
+                    }
+                    to_ws = true;
+                }
+                Either4::Second(Either::First(n)) => {
                     if TCP_NEW.swap(false, Ordering::Relaxed) {
                         tcp_in = Input::new(false);
                     }
@@ -694,7 +864,10 @@ async fn main(spawner: Spawner) {
                 craft.platform.led(!on);
                 blink_at = Instant::now() + Duration::from_millis(craft.device.blink_ms as u64);
             }
-            if out.len > 0 && to_tcp {
+            if out.len > 0 && to_ws {
+                let _ = with_timeout(Duration::from_millis(500), WS_OUT.write_all(&out.buf[..out.len])).await;
+                out.len = 0;
+            } else if out.len > 0 && to_tcp {
                 // what the client does not take within half a second is dropped
                 let _ = with_timeout(Duration::from_millis(500), TCP_OUT.write_all(&out.buf[..out.len])).await;
                 out.len = 0;
