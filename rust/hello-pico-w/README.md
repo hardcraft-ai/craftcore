@@ -19,6 +19,11 @@ The device answers to its name on the network, `hello-e327da.local` (mDNS), and 
 and its address each time it gets an address. The answering is [craftcore's](../craftcore/src/mdns.rs): it
 answers for IPv4 and says it has no IPv6 address, so a computer asking for both need not wait. Ping is answered.
 
+`http://hello-e327da.local/` is craftcore's console (console/index.html, gzipped into the program when it is
+built, 22.6 kB), and `/ws` on it a WebSocket that is a line link like the TCP socket: not trusted, one client at a
+time, the newest taking the place of the last. The protocol is [craftcore's](../craftcore/src/web.rs); three tasks
+listen on port 80, so that the page can be fetched while the WebSocket is open.
+
 The radio is [cyw43](https://crates.io/crates/cyw43) on a PIO, the network [embassy-net](https://crates.io/crates/embassy-net)
 (smoltcp, DHCP). The network's name and password are sealed with a key of this board's own
 ([craftcore-store](../craftcore-store)): a copy of the flash does not show them.
@@ -64,7 +69,7 @@ with the target `pico_w_rust`.
 - The random bits of the seal's nonce and of the network stack come from the RP2040's ring oscillator, which is
   not a vetted random number generator. The RP2040 keeps no key away from someone holding the board: the seal keeps
   a flash copy from showing the password, no more.
-- No web page yet, which the C firmware has; no Bluetooth.
+- No Bluetooth yet, which the C firmware has.
 - `rescue` as in hello-pico.
 
 ## Tested
@@ -91,5 +96,11 @@ found it in 26 ms.
 The browser console (Chrome, over USB): `++id`, `++wifi`, `++blink`, a plain line and `++fw` answered; 0.1.5 sent
 from the console: 356 kB in 7.2 s, back as 0.1.5 and confirmed. From 0.1.5 the `++wifi` line names the device as
 the C firmware's does (`port 5025 (hello-e327da.local)`), where the console reads it.
+
+The web page, 0.2.1: the page fetched from the board is console/index.html byte for byte (22.6 kB gzipped in
+80 to 90 ms); a wrong path 404, a POST 405. A WebSocket from Python: upgrade in 33 ms, `++id` in 4.8 ms (median of
+30, slowest 29 ms), a 400-byte line whole, a ping answered with its pong, `++wifi` with settings, `++bootsel` and
+`++fw` refused, a second client took the place of the first (which got a reset), a close answered, and the next
+client in at once. Chrome at `http://hello-e327da.local/`: the page came from the board and talked to it.
 
 Not tested yet: a network that goes away and comes back.
