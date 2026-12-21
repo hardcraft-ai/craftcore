@@ -66,6 +66,20 @@
   #chat { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   #chat[hidden] { display: none; }
   aside:has(#chat:not([hidden])) { display: flex; flex-direction: column; overflow: hidden; }
+  #devices { margin-bottom: 18px; }
+  .devbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  .devbar button, .devbar select, .dev button, .dev select { padding: 4px 10px; font-size: 14px; }
+  #devlist { list-style: none; padding: 0; margin: 6px 0; }
+  .dev { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px 10px; margin: 6px 0; }
+  .dev.on { border-color: var(--accent); }
+  .dev .top { display: flex; gap: 6px; align-items: center; }
+  .dev .nick { flex: 1; min-width: 0; font: inherit; font-weight: 600; border: 1px solid transparent; border-radius: 6px;
+               background: transparent; color: var(--fg); padding: 2px 4px; }
+  .dev .nick:hover, .dev .nick:focus { border-color: var(--line); }
+  .dev .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
+  .dev .dot.here { background: var(--accent); }
+  .dev .row { color: var(--muted); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; }
+  .dev .x { border: 0; background: none; color: var(--muted); padding: 2px 6px; }
 </style>
 </head>
 <body>
@@ -113,10 +127,17 @@
         Wi-Fi settings and firmware are changed over USB or Bluetooth only, from
         <a href="https://hardcraft-ai.github.io/craftcore/">the console on the web</a>.</p>
     </div>
-    <div id="mine" hidden>
-      <h2>Your devices on Wi-Fi</h2>
-      <p class="muted">Seen in this browser over USB or Bluetooth. Each serves this console itself:</p>
-      <ul id="minelist"></ul>
+    <div id="devices" hidden>
+      <h2>Your devices <span class="muted" id="devcount"></span></h2>
+      <div class="devbar">
+        <button class="primary" id="devadd" title="Choose a board on USB once: from then on it is found by itself">Add a USB device</button>
+        <button id="devfind" title="Ask every board this browser may reach on USB who it is">Find</button>
+        <select id="devshow" title="Show"><option value="">all</option><option value="here">plugged in</option></select>
+      </div>
+      <p class="muted" id="devhint"></p>
+      <ul id="devlist"></ul>
+      <p class="muted"><a href="#" id="devexport">Save the list</a> · <a href="#" id="devimport">Load a list</a>
+        <input type="file" id="devfile" accept=".json,application/json" hidden></p>
     </div>
     <div id="offline">
     <h2>Try it with a Raspberry Pi Pico</h2>
@@ -362,15 +383,18 @@ function state(text) {
   $('bootsel').disabled = !(on && link.kind === 'usb');
   $('update').disabled = !(on && link.kind === 'usb' && craft);
   if (!on) $('quick').replaceChildren();
+  if (typeof showDevices === 'function' && $('devices')) try { showDevices(); } catch {}
 }
 
 async function hello(quiet = false) {
   // Is it a Hardcraft device? Then name it and make a button for each of its commands.
-  const id = await ask('++id', { wait: 1200 });
+  // over Bluetooth the first write waits for pairing, which takes a few seconds
+  const id = await ask('++id', { wait: link.kind === 'ble' ? 6000 : 1200 });
   craft = !!id && !id.startsWith('error') && /fw-/.test(id);
   if (!craft) { state(`<b>${LINKS[link.kind]}</b> open`); log('connected; it did not answer ++id, so this is a plain terminal', 'i'); return; }
   if (!quiet) log(id);
   state(`<b>${id.split(',')[0]}</b> · ${LINKS[link.kind]}`);
+  await learn(id);
   // ++help answers with a line from craftcore and one from the device: take what comes in half a second
   const help = await gather('++help', 600);
   // over Wi-Fi the device takes no changes to itself: no buttons for those
@@ -388,57 +412,230 @@ async function disconnect(note) {
   if (note) log(note, 'i');
 }
 
-$('usb').onclick = async () => {
-  if (link) return disconnect('disconnected');
-  if (!('serial' in navigator)) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+async function connectPort(port) {
   try {
-    const port = await navigator.serial.requestPort();
     link = await openUsb(port, +$('baud').value);
     state('connected');
     link.done.then(() => { if (link && link.port === port) disconnect('the device went away'); });
     await hello();
-  } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); if (link && !link.port.readable) disconnect(); }
+  } catch (e) { log(e.message, 'e'); if (link && !link.port.readable) disconnect(); }
+}
+
+$('usb').onclick = async () => {
+  if (link) return disconnect('disconnected');
+  if (!('serial' in navigator)) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); return; }
+  await connectPort(port);
 };
 
-$('ble').onclick = async () => {
+// name: the one device to offer (a device of the registry), else every device with the service
+async function connectBle(name) {
   if (link) return disconnect('disconnected');
   if (!navigator.bluetooth) return log('This browser has no Web Bluetooth: use Chrome or Edge on a computer or on Android.', 'e');
   try {
-    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.service] }] });
+    const device = await navigator.bluetooth.requestDevice({ filters: [name ? { name, services: [BLE.service] } : { services: [BLE.service] }] });
     log('connecting to ' + (device.name || 'the device') + '…', 'i');
     device.addEventListener('gattserverdisconnected', () => { if (link && link.device === device) disconnect('Bluetooth link closed'); });
     link = await openBle(device);
     state('connected');
     await hello();
   } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
-};
+}
+$('ble').onclick = () => connectBle();
 
 // ---------------------------------------------------------------- devices on Wi-Fi
 // "wifi Home: up, 192.168.1.57 port 5025 (hello-5678f0.local), console http://hello-5678f0.local/": kept in this browser
 function remember(id, status) {
-  const name = id.split(',')[0];
   const m = status.match(/up, ([0-9.]+) port \d+ \(([\w-]+\.local)\)/);
-  const all = JSON.parse(localStorage.getItem('craft-devices') || '{}');
   if (m) {
-    all[name] = { ip: m[1], local: m[2], seen: new Date().toLocaleDateString('sv'), web: /console http/.test(status) };
-    log(`on Wi-Fi: ${m[2]} (${m[1]})` + (all[name].web ? `: http://${m[2]}/ serves this console` : ''), 'i');
+    const web = /console http/.test(status);
+    regPut(id, { wifi: { ip: m[1], local: m[2], web } });
+    log(`on Wi-Fi: ${m[2]} (${m[1]})` + (web ? `: http://${m[2]}/ serves this console` : ''), 'i');
   } else if (/wifi off/.test(status)) {
     log('Wi-Fi is not set up: ++wifi "network" password', 'i');
   }
-  localStorage.setItem('craft-devices', JSON.stringify(all));
-  showMine();
-}
-function showMine() {
-  const all = JSON.parse(localStorage.getItem('craft-devices') || '{}');
-  const rows = Object.entries(all).filter(([, d]) => d.web);
-  $('mine').hidden = !rows.length || serving;
-  $('minelist').replaceChildren(...rows.map(([name, d]) => {
-    const li = document.createElement('li');
-    li.innerHTML = `<a href="http://${d.local}/">${name}</a> <span class="muted">or <a href="http://${d.ip}/">${d.ip}</a>, seen ${d.seen}</span>`;
-    return li;
-  }));
 }
 
+// ---------------------------------------------------------------- the device registry
+// Every Hardcraft device this browser has met, kept in this browser only (localStorage): what it is, how it was
+// reached, a name of one's own and what it is used for. Plugging in a board this browser may already reach is
+// enough: it is asked who it is, and connected to when nothing else is.
+const REG_KEY = 'craft-registry';
+const USES = { '': 'not set', free: 'free', dev: 'development', test: 'testing', lent: 'lent out', broken: 'broken' };
+// ModuleCraft's description of a board, by the firmware's target
+const MODULES = [[/^pico_w/, 'raspberrypi-pico-w'], [/^pico(_rust)?$/, 'raspberrypi-pico'], [/^nrf52dk/, 'nordic-nrf52-dk'],
+                 [/^lora_e5/, 'seeed-lora-e5-mini']];
+const today = () => new Date().toLocaleDateString('sv');
+function regLoad() {
+  const r = JSON.parse(localStorage.getItem(REG_KEY) || 'null') || { devices: {}, usb: [] };
+  // the list of devices on Wi-Fi of earlier versions of this page
+  const old = JSON.parse(localStorage.getItem('craft-devices') || 'null');
+  if (old) {
+    for (const [name, d] of Object.entries(old)) r.devices[name] ||= { name, seen: d.seen, wifi: { ip: d.ip, local: d.local, web: d.web } };
+    localStorage.removeItem('craft-devices');
+    localStorage.setItem(REG_KEY, JSON.stringify(r));
+  }
+  return r;
+}
+const reg = regLoad();
+const portKey = new WeakMap();   // a USB port this page has asked, and the device that answered on it
+const usbId = (i) => i.usbVendorId != null ? `${i.usbVendorId.toString(16).padStart(4, '0')}:${(i.usbProductId || 0).toString(16).padStart(4, '0')}` : '';
+function regSave() { localStorage.setItem(REG_KEY, JSON.stringify(reg)); showDevices(); }
+// "hello-e327da, serial E66428C51F256422, fw-rust-pico-w 0.3.6": the device's key is its serial number
+function parseId(id) {
+  const [name, ...rest] = id.split(',').map((x) => x.trim());
+  const serial = (rest.find((x) => x.startsWith('serial ')) || '').slice(7);
+  const fw = rest.find((x) => x.startsWith('fw-')) || '';
+  return { name, serial, fw, key: serial || name };
+}
+function regPut(id, patch) {
+  const p = parseId(id);
+  // a device known by its name only (from an older list) is the same device once its serial number is known
+  if (p.serial && reg.devices[p.name] && !reg.devices[p.serial]) { reg.devices[p.serial] = reg.devices[p.name]; delete reg.devices[p.name]; }
+  const d = (reg.devices[p.key] ||= { first: today() });
+  Object.assign(d, { name: p.name, serial: p.serial, fw: p.fw || d.fw, seen: today() }, patch);
+  regSave();
+  return p.key;
+}
+// What the connected device is: its line of ++ver, its target, and how it was reached
+async function learn(id) {
+  const ver = await ask('++ver', { wait: 800 });
+  const fw = link.kind !== 'net' ? await ask('++fw', { wait: 800 }) : null;
+  const target = ((fw || '').match(/^fw-\S+ \S+ \((\w+)\)/) || [])[1];
+  const board = ((ver || '').match(/ on an? ([^,]+)/) || [])[1];
+  const patch = {};
+  if (board) patch.board = board;
+  if (target) { patch.target = target; const m = MODULES.find(([re]) => re.test(target)); if (m) patch.module = m[1]; }
+  if (link.kind === 'usb') {
+    const u = usbId(link.port.getInfo());
+    patch.usb = { id: u };
+    // a board of this kind answered as a Hardcraft device: boards of this kind are asked by themselves from now on
+    if (u && !reg.usb.includes(u)) reg.usb.push(u);
+  }
+  if (link.kind === 'ble' && link.device.name) patch.ble = { name: link.device.name };
+  const key = regPut(id, patch);
+  if (link.kind === 'usb') { portKey.set(link.port, key); here.add(link.port); }
+  showDevices();
+}
+// Boards asked without a click: a kind that answered before, or a Pico (Raspberry Pi's vendor id, not its debug probe
+// and not its boot ROM). Not a SEGGER J-Link's serial port: the same probe often serves other firmware.
+function askable(port) {
+  const i = port.getInfo(), u = usbId(i);
+  if (!u || i.usbVendorId === 0x1366) return false;
+  return reg.usb.includes(u) || (i.usbVendorId === 0x2e8a && i.usbProductId !== 0x000c && !BOOT_PID[i.usbProductId]);
+}
+const here = new Set();   // ports plugged in now
+// Asks one port who it is, and closes it again. The device's key, or null.
+async function identify(port) {
+  if (link || busy) return null;
+  try {
+    link = await openUsb(port, +$('baud').value);
+    const id = await ask('++id', { wait: 1200 });
+    if (!id || !/fw-/.test(id)) return null;
+    await learn(id);
+    return parseId(id).key;
+  } catch { return null; }
+  finally { const l = link; link = null; for (const w of waiters) { clearTimeout(w.timer); w.ok(null); } waiters = []; partial = ''; if (l) await l.close(); }
+}
+// Every port this browser may reach and that may be asked; the devices found
+async function findDevices(quietly = false) {
+  if (!('serial' in navigator) || serving) return [];
+  const ports = await navigator.serial.getPorts();
+  here.clear(); for (const p of ports) here.add(p);
+  const found = [];
+  for (const p of ports) {
+    if (link && link.port === p) { if (portKey.has(p)) found.push(portKey.get(p)); continue; }
+    if (!askable(p)) continue;
+    const k = await identify(p);
+    if (k) found.push(k);
+  }
+  if (!quietly) log(found.length ? `found ${found.length}: ` + found.map((k) => reg.devices[k].nick || reg.devices[k].name).join(', ')
+                                 : 'no Hardcraft device on USB that this browser may reach: Add a USB device', 'i');
+  showDevices();
+  return found;
+}
+function portOf(key) { for (const p of here) if (portKey.get(p) === key) return p; return null; }
+async function connectDevice(key) {
+  const d = reg.devices[key];
+  if (link) await disconnect();
+  const p = portOf(key);
+  if (p) return connectPort(p);
+  if (d.ble) return connectBle(d.ble.name);
+  if (d.wifi && d.wifi.web) return window.open(`http://${d.wifi.local}/`, '_blank');
+  log(`${d.nick || d.name} is not plugged in here`, 'i');
+}
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+function showDevices() {
+  if (serving) return;
+  const all = Object.entries(reg.devices).sort(([, a], [, b]) => (b.seen || '').localeCompare(a.seen || '') || a.name.localeCompare(b.name));
+  const show = $('devshow').value;
+  const plugged = new Set([...here].map((p) => portKey.get(p)).filter(Boolean));
+  const connected = link && link.kind === 'usb' ? portKey.get(link.port) : null;
+  const rows = all.filter(([k, d]) => !show || (show === 'here' ? plugged.has(k) : (d.use || '') === show));
+  $('devices').hidden = false;
+  $('devcount').textContent = all.length ? `(${all.length}${plugged.size ? `, ${plugged.size} plugged in` : ''})` : '';
+  $('devhint').textContent = all.length ? '' : 'Plug a board in and press Add a USB device, or connect one over Bluetooth: it is kept here, in this browser.';
+  $('devlist').replaceChildren(...rows.map(([k, d]) => {
+    const nick = el('input', { className: 'nick', value: d.nick || '', placeholder: d.name, title: 'A name of your own', spellcheck: false });
+    nick.onchange = () => { d.nick = nick.value.trim(); regSave(); };
+    const go = el('button', { textContent: connected === k ? 'Connected' : 'Connect', disabled: connected === k || busy });
+    go.onclick = () => connectDevice(k);
+    const x = el('button', { className: 'x', textContent: '×', title: 'Forget this device' });
+    x.onclick = () => { if (confirm(`Forget ${d.nick || d.name}?`)) { delete reg.devices[k]; regSave(); } };
+    const type = d.module ? el('a', { href: `https://modulecraft.hardcraft.ai/modules/${d.module}/`, target: '_blank', textContent: d.board || d.module })
+                          : document.createTextNode(d.board || 'board not known yet');
+    const ways = [];
+    if (d.usb) ways.push(plugged.has(k) ? 'USB, plugged in' : 'USB');
+    if (d.ble) ways.push('Bluetooth ' + d.ble.name);
+    const wifi = d.wifi ? (d.wifi.web ? el('a', { href: `http://${d.wifi.local}/`, target: '_blank', textContent: d.wifi.local }) : document.createTextNode(d.wifi.local)) : null;
+    const use = el('select', { title: 'What it is used for' }, ...Object.entries(USES).map(([v, t]) => el('option', { value: v, textContent: t, selected: (d.use || '') === v })));
+    use.onchange = () => { d.use = use.value; regSave(); };
+    const note = el('input', { className: 'nick', value: d.note || '', placeholder: 'who, what for', style: 'font-weight: 400; font-size: 13px' });
+    note.onchange = () => { d.note = note.value.trim(); regSave(); };
+    return el('li', { className: 'dev' + (connected === k ? ' on' : '') },
+      el('div', { className: 'top' }, el('span', { className: 'dot' + (plugged.has(k) ? ' here' : ''), title: plugged.has(k) ? 'plugged in' : '' }), nick, go, x),
+      el('div', { className: 'row' }, `${d.name} · `, type, d.fw ? ` · ${d.fw}` : ''),
+      el('div', { className: 'row' }, ways.join(' · ') + (ways.length && wifi ? ' · ' : ''), ...(wifi ? ['Wi-Fi ', wifi] : [])),
+      el('div', { className: 'top', style: 'margin-top: 4px' }, use, note),
+      el('div', { className: 'row' }, `serial ${d.serial || '?'} · first seen ${d.first || '?'}, last ${d.seen || '?'}`));
+  }));
+  const uses = new Set(all.map(([, d]) => d.use).filter(Boolean));
+  const opts = [['', 'all'], ['here', 'plugged in'], ...Object.entries(USES).filter(([v]) => uses.has(v))];
+  if ($('devshow').options.length !== opts.length) $('devshow').replaceChildren(...opts.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === show })));
+}
+$('devshow').onchange = showDevices;
+$('devfind').onclick = () => findDevices();
+$('devadd').onclick = async () => {
+  if (!('serial' in navigator)) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); return; }
+  here.add(port);
+  if (link && link.port === port) return;
+  if (link) await disconnect();
+  await connectPort(port);
+  if (!craft) log('It is not a Hardcraft device yet: install hello on it (on the right), then plug it in again.', 'i');
+};
+$('devexport').onclick = (e) => {
+  e.preventDefault();
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(reg, null, 1)], { type: 'application/json' })), download: `hardcraft-devices-${today()}.json` });
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$('devimport').onclick = (e) => { e.preventDefault(); $('devfile').click(); };
+$('devfile').onchange = async () => {
+  const f = $('devfile').files[0]; if (!f) return;
+  try {
+    const got = JSON.parse(await f.text());
+    // the newer of two records of a device wins, the names and uses of both are kept
+    for (const [k, d] of Object.entries(got.devices || {})) {
+      const mine = reg.devices[k];
+      reg.devices[k] = !mine ? d : (d.seen || '') > (mine.seen || '') ? { ...mine, ...d } : { ...d, ...mine };
+    }
+    for (const u of got.usb || []) if (!reg.usb.includes(u)) reg.usb.push(u);
+    regSave(); log(`loaded ${Object.keys(got.devices || {}).length} devices`, 'i');
+  } catch (err) { log('not a list of devices: ' + err.message, 'e'); }
+  $('devfile').value = '';
+};
 // ---------------------------------------------------------------- typing
 const history = JSON.parse(localStorage.getItem('craft-console-history') || '[]');
 let back = history.length;
@@ -1127,10 +1324,25 @@ if (!$('codebtn').hidden && !serving) {
     if (!$('codebtn').hidden && (await have('anthropic.js'))) $('aibtn').hidden = false;
   });
 }
-showMine();
 state('not connected');
-// Ports allowed before come back when they are plugged in again
-if ('serial' in navigator) navigator.serial.addEventListener('connect', () => { if (!link && !busy) log('a device you allowed before is plugged in: Connect USB', 'i'); });
+// A board plugged in: asked who it is, and connected to when nothing else is
+if ('serial' in navigator && !serving) {
+  navigator.serial.addEventListener('connect', async (e) => {
+    const port = e.target; here.add(port);
+    if (link || busy || !askable(port)) return showDevices();
+    await new Promise((ok) => setTimeout(ok, 400));   // a board just plugged in starts its USB first
+    if (link || busy) return showDevices();
+    log('a board was plugged in: connecting', 'i');
+    await connectPort(port);
+  });
+  navigator.serial.addEventListener('disconnect', (e) => { here.delete(e.target); showDevices(); });
+}
+
+// Opening the page: the boards plugged in are asked who they are; one alone is connected to
+if (!serving) findDevices(true).then(async (found) => {
+  if (found.length === 1 && !link && !busy) { const p = portOf(found[0]); if (p) { log('one board plugged in: connecting', 'i'); await connectPort(p); } }
+  else if (found.length > 1) log(`${found.length} boards plugged in: Connect one on the right`, 'i');
+});
 </script>
 </body>
 </html>
