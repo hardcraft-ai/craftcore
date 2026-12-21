@@ -58,8 +58,21 @@ compiler's worker and the chat's module, nothing to install. Served from main at
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
   (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
   TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console
-  meets a device over USB or Bluetooth it asks `++wifi` and keeps the device's name and address in the browser:
-  "Your devices on Wi-Fi" links to each. No fixed address is needed, nor anything in the cloud.
+  meets a device over USB or Bluetooth it asks `++wifi` and keeps the device's name and address in its list of devices,
+  which links to each. No fixed address is needed, nor anything in the cloud.
+- **Your devices:** every Hardcraft device the console has met, kept in this browser only: its name, serial number,
+  board (linked to its ModuleCraft description where there is one), firmware, how it was reached (USB, Bluetooth,
+  Wi-Fi), a name of one's own, what it is used for (free, development, testing, lent out, broken) and a note.
+  Opening the page asks every board plugged in that the browser may already reach who it is, and connects to it when
+  it is the only one; a board plugged in while nothing is connected is connected to. **Add a USB device** is needed
+  once per board. Only boards that are surely Hardcraft devices are asked without a click: a Pico (not its debug
+  probe, not its boot ROM) and kinds of board that have answered before; never a J-Link's serial port, which other
+  firmware uses too. **Connect** on a device takes USB when it is plugged in, else Bluetooth, else its page on
+  Wi-Fi. A Pico in BOOTSEL that the browser may reach (WebUSB, allowed once through **Install**) gets a card of its
+  own with hello for each kind of board in one click; the boot ROM's USB serial number is not the device's own, so a
+  device sent into BOOTSEL from the console is remembered by it and named there, its own kind of board first. The
+  list can be saved to a file and loaded on another computer. A shared, lasting list of devices belongs
+  to the IDE, not here.
 - **Code:** an editor with hello's `main.c`. **Build** compiles it in the browser with clang and links it with lld
   (one WebAssembly program, [webcc.js](webcc.js) running it in a worker on files in memory) against the rest of the
   firmware, built beforehand: the Pico SDK, craftcore and the C library, a bundle per board. Nothing goes to a server;
