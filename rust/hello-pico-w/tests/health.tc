@@ -59,10 +59,13 @@ test  mDNS name  [commit]
 
 # A datagram ++id finds it, sent to its address and to the network's broadcast address.
 test  UDP id  [commit]
+    # up to three datagrams a second apart: one lost on the air is sent again by nothing else
     ${u} =         dev.udp_id
     should-contain  ${u.reply}       ${serial}
+    log            ${u.sends}
     ${b} =         dev.udp_id        broadcast=true
     should-contain  ${b.reply}       ${serial}
+    log            ${b.sends}
 
 # The board serves the console page.
 test  Web page  [commit]

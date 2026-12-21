@@ -5,6 +5,8 @@
 //!   ++wifi [NAME PASSWORD | off]   join a network; alone it says how the link is. Kept sealed in the flash
 //!   ++blink [ms]                   blink the LED every ms milliseconds; 0 stops. Kept over a restart and an update
 //!   ++bootsel                      restart into the Pico's own USB drive, to put another program on it
+//!   ++last                         why the start before ended: a panic or a way to BOOTSEL
+//!   ++panic                        a panic on purpose, for tests: a restart, the third in a row BOOTSEL
 //!
 //! Any other line is answered with "hello, " and the line. A datagram "++id" to UDP port 5025 is answered with the
 //! `++id` line, so one broadcast finds every device on the network. The watchdog runs from the start.
@@ -186,6 +188,15 @@ impl Platform for Board<'_> {
         self.led
     }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
+        if is_cmd(line, "panic").is_some() {
+            // for tests of what follows a panic: over USB or Bluetooth only, as BOOTSEL
+            if reply.trusted() {
+                panic!("asked");
+            } else if !refuse_unpaired(reply, "++panic") {
+                reply.text("error: over USB or Bluetooth only\n");
+            }
+            return true;
+        }
         if is_cmd(line, "bootsel").is_none() {
             return false;
         }
@@ -324,8 +335,13 @@ impl Device for Hello<'_> {
         if is_cmd(line, "last").is_some() {
             let [why, ms] = LAST.lock(|c| c.get());
             let step = STEPS.get((why & 0xff) as usize).copied().unwrap_or("?");
+            let n = (why >> 8) & 0xff;
+            let then = if n >= PANICS_TO_BOOTSEL { "BOOTSEL" } else { "a restart" };
             let _ = match why & 0xffff_0000 {
-                LAST_PANIC => writeln!(reply, "last start: a panic at {} ms, at {step}, then BOOTSEL", ms),
+                LAST_PANIC => writeln!(
+                    reply,
+                    "last start: a panic at {ms} ms, at {step}; {n} in a row, then {then}"
+                ),
                 LAST_NO_USB => writeln!(reply, "last start: no computer took it in 15 s, then BOOTSEL"),
                 LAST_BAUD => writeln!(reply, "last start: the port set to {BOOTSEL_BAUD} baud, then BOOTSEL"),
                 LAST_ASKED => writeln!(reply, "last start: ++bootsel"),
@@ -366,7 +382,7 @@ impl Device for Hello<'_> {
         reply.text("\n");
     }
     fn help(&self) -> &str {
-        "++blink [ms] (kept over a restart)\n++ble  how Bluetooth is\n++last  why the start before went to BOOTSEL\n"
+        "++blink [ms] (kept over a restart)\n++ble  how Bluetooth is\n++last  why the start before ended (a panic, BOOTSEL)\n++panic  a panic, for tests: a restart, the third in a row BOOTSEL\n"
     }
 }
 
@@ -415,13 +431,19 @@ static LAST: Mutex<M, Cell<[u32; 2]>> = Mutex::new(Cell::new([0; 2]));
 static STEP: AtomicU32 = AtomicU32::new(0);
 const STEPS: [&str; 7] = ["start", "radio firmware", "radio CLM", "network tasks", "Bluetooth", "USB", "main loop"];
 
-fn leave(reason: u32) -> ! {
+/// Keeps why the program stops, for `++last` after the next start: the reason with the step reached (and for a
+/// panic how many in a row), and the milliseconds since the start
+fn last_words(reason: u32) {
     let words = [reason | STEP.load(Ordering::Relaxed), Instant::now().as_millis() as u32];
     for (i, w) in words.into_iter().enumerate() {
         // SAFETY: the RP2040's watchdog at 0x4005_8000, its scratch registers 2 and 3 at 0x14 and 0x18: plain
         // registers that nothing else uses at this point, the program is leaving
         unsafe { core::ptr::write_volatile((0x4005_8014 + 4 * i) as *mut u32, w) };
     }
+}
+
+fn leave(reason: u32) -> ! {
+    last_words(reason);
     rom_data::reset_to_usb_boot(0, 0);
     loop {
         cortex_m::asm::nop();
@@ -1284,10 +1306,33 @@ async fn main(spawner: Spawner) {
     join(usb.run(), lines).await;
 }
 
+/// A panic restarts the program; only the third in a row, start after start, goes to BOOTSEL, where a program that
+/// cannot start can be put right. A radio that did not answer while its firmware was loaded (once in 200 restarts on
+/// the board tried, at 0.8 s) starts at the next go.
+const PANICS_TO_BOOTSEL: u32 = 3;
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
+    // not where: reading the panic's place keeps every panic's file name and message in the flash, 35 kB
+    let [before, _] = LAST.lock(|c| c.get());
+    // in a row: the start before ended in a panic too, not one that went to BOOTSEL already, and this one has not
+    // run a minute
+    let before_n = (before >> 8) & 0xff;
+    let n = match before & 0xffff_0000 {
+        LAST_PANIC if before_n < PANICS_TO_BOOTSEL && Instant::now().as_secs() < 60 => before_n + 1,
+        _ => 1,
+    };
+    last_words(LAST_PANIC | n.min(0xff) << 8);
     #[cfg(feature = "rescue")]
-    leave(LAST_PANIC);
-    #[cfg(not(feature = "rescue"))]
+    if n >= PANICS_TO_BOOTSEL {
+        rom_data::reset_to_usb_boot(0, 0);
+    }
+    // The watchdog's reset, as `++rst`: the whole chip, USB too, so the computer sees the device go and come back
+    // (the processor's own reset left USB as it was, and the port came back after 9 s, not 3)
+    // SAFETY: the watchdog's CTRL at 0x4005_8000, bit 31 TRIGGER; the program ends here
+    unsafe {
+        let ctrl = 0x4005_8000 as *mut u32;
+        core::ptr::write_volatile(ctrl, core::ptr::read_volatile(ctrl) | 1 << 31);
+    }
     cortex_m::peripheral::SCB::sys_reset();
 }
