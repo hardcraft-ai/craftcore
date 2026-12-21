@@ -352,7 +352,10 @@ function openNet() {
 }
 
 async function openBle(device) {
-  const server = await device.gatt.connect();
+  // macOS sometimes never answers a connection: give up after 15 s rather than wait for ever
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => { device.gatt.disconnect(); fail(new Error('no answer over Bluetooth in 15 s: try again (switching Bluetooth off and on helps when it keeps failing)')); }, 15000); });
+  const server = await Promise.race([device.gatt.connect(), late]).finally(() => clearTimeout(timer));
   const service = await server.getPrimaryService(BLE.service);
   const command = await service.getCharacteristic(BLE.command);
   const response = await service.getCharacteristic(BLE.response);
@@ -362,7 +365,17 @@ async function openBle(device) {
   let queue = Promise.resolve();
   return {
     kind: 'ble', device,
-    write: (t) => (queue = queue.then(async () => { const b = enc.encode(t); for (let i = 0; i < b.length; i += 180) await command.writeValueWithResponse(b.slice(i, i + 180)); })),
+    // a write before the link is encrypted is refused, and the computer does not always send it again once pairing
+    // is done: try again for as long as pairing takes
+    write: (t) => (queue = queue.then(async () => {
+      const b = enc.encode(t);
+      for (let i = 0; i < b.length; i += 180) {
+        for (let tries = 0; ; tries++) {
+          try { await command.writeValueWithResponse(b.slice(i, i + 180)); break; }
+          catch (e) { if (tries >= 8 || !device.gatt.connected) throw e; await new Promise((ok) => setTimeout(ok, 750)); }
+        }
+      }
+    })),
     async close() { device.gatt.disconnect(); },
   };
 }
@@ -389,7 +402,7 @@ function state(text) {
 async function hello(quiet = false) {
   // Is it a Hardcraft device? Then name it and make a button for each of its commands.
   // over Bluetooth the first write waits for pairing, which takes a few seconds
-  const id = await ask('++id', { wait: link.kind === 'ble' ? 6000 : 1200 });
+  const id = await ask('++id', { wait: link.kind === 'ble' ? 9000 : 1200 });
   craft = !!id && !id.startsWith('error') && /fw-/.test(id);
   if (!craft) { state(`<b>${LINKS[link.kind]}</b> open`); log('connected; it did not answer ++id, so this is a plain terminal', 'i'); return; }
   if (!quiet) log(id);
@@ -472,7 +485,7 @@ function regLoad() {
   // the list of devices on Wi-Fi of earlier versions of this page
   const old = JSON.parse(localStorage.getItem('craft-devices') || 'null');
   if (old) {
-    for (const [name, d] of Object.entries(old)) r.devices[name] ||= { name, seen: d.seen, wifi: { ip: d.ip, local: d.local, web: d.web } };
+    for (const [name, d] of Object.entries(old)) r.devices[name] ||= { name, first: d.seen, seen: d.seen, wifi: { ip: d.ip, local: d.local, web: d.web } };
     localStorage.removeItem('craft-devices');
     localStorage.setItem(REG_KEY, JSON.stringify(r));
   }
@@ -511,19 +524,22 @@ async function learn(id) {
     const u = usbId(link.port.getInfo());
     patch.usb = { id: u };
     // a board of this kind answered as a Hardcraft device: boards of this kind are asked by themselves from now on
-    if (u && !reg.usb.includes(u)) reg.usb.push(u);
+    if (u && !reg.usb.includes(u) && !NEVER_ASK(link.port.getInfo())) reg.usb.push(u);
   }
   if (link.kind === 'ble' && link.device.name) patch.ble = { name: link.device.name };
   const key = regPut(id, patch);
   if (link.kind === 'usb') { portKey.set(link.port, key); here.add(link.port); }
   showDevices();
 }
-// Boards asked without a click: a kind that answered before, or a Pico (Raspberry Pi's vendor id, not its debug probe
-// and not its boot ROM). Not a SEGGER J-Link's serial port: the same probe often serves other firmware.
+// Boards asked without a click: a Pico running hello (2e8a:000a, the Pico SDK's serial port, which hello in C and in
+// Rust use), and kinds of board that answered before. Never a debug probe's serial port (a Pico debug probe, a
+// SEGGER J-Link), which leads to whatever is wired to it, nor Raspberry Pi's other devices (a Linux board's gadget
+// port is a login prompt).
+const NEVER_ASK = (i) => i.usbVendorId === 0x1366 || (i.usbVendorId === 0x2e8a && i.usbProductId !== 0x000a);
 function askable(port) {
   const i = port.getInfo(), u = usbId(i);
-  if (!u || i.usbVendorId === 0x1366) return false;
-  return reg.usb.includes(u) || (i.usbVendorId === 0x2e8a && i.usbProductId !== 0x000c && !BOOT_PID[i.usbProductId]);
+  if (!u || NEVER_ASK(i)) return false;
+  return u === '2e8a:000a' || reg.usb.includes(u);
 }
 const here = new Set();   // ports plugged in now
 let bootsel = null;       // a Pico in BOOTSEL that this browser may reach: { device, chip }
@@ -621,8 +637,13 @@ function showDevices() {
   $('devlist').replaceChildren(...(bootsel ? [bootselCard()] : []), ...rows.map(([k, d]) => {
     const nick = el('input', { className: 'nick', value: d.nick || '', placeholder: d.name, title: 'A name of your own', spellcheck: false });
     nick.onchange = () => { d.nick = nick.value.trim(); regSave(); };
-    const go = el('button', { textContent: connected === k ? 'Connected' : 'Connect', disabled: connected === k || busy });
+    const onBle = link && link.kind === 'ble' && d.ble && link.device.name === d.ble.name;
+    const go = el('button', { textContent: connected === k || onBle ? 'Connected' : 'Connect', disabled: connected === k || onBle || busy });
     go.onclick = () => connectDevice(k);
+    // the same device over Bluetooth, also when it is plugged in
+    const bt = d.ble && navigator.bluetooth && !(link && link.kind === 'ble' && link.device.name === d.ble.name)
+      ? el('button', { textContent: 'Bluetooth', title: `Connect to ${d.ble.name} over Bluetooth`, disabled: busy }) : null;
+    if (bt) bt.onclick = async () => { if (link) await disconnect(); connectBle(d.ble.name); };
     const x = el('button', { className: 'x', textContent: '×', title: 'Forget this device' });
     x.onclick = () => { if (confirm(`Forget ${d.nick || d.name}?`)) { delete reg.devices[k]; regSave(); } };
     const type = d.module ? el('a', { href: `https://modulecraft.hardcraft.ai/modules/${d.module}/`, target: '_blank', textContent: d.board || d.module })
@@ -635,8 +656,8 @@ function showDevices() {
     use.onchange = () => { d.use = use.value; regSave(); };
     const note = el('input', { className: 'nick', value: d.note || '', placeholder: 'who, what for', style: 'font-weight: 400; font-size: 13px' });
     note.onchange = () => { d.note = note.value.trim(); regSave(); };
-    return el('li', { className: 'dev' + (connected === k ? ' on' : '') },
-      el('div', { className: 'top' }, el('span', { className: 'dot' + (plugged.has(k) ? ' here' : ''), title: plugged.has(k) ? 'plugged in' : '' }), nick, go, x),
+    return el('li', { className: 'dev' + (connected === k || onBle ? ' on' : '') },
+      el('div', { className: 'top' }, el('span', { className: 'dot' + (plugged.has(k) ? ' here' : ''), title: plugged.has(k) ? 'plugged in' : '' }), nick, go, ...(bt ? [bt] : []), x),
       el('div', { className: 'row' }, `${d.name} · `, type, d.fw ? ` · ${d.fw}` : ''),
       el('div', { className: 'row' }, ways.join(' · ') + (ways.length && wifi ? ' · ' : ''), ...(wifi ? ['Wi-Fi ', wifi] : [])),
       el('div', { className: 'top', style: 'margin-top: 4px' }, use, note),
@@ -1376,14 +1397,22 @@ if (!$('codebtn').hidden && !serving) {
 state('not connected');
 // A board plugged in: asked who it is, and connected to when nothing else is
 if ('serial' in navigator && !serving) {
-  navigator.serial.addEventListener('connect', async (e) => {
-    const port = e.target; here.add(port);
-    if (link || busy || !askable(port)) return showDevices();
-    await new Promise((ok) => setTimeout(ok, 400));   // a board just plugged in starts its USB first
-    if (link || busy) return showDevices();
+  // Only while this page is in front: a program on the computer (an update from a terminal) restarting the board
+  // keeps its port. Otherwise the board waits until the page is looked at again.
+  let waiting = null;
+  const plugged = async (port) => {
+    if (link || busy || !askable(port) || !here.has(port)) return showDevices();
+    if (!document.hasFocus()) { waiting = port; return showDevices(); }
+    waiting = null;
     log('a board was plugged in: connecting', 'i');
     await connectPort(port);
+  };
+  navigator.serial.addEventListener('connect', async (e) => {
+    here.add(e.target);
+    await new Promise((ok) => setTimeout(ok, 400));   // a board just plugged in starts its USB first
+    await plugged(e.target);
   });
+  window.addEventListener('focus', () => { if (waiting) plugged(waiting); });
   navigator.serial.addEventListener('disconnect', (e) => { here.delete(e.target); showDevices(); });
 }
 // A Pico going into BOOTSEL or out of it (WebUSB tells of devices this browser may reach)

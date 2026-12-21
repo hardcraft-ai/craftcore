@@ -13,6 +13,8 @@
 #![no_std]
 #![no_main]
 
+mod radio_spi;
+
 use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
@@ -25,10 +27,9 @@ use craftcore_boot::layout::RP2040_2M as LAYOUT;
 use craftcore_boot::{BootSlots, Part};
 use craftcore_store::{Fault, Random, Seal, Store};
 use cyw43::JoinOptions;
-use cyw43_pio::{PioSpi, DEFAULT_CLOCK_DIVIDER};
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
-use embassy_futures::select::{select, select3, select4, Either3, Either4};
+use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
 use embassy_net::tcp::{State, TcpSocket};
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{IpAddress, IpEndpoint, Ipv4Address, Stack, StackResources};
@@ -113,8 +114,6 @@ static WS_NEWEST: Watch<M, u32, WEB_TASKS> = Watch::new();
 static BLE_IN: Pipe<M, 512> = Pipe::new();
 static BLE_OUT: Pipe<M, 1024> = Pipe::new();
 static BLE_NEW: AtomicBool = AtomicBool::new(false);
-/// A bond made in a pairing, for the main loop to keep in the settings
-static BOND: Signal<M, [u8; BOND_LEN]> = Signal::new();
 /// How Bluetooth is, for `++ble`
 static BLE_STATE: Mutex<M, Cell<Str<80>>> = Mutex::new(Cell::new(Str::new()));
 fn set_ble(args: core::fmt::Arguments) {
@@ -122,8 +121,21 @@ fn set_ble(args: core::fmt::Arguments) {
     let _ = s.write_fmt(args);
     BLE_STATE.lock(|c| c.set(s));
 }
-/// Bonds kept, and requests the attribute server refused for want of security (the last one's code)
-static BLE_BONDS: AtomicU32 = AtomicU32::new(0);
+/// The Bluetooth link is encrypted: its lines are trusted as USB's are
+static BLE_SECURE: AtomicBool = AtomicBool::new(false);
+/// A line from Bluetooth is being taken: a refusal for want of trust asks the computer to pair
+static FROM_BLE: AtomicBool = AtomicBool::new(false);
+static ASK_SECURITY: Signal<M, ()> = Signal::new();
+/// The words of a refusal over Bluetooth before pairing, which it starts
+fn refuse_unpaired(reply: &mut Reply<'_>, what: &str) -> bool {
+    if !FROM_BLE.load(Ordering::Relaxed) {
+        return false;
+    }
+    ASK_SECURITY.signal(());
+    let _ = writeln!(reply, "error: {what} over Bluetooth needs an encrypted link: accept the pairing on the computer, then send it again");
+    true
+}
+/// Requests the attribute server refused for want of security (the last one's code)
 static BLE_REFUSED: AtomicU32 = AtomicU32::new(0);
 /// The network's name, for `++wifi` and Bluetooth's Status
 static SSID: Mutex<M, Cell<Str<32>>> = Mutex::new(Cell::new(Str::new()));
@@ -173,7 +185,7 @@ impl Platform for Board<'_> {
         if reply.trusted() {
             reply.text("ok, the Pico's drive comes up in a moment\n");
             self.bootsel = true;
-        } else {
+        } else if !refuse_unpaired(reply, "BOOTSEL") {
             reply.text("error: over USB or Bluetooth only\n");
         }
         true
@@ -232,7 +244,9 @@ impl Hello<'_> {
     async fn wifi(&mut self, a: Option<&str>, reply: &mut Reply<'_>) {
         if let Some(a) = a {
             if !reply.trusted() {
-                reply.text("error: Wi-Fi settings can only be changed over USB or Bluetooth\n");
+                if !refuse_unpaired(reply, "changing Wi-Fi") {
+                    reply.text("error: Wi-Fi settings can only be changed over USB or Bluetooth\n");
+                }
                 return;
             }
             let n = if a == "off" { Network { ssid: Str::new(), pass: Str::new() } } else { parse_wifi(a) };
@@ -299,9 +313,8 @@ impl Device for Hello<'_> {
             let r = BLE_REFUSED.load(Ordering::Relaxed);
             let _ = writeln!(
                 reply,
-                "ble {}; {} bonds kept, {} requests refused (last 0x{:02x})",
+                "ble {}; {} requests refused (last 0x{:02x})",
                 BLE_STATE.lock(|c| c.get()).as_str(),
-                BLE_BONDS.load(Ordering::Relaxed),
                 r >> 8,
                 r & 0xff
             );
@@ -372,7 +385,7 @@ fn bootsel() -> ! {
 
 // ---- Tasks ----
 
-type Radio = cyw43::Runner<'static, cyw43::SpiBus<Output<'static>, PioSpi<'static, PIO0, 0>>>;
+type Radio = cyw43::Runner<'static, cyw43::SpiBus<Output<'static>, radio_spi::RadioSpi<'static, PIO0, 0>>>;
 
 #[embassy_executor::task]
 async fn radio_task(runner: Radio) -> ! {
@@ -735,62 +748,6 @@ async fn websocket(socket: &mut TcpSocket<'_>) {
 
 // ---- Bluetooth ----
 
-/// A bond in the settings: the phone's address, the long-term key, its identity resolving key (a phone that changes its
-/// address is known by it) and the security level
-const BOND_LEN: usize = 6 + 16 + 1 + 16 + 1;
-/// Bonds kept, the newest first: a phone beyond these pairs again
-const BONDS: usize = 3;
-
-fn bond_to_bytes(b: &BondInformation) -> [u8; BOND_LEN] {
-    let mut out = [0u8; BOND_LEN];
-    out[..6].copy_from_slice(b.identity.bd_addr.raw());
-    out[6..22].copy_from_slice(&b.ltk.to_le_bytes());
-    if let Some(irk) = b.identity.irk {
-        out[22] = 1;
-        out[23..39].copy_from_slice(&irk.0.to_le_bytes());
-    }
-    out[39] = match b.security_level {
-        SecurityLevel::NoEncryption => 0,
-        SecurityLevel::Encrypted => 1,
-        SecurityLevel::EncryptedAuthenticated => 2,
-    };
-    out
-}
-
-fn bond_from_bytes(d: &[u8; BOND_LEN]) -> Option<BondInformation> {
-    let addr: [u8; 6] = d[..6].try_into().ok()?;
-    let irk = (d[22] == 1).then(|| IdentityResolvingKey(u128::from_le_bytes(d[23..39].try_into().unwrap())));
-    let level = match d[39] {
-        1 => SecurityLevel::Encrypted,
-        2 => SecurityLevel::EncryptedAuthenticated,
-        _ => return None,
-    };
-    Some(BondInformation::new(
-        Identity { bd_addr: BdAddr::new(addr), irk },
-        LongTermKey::from_le_bytes(d[6..22].try_into().ok()?),
-        level,
-        true,
-    ))
-}
-
-/// Puts a new bond first among those kept, sealed as the Wi-Fi password is: the key would let a listener read the link
-async fn keep_bond(hello: &mut Hello<'_>, bond: &[u8; BOND_LEN]) {
-    let Some(store) = hello.store.as_mut() else { return };
-    let mut all = [0u8; BOND_LEN * BONDS];
-    all[..BOND_LEN].copy_from_slice(bond);
-    let mut n = 1;
-    if let Ok(Some(kept)) = store.get_sealed(&hello.seal, "bonds").await {
-        for old in kept.as_chunks::<BOND_LEN>().0 {
-            if n < BONDS && old[..6] != bond[..6] {
-                all[n * BOND_LEN..(n + 1) * BOND_LEN].copy_from_slice(old);
-                n += 1;
-            }
-        }
-    }
-    let _ = store.set_sealed(&mut hello.seal, "bonds", &all[..n * BOND_LEN]).await;
-    all.fill(0);
-}
-
 /// The line protocol's service, the same as the C firmware's: Command takes a line (every write ends one) and only on
 /// an encrypted link, Response sends the replies, Status is the Wi-Fi line
 // The gatt macros borrow the field types where clippy would not
@@ -808,7 +765,7 @@ mod gatt {
 
     #[gatt_service(uuid = "b72b0001-ce61-48a9-8a39-81a476335192")]
     pub struct CraftService {
-        #[characteristic(uuid = "b72b0002-ce61-48a9-8a39-81a476335192", write, write_without_response, permissions(encrypted))]
+        #[characteristic(uuid = "b72b0002-ce61-48a9-8a39-81a476335192", write, write_without_response)]
         pub command: heapless::Vec<u8, 244>,
         #[characteristic(uuid = "b72b0003-ce61-48a9-8a39-81a476335192", notify)]
         pub response: heapless::Vec<u8, 244>,
@@ -828,22 +785,16 @@ async fn ble_task(
     name: &'static str,
     title: &'static str,
     host: Str<32>,
-    bonds: [u8; BOND_LEN * BONDS],
-    bonds_len: usize,
 ) -> ! {
     let controller: ExternalController<_, 10> = ExternalController::new(bt);
     let mut resources: HostResources<DefaultPacketPool, 1, 4> = HostResources::new();
     let stack = trouble_host::new(controller, &mut resources)
         .set_random_address(Address::random(addr))
         .set_random_generator_seed(&mut RoscRng);
-    // LE Secure Connections, "just works": no display or keypad on the board. The link is encrypted with an ECDH key,
-    // so a passive listener cannot read a Wi-Fi password written to it
+    // LE Secure Connections, "just works": no display or keypad on the board. Pairing is asked for only when a trusted
+    // command comes (Wi-Fi settings, BOOTSEL); the link is then encrypted with an ECDH key, so a passive listener
+    // cannot read a Wi-Fi password written to it
     stack.set_io_capabilities(IoCapabilities::NoInputNoOutput);
-    for b in bonds[..bonds_len].as_chunks::<BOND_LEN>().0.iter().filter_map(bond_from_bytes) {
-        if stack.add_bond_information(b).is_ok() {
-            BLE_BONDS.fetch_add(1, Ordering::Relaxed);
-        }
-    }
     let Host { mut peripheral, mut runner, .. } = stack.build();
     let Ok(server) = Server::new_with_config(GapConfig::Peripheral(PeripheralConfig {
         name,
@@ -885,10 +836,13 @@ async fn ble_task(
             set_ble(format_args!("advertising"));
             let Ok(conn) = advertiser.accept().await else { continue };
             let Ok(conn) = conn.with_attribute_server(&server) else { continue };
-            let _ = conn.raw().set_bondable(true);
-            // The board asks for encryption at once: a computer asks to pair only on some errors, not on all
-            let asked = conn.raw().request_security();
-            set_ble(format_args!("connected, security {}", if asked.is_ok() { "asked" } else { "not asked" }));
+            // No bonds: a computer that changes its address (macOS does at a restart) would come back with a key the
+            // board cannot match, and the link would never open. Each connection pairs afresh (about 4 s).
+            let _ = conn.raw().set_bondable(false);
+            // Not encrypted until something needs it (Wi-Fi settings, BOOTSEL): a computer asks its user to confirm
+            // every pairing, and a console that only reads should not ask
+            BLE_SECURE.store(false, Ordering::Relaxed);
+            set_ble(format_args!("connected"));
             BLE_OUT.clear();
             BLE_NEW.store(true, Ordering::Relaxed);
             select(ble_events(&server, &conn, host.as_str()), ble_replies(&server, &conn)).await;
@@ -912,15 +866,13 @@ async fn ble_events(server: &Server<'_>, conn: &GattConnection<'_, '_, DefaultPa
     loop {
         match conn.next().await {
             GattConnectionEvent::Disconnected { reason } => {
+                BLE_SECURE.store(false, Ordering::Relaxed);
                 set_ble(format_args!("advertising, last link ended: {reason:?}"));
                 return;
             }
-            GattConnectionEvent::PairingComplete { security_level, bond } => {
-                set_ble(format_args!("connected, {security_level:?}, {}", if bond.is_some() { "bonded" } else { "not bonded" }));
-                if let Some(bond) = bond {
-                    BLE_BONDS.fetch_add(1, Ordering::Relaxed);
-                    BOND.signal(bond_to_bytes(&bond));
-                }
+            GattConnectionEvent::PairingComplete { security_level, .. } => {
+                BLE_SECURE.store(security_level != SecurityLevel::NoEncryption, Ordering::Relaxed);
+                set_ble(format_args!("connected, {security_level:?}"))
             }
             GattConnectionEvent::PairingFailed(e) => set_ble(format_args!("connected, pairing failed: {e:?}")),
             GattConnectionEvent::Gatt { event } => {
@@ -975,8 +927,21 @@ fn security_code(conn: &GattConnection<'_, '_, DefaultPacketPool>) -> u8 {
 /// The replies, as notifications as long as the connection's packets allow
 async fn ble_replies(server: &Server<'_>, conn: &GattConnection<'_, '_, DefaultPacketPool>) {
     let mut buf = [0u8; 512];
+    ASK_SECURITY.reset();
     loop {
-        let n = BLE_OUT.read(&mut buf).await;
+        let n = match select(BLE_OUT.read(&mut buf), ASK_SECURITY.wait()).await {
+            Either::First(n) => n,
+            Either::Second(()) => {
+                // A trusted command came over a plain link: the computer asks its user to accept the pairing
+                if !BLE_SECURE.load(Ordering::Relaxed) {
+                    match conn.raw().request_security() {
+                        Ok(()) => set_ble(format_args!("connected, pairing asked")),
+                        Err(e) => set_ble(format_args!("connected, pairing not asked: {e:?}")),
+                    }
+                }
+                continue;
+            }
+        };
         let max = (conn.raw().att_mtu() as usize).saturating_sub(3).clamp(20, 244);
         for piece in buf[..n].chunks(max) {
             let v = heapless::Vec::from_slice(piece).unwrap_or_default();
@@ -1006,17 +971,13 @@ async fn main(spawner: Spawner) {
     let mut store: Option<Store<_, 192>> = Store::new(Part::new(&flash, LAYOUT.settings, &feed)).ok();
     let seal = Seal::new(&uid, "hello wifi", ChipRandom);
     let (mut blink_ms, mut network) = (0, None);
-    let (mut bonds, mut bonds_len) = ([0u8; BOND_LEN * BONDS], 0);
     if let Some(store) = store.as_mut() {
         blink_ms = store.get_u32("blink").await.ok().flatten().unwrap_or(0);
         if let Ok(Some(kept)) = store.get_sealed(&seal, "wifi").await {
             network = network_from(kept);
         }
-        if let Ok(Some(kept)) = store.get_sealed(&seal, "bonds").await {
-            let n = kept.len().min(bonds.len());
-            bonds[..n].copy_from_slice(&kept[..n]);
-            bonds_len = n;
-        }
+        // bonds kept by 0.3.x: not used any more
+        let _ = store.remove("bonds").await;
     }
 
     // The radio: on an SPI of its own made by a PIO, and its firmware loaded at every start
@@ -1026,10 +987,10 @@ async fn main(spawner: Spawner) {
     let nvram = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/nvram_rp2040.bin"));
     let btfw = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0_btfw.bin"));
     let mut pio = Pio::new(p.PIO0, Irqs);
-    let spi = PioSpi::new(
+    let spi = radio_spi::RadioSpi::new(
         &mut pio.common,
         pio.sm0,
-        DEFAULT_CLOCK_DIVIDER,
+        2,
         pio.irq0,
         Output::new(p.PIN_25, Level::High),
         p.PIN_24,
@@ -1082,11 +1043,11 @@ async fn main(spawner: Spawner) {
         let _ = write!(n, "{}", craft.ble_name());
         n
     });
-    // a random static address of the board's own, the same at every start, so that a bonded phone knows it again
+    // a random static address of the board's own, the same at every start
     let mut addr = [0u8; 6];
     addr.copy_from_slice(&uid[2..8]);
     addr[5] |= 0xc0;
-    spawner.spawn(ble_task(bt, addr, ble_name.as_str(), INFO.title, name, bonds, bonds_len).unwrap());
+    spawner.spawn(ble_task(bt, addr, ble_name.as_str(), INFO.title, name).unwrap());
     if let Some(n) = network {
         SSID.lock(|s| s.set(n.ssid));
         set_link(Link::Joining);
@@ -1115,8 +1076,8 @@ async fn main(spawner: Spawner) {
     let lines = async {
         let (mut usb_in, mut tcp_in, mut ws_in) =
             (Input::<512>::new(true), Input::<512>::new(false), Input::<512>::new(false));
-        // Bluetooth is trusted: its Command characteristic is written only on an encrypted link
-        let mut ble_in = Input::<512>::new(true);
+        // Bluetooth is trusted only once the link is encrypted (paired); before that it is taken as TCP is
+        let mut ble_in = Input::<512>::new(false);
         let mut out = Out { buf: [0; 1024], len: 0 };
         let (mut bytes, mut tcp_bytes, mut ws_bytes, mut ble_bytes) = ([0u8; PACKET], [0u8; 128], [0u8; 128], [0u8; 128]);
         let mut blink_at = Instant::now();
@@ -1136,9 +1097,6 @@ async fn main(spawner: Spawner) {
             let idle = Instant::now() + Duration::from_millis(500);
             let wake = if craft.device.blink_ms > 0 { blink_at.min(idle) } else { idle };
             let (mut to_tcp, mut to_ws, mut to_ble) = (false, false, false);
-            if let Some(bond) = BOND.try_take() {
-                keep_bond(&mut craft.device, &bond).await;
-            }
             match select4(
                 rx.read_packet(&mut bytes),
                 select3(TCP_IN.read(&mut tcp_bytes), WS_IN.read(&mut ws_bytes), BLE_IN.read(&mut ble_bytes)),
@@ -1155,11 +1113,14 @@ async fn main(spawner: Spawner) {
                 Either4::First(Err(_)) => Timer::after_millis(100).await,
                 Either4::Second(Either3::Third(n)) => {
                     if BLE_NEW.swap(false, Ordering::Relaxed) {
-                        ble_in = Input::new(true);
+                        ble_in = Input::new(false);
                     }
+                    ble_in.set_trusted(BLE_SECURE.load(Ordering::Relaxed));
+                    FROM_BLE.store(true, Ordering::Relaxed);
                     for &c in &ble_bytes[..n] {
                         craft.feed(&mut ble_in, c, &mut out).await;
                     }
+                    FROM_BLE.store(false, Ordering::Relaxed);
                     to_ble = true;
                 }
                 Either4::Second(Either3::Second(n)) => {

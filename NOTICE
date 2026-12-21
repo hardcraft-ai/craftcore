@@ -41,7 +41,7 @@ craftcore contains parts of them:
   and what it brings (each MIT or Apache-2.0): the same two, for sealed settings. embassy-rp and embassy-usb (each
   MIT or Apache-2.0) with what they bring, which is under MIT or Apache-2.0 too but for rp-pac and rp2040-boot2
   (BSD-3-Clause; the latter is the Pico SDK's second stage of start-up, the first 256 bytes of the bootloader):
-  rust/boot-rp2040 and rust/hello-pico. cyw43, cyw43-pio and embassy-net (each MIT or Apache-2.0), smoltcp and
+  rust/boot-rp2040 and rust/hello-pico. cyw43 and embassy-net (each MIT or Apache-2.0), smoltcp and
   managed (0BSD), static_cell and portable-atomic (MIT or Apache-2.0), trouble-host and bt-hci (each MIT or
   Apache-2.0), p256, aes, cmac, rand and rand_chacha of the RustCrypto and rust-random projects (each MIT or
   Apache-2.0), heapless (MIT or Apache-2.0): rust/hello-pico-w. The CYW43439's firmware, its Wi-Fi and Bluetooth
