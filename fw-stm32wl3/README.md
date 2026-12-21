@@ -81,7 +81,8 @@ state with carrier sense and the preamble detector running, and reads the noise 
 With the suites (0.1.1, through an ST-LINK on another computer, reached with ssh): `health.tc` 7 of 7; of
 `endurance.tc`, 100 restarts each answering again with `++up` at 102 to 119 ms, the radio started after 20
 restarts hearing -102 to -108 dBm each time, and 5000 lines of 48 bytes back whole (median 14 ms, slowest 115 ms
-through ssh).
+through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered, no restart of
+its own.
 
 Not tested yet: the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power
