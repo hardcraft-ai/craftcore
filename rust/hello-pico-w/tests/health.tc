@@ -1,0 +1,84 @@
+# hello on a Pico W, in Rust: does a board that runs it do everything it says it does?
+#
+# Every way in is tried once: USB, Wi-Fi with TCP, mDNS, UDP and the web page, and Bluetooth as the board sees it.
+# Quick enough for every push on a bench with the board plugged in and its Wi-Fi set up (provision.tc sets it).
+#
+#   testcraft run health.tc --set serial=E66428C51F256422
+#
+# serial: the board's USB serial number, which is its flash chip's unique id and the name in ++id.
+
+suite         hello-pico-w health
+tests         hello-pico-w
+board         Raspberry Pi Pico W
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and README
+requirements  rust/hello-pico-w/README.md: the commands and what the board answers
+
+input         serial
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the board: its own id first, from the USB serial number
+    dev.attach     ${serial}
+    unit           ${serial}
+    ${id} =        dev.identity
+    record         version    ${id.version}
+
+# The board names itself with the id the USB serial number has, and runs this firmware.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.serial}      == ${serial}
+    check          ${id.firmware}    == fw-rust-pico-w
+    ${fw} =        dev.firmware
+    check          ${fw.settled}     == true             # not on trial (which goes back at the next restart), not reverted
+
+# Lines over USB come back whole. A changed line points to the USB stack or the line protocol.
+test  USB lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms           # a line is answered within a few ms
+
+# The board is on its network. Not up points to the radio, its firmware or the network settings.
+test  Wi-Fi up  [commit]
+    ${w} =         dev.wait_wifi     30
+    log            ${w.states}
+    check          ${w.seconds}      <= 30 s
+
+# Lines over TCP come back whole and quickly.
+test  TCP lines  [commit]
+    ${e} =         dev.tcp_echo      200    48
+    check          ${e.wrong}        == 0
+    check          ${e.median_ms}    <= 50 ms            # first runs: median 5 to 7 ms on a home network
+
+# The board answers to its name on the network.
+test  mDNS name  [commit]
+    ${r} =         dev.resolve
+    ${w} =         dev.wifi
+    check          ${r.address}      == ${w.address}
+    check          ${r.ms}           <= 1000 ms
+
+# A datagram ++id finds it, sent to its address and to the network's broadcast address.
+test  UDP id  [commit]
+    ${u} =         dev.udp_id
+    should-contain  ${u.reply}       ${serial}
+    ${b} =         dev.udp_id        broadcast=true
+    should-contain  ${b.reply}       ${serial}
+
+# The board serves the console page.
+test  Web page  [commit]
+    ${h} =         dev.http          /
+    check          ${h.status}       == 200
+    check          ${h.bytes}        >= 20000 B          # the console page, gzipped, is 22 to 28 kB
+    ${x} =         dev.http          /nothing-here
+    check          ${x.status}       == 404
+
+# Bluetooth is running: advertising, or a computer is connected.
+test  Bluetooth  [commit]
+    ${b} =         dev.ble
+    log            ${b.line}
+    check          ${b.state}        != off
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

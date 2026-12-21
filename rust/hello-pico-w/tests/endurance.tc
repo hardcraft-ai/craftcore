@@ -1,0 +1,66 @@
+# hello on a Pico W, in Rust: does it keep working, start after start and hour after hour?
+#
+# Restarts the board again and again and measures how long it takes to be on its network; sends lines by the
+# thousand over USB and TCP; watches it for an hour. What a single run of health.tc cannot show: the join that
+# fails one start in twenty, the DHCP answer that is lost, the timer that never runs out.
+#
+#   testcraft run endurance.tc --stage nightly --set serial=E66428C51F256422 --set bootrom=E0C9125B0D9B
+#
+# serial: the board's USB serial number. bootrom: the USB serial number of its boot ROM's drive (BOOTSEL), which
+# is not the board's own: with it a board that ended in BOOTSEL is brought back, and the test says why it went.
+#
+# A supply cut is not here yet: it needs a hub that switches each port's power (HubCraft).
+
+suite         hello-pico-w endurance
+tests         hello-pico-w
+board         Raspberry Pi Pico W
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and the restart series of 0.5.x
+requirements  rust/hello-pico-w/README.md: Things to know, Tested
+
+input         serial  bootrom
+library       dev       testcraft py dev:Device
+
+setup
+    dev.attach     ${serial}    ${bootrom}
+    unit           ${serial}
+    ${id} =        dev.identity
+    record         version    ${id.version}
+    dev.wait_wifi  60
+
+# A restart, and the board back on its network. A failed join is tried again after 1, 2 and 5 s and a join that
+# never ends is given up after 15 s, so even a start that needs both is up in about 25 s.
+test  Restart  [nightly]  repeat 50
+    ${r} =         dev.restart       30
+    check          ${r.seconds}      <= 10 s             # USB back: 2 to 4 s in the first runs
+    ${w} =         dev.wait_wifi     60
+    log            ${w.states}
+    check          ${w.seconds}      <= 25 s             # 4 to 6 s mostly; 9 to 11 s after a failed join, 20 s after one that never ended
+    check          ${w.tries}        <= 3
+
+# Many lines over USB: none changed, none lost.
+test  USB lines, many  [nightly]
+    ${e} =         dev.echo          5000    64
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 500 ms
+
+# Many lines over TCP: none changed, none lost.
+test  TCP lines, many  [nightly]
+    ${e} =         dev.tcp_echo      5000    64
+    check          ${e.wrong}        == 0
+    check          ${e.median_ms}    <= 50 ms
+    # a frame lost on the air costs a TCP retransmission, about a second: 284 ms and 1020 ms in the first two runs
+    check          ${e.slowest_ms}   <= 3000 ms
+
+# An hour of watching: USB and TCP every 10 s, and the network up all the time.
+test  An hour  [burn-in]
+    ${s} =         dev.soak          60    10
+    log            ${s.first_failure}
+    check          ${s.usb_failed}   == 0
+    check          ${s.tcp_failed}   == 0
+    check          ${s.wifi_down}    == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
