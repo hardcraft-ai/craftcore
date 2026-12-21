@@ -38,6 +38,18 @@ test  Restart  [nightly]  repeat 50
     check          ${w.seconds}      <= 25 s             # 4 to 6 s mostly; 9 to 11 s after a failed join, 20 s after one that never ended
     check          ${w.tries}        <= 3
 
+# A panic restarts the program, and only the third in a row goes to BOOTSEL: two panics on purpose, each followed
+# by a restart, and the board back on its network. (One start in 200 panicked while the radio's firmware loaded.)
+test  After panics  [nightly]
+    ${p} =         dev.panic         30
+    check          ${p.seconds}      <= 10 s             # 2 s in the first runs
+    should-contain  ${p.last}        1 in a row, then a restart
+    ${p} =         dev.panic         30
+    should-contain  ${p.last}        2 in a row, then a restart
+    ${r} =         dev.restart       30
+    ${w} =         dev.wait_wifi     60
+    check          ${w.seconds}      <= 25 s
+
 # Many lines over USB: none changed, none lost.
 test  USB lines, many  [nightly]
     ${e} =         dev.echo          5000    64

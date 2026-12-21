@@ -243,21 +243,35 @@ class Device:
         """`++rst`, then waits for the device to answer again. Returns the seconds it took and what `++id` said.
         A device that went to its boot ROM's drive instead is brought back (with `bootrom` given) and the step
         fails with what `++last` then says."""
-        self._send("++rst")
-        path = self.path
+        return self._gone_and_back("++rst", wait)
+
+    def panic(self, wait=30.0):
+        """`++panic`: the program panics on purpose. Returns the seconds until it answered again and what `++last`
+        said then: a restart for the first two in a row, BOOTSEL for the third (which fails, as `restart`)."""
+        r = self._gone_and_back("++panic", wait)
+        r["last"] = self.last()
+        return r
+
+    def _gone_and_back(self, command, wait):
+        self._send(command)
+        path = self.path or self.port()
         self.close()
         t0 = time.time()
         # The device has restarted once its port has gone: before that, it is still the one that was asked
         while os.path.exists(path):
             if time.time() - t0 > 5.0:
-                raise RuntimeError(f"++rst: the device did not restart, {path} stayed")
-            time.sleep(0.05)
+                raise RuntimeError(f"{command}: the device did not restart, {path} stayed")
+            time.sleep(0.02)
+        # The same port comes back under the same name, on the same USB socket: watching for it is quicker than
+        # asking the system for the serial number again
+        while not os.path.exists(path) and time.time() - t0 < min(wait, 10.0):
+            time.sleep(0.02)
         try:
-            self._open(wait=wait)
+            self._open(wait=max(1.0, wait - (time.time() - t0)))
             ident = self.identity()
         except (OSError, RuntimeError, TimeoutError) as e:
             self.close()
-            raise RuntimeError(self._lost(f"not back in {wait:.0f} s after ++rst ({e})"))
+            raise RuntimeError(self._lost(f"not back in {wait:.0f} s after {command} ({e})"))
         return {"seconds": round(time.time() - t0, 1), "identity": ident["line"]}
 
     def _send(self, line):
@@ -305,13 +319,15 @@ class Device:
     def wait_wifi(self, wait=60.0):
         """Waits for the network to be up. Returns the seconds, the address, the joins tried and every state the
         device went through on the way (with the seconds when it was first seen)."""
-        t0, seen, w = time.time(), [], None
+        t0, seen, w, tries = time.time(), [], None, 1
         while time.time() - t0 < wait:
             w = self.wifi()
+            # the line that says `up` does not say the try: the most any line on the way said
+            tries = max(tries, w["tries"])
             if not seen or seen[-1][1] != w["line"]:
                 seen.append((round(time.time() - t0, 1), w["line"]))
             if w["state"] == "up":
-                return {"seconds": round(time.time() - t0, 1), "address": w["address"], "tries": w["tries"],
+                return {"seconds": round(time.time() - t0, 1), "address": w["address"], "tries": tries,
                         "states": [f"{t} s {l}" for t, l in seen]}
             time.sleep(0.5)
         raise RuntimeError(f"Wi-Fi not up in {wait:.0f} s: " + " | ".join(f"{t} s {l}" for t, l in seen))
@@ -409,20 +425,28 @@ class Device:
         return {"address": addr, "ms": round((time.time() - t0) * 1000, 1)}
 
     def udp_id(self, port=5025, broadcast=False):
-        """A datagram `++id` to the device (or to the network's broadcast address) and the answer to it."""
+        """A datagram `++id` to the device (or to the network's broadcast address) and the answer to it. A datagram
+        lost on the air is not sent again by anything, broadcasts least of all: up to three are sent, a second
+        apart, and `sends` says how many it took."""
         if not self.address:
             self.wifi()
         to = self.address.rsplit(".", 1)[0] + ".255" if broadcast else self.address
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.settimeout(3.0)
         try:
-            t0 = time.time()
-            s.sendto(b"++id\n", (to, port))
-            while True:
-                data, frm = s.recvfrom(1024)
-                if frm[0] == self.address:
-                    return {"reply": data.decode(errors="replace").strip(), "ms": round((time.time() - t0) * 1000, 1)}
+            for sends in (1, 2, 3):
+                t0 = time.time()
+                s.sendto(b"++id\n", (to, port))
+                try:
+                    while True:
+                        s.settimeout(max(0.01, 1.0 - (time.time() - t0)))
+                        data, frm = s.recvfrom(1024)
+                        if frm[0] == self.address:
+                            return {"reply": data.decode(errors="replace").strip(),
+                                    "ms": round((time.time() - t0) * 1000, 1), "sends": sends}
+                except socket.timeout:
+                    pass
+            raise TimeoutError(f"no answer to ++id from {self.address} ({to}), 3 datagrams a second apart")
         finally:
             s.close()
 

@@ -10,6 +10,8 @@ it. Besides what every craftcore device answers:
 | `++blink [ms]` | blink the LED every ms milliseconds; 0 stops. Remembered over a restart and a firmware update |
 | `++bootsel` | restart into the Pico's own USB drive (BOOTSEL) |
 | `++ble` | how Bluetooth is: advertising, connected and how secure, requests refused for want of encryption |
+| `++last` | why the start before ended: a panic (when, at which step of the start, how many in a row) or a way to BOOTSEL |
+| `++panic` | a panic on purpose, for tests (USB and Bluetooth only) |
 | any other line | answered with `hello, ` and the line |
 
 A datagram `++id` to UDP port 5025, sent to the network's broadcast address, is answered with the `++id` line: one
@@ -200,10 +202,27 @@ Restarts in a row (`++rst`, then `++wifi` every 0.5 s until `up`), on a WPA2 mes
 | 0.5.8 | 100 | 100 | 28.4 s | joins given up after 15 s: twice, up at 20 s; one BOOTSEL (start 51), not one of the program's own |
 | 0.5.9 | 100 | 100 | 20.4 s | 7 joins failed with status 1 (up in 9 to 12 s), 1 never ended (up at 20 s); no BOOTSEL; in a later series of 50 (endurance.tc), BOOTSEL at the 10th |
 | 0.5.10 | 50 | 50 | 9.4 s | endurance.tc: USB back in 3.1 to 4.0 s, up in 2.8 s (median), every join the first try |
+| 0.5.10 | 200 | 199 | 18.6 s | once a DHCP answer lost (up at 18.6 s); start 149 a panic while the radio's firmware loaded, then BOOTSEL |
+| 0.5.13 | 200 | 198 | 56.7 s | two panics while the radio's firmware loaded, each followed by a restart and up; joins that never ended far more often than before, twice not up in 60 s |
+
+The joins of 0.5.13's series did worse than 0.5.10's of the afternoon, so the two were tried in turn the same
+evening, 40 restarts each, twice: up in 4.2 s (median) for both, more than one try in 7 and 10 starts of 40 (0.5.10)
+and 11 and 8 (0.5.13), not up in 60 s twice for each. The network, not the program: how a join fares changes with
+the time of day on the same mesh. A join that never ends is left and tried again; after one, later joins often
+fail the same way for a while, then one goes through (up at 36 to 57 s, 3 to 5 tries).
 
 0.5.8 and 0.5.9 kept the reason for `++last` in the watchdog's second scratch register, which the boot ROM's way
 to its drive overwrites with its own arguments: after a plain `++bootsel`, 0.5.9 said "no BOOTSEL of its own". So
 the BOOTSEL of 0.5.8 could have been the program's own after all. 0.5.10 keeps the reason in the third and fourth
-registers, and `++last` names `++bootsel` after one. Its first series of 50 had no BOOTSEL to name.
+registers, and `++last` names `++bootsel` after one.
+
+A series of 200 restarts on 0.5.10 found the BOOTSEL: at start 149 the program panicked 0.8 s after the start,
+while the radio's firmware was being loaded (one of the radio driver's checks of what the radio answered), and a
+panic went to BOOTSEL. From 0.5.11 a panic restarts the program, and only the third in a row (each within a minute
+of its start) goes to BOOTSEL, where a program that cannot start can be put right. The restart is the watchdog's,
+the whole chip with USB, as `++rst`: the port is back in 2 s. Tried with `++panic`: twice a restart, the third
+BOOTSEL, and the next panic after that a restart again (0.5.12 still counted on from the BOOTSEL, fixed in 0.5.13).
+Which check of the radio driver failed is not known: keeping a panic's place costs 35 kB of flash, which is not
+there.
 
 Not tested yet: a client connected over TCP while the network goes.
