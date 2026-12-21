@@ -164,4 +164,9 @@ request was not sent: `++ble` now says why when that happens); accepted, `++ble`
 sent again was taken, and the board joined the network. 100 lines more over the encrypted link with Wi-Fi up, all
 unchanged, and `++id` over TCP at the same time.
 
-Not tested yet: a network that goes away and comes back.
+A network that goes away and comes back, 0.5.1 on a phone's hotspot, the status read every 2 s over USB: the
+hotspot turned off, `failed` (the link was seen down), then `network not found` every 10 s; turned on again, the
+next try joined, `no address yet` for 2 s and `up` with the same address 4 s after the network was found again,
+without a restart. The first join to the hotspot found no network either, and the try 10 s later joined.
+
+Not tested yet: a supply cut, a client connected over TCP while the network goes.
