@@ -88,7 +88,8 @@ enum Link {
     Joining,
     NotFound,
     WrongPassword,
-    Failed,
+    /// The join failed with the radio's status code, or (`LINK_LOST`) the link went down after it
+    Failed(u8),
     NoAddress,
     Up([u8; 4]),
 }
@@ -96,6 +97,10 @@ enum Link {
 static NETWORK: Signal<M, Network> = Signal::new();
 static LED: Signal<M, bool> = Signal::new();
 static LINK: Mutex<M, Cell<Link>> = Mutex::new(Cell::new(Link::Off));
+/// `Link::Failed`'s code for a link that went down after joining
+const LINK_LOST: u8 = 0xff;
+/// Joins tried since the network was last up, said by `++wifi` while it is not
+static TRIES: AtomicU32 = AtomicU32::new(0);
 /// Bytes from the TCP client to the line protocol, and its replies back
 static TCP_IN: Pipe<M, 512> = Pipe::new();
 static TCP_OUT: Pipe<M, 1024> = Pipe::new();
@@ -288,18 +293,22 @@ fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result
             ip[3],
             if TCP_CLIENT.load(Ordering::Relaxed) { ", client connected" } else { "" }
         ),
-        l => write!(
-            out,
-            "wifi {}: {}",
-            ssid.as_str(),
+        l => {
+            write!(out, "wifi {}: ", ssid.as_str())?;
             match l {
-                Link::Joining => "joining",
-                Link::NotFound => "network not found",
-                Link::WrongPassword => "wrong password",
-                Link::NoAddress => "no address yet",
-                _ => "failed",
+                Link::Joining => write!(out, "joining"),
+                Link::NotFound => write!(out, "network not found"),
+                Link::WrongPassword => write!(out, "wrong password"),
+                Link::NoAddress => write!(out, "no address yet"),
+                Link::Failed(LINK_LOST) => write!(out, "failed, the link went down after joining"),
+                Link::Failed(status) => write!(out, "failed, the radio's join status {status}"),
+                Link::Off | Link::Up(_) => Ok(()),
+            }?;
+            match TRIES.load(Ordering::Relaxed) {
+                n @ 2.. => write!(out, " (try {n})"),
+                _ => Ok(()),
             }
-        ),
+        }
     }
 }
 
@@ -403,6 +412,11 @@ async fn net_task(mut runner: embassy_net::Runner<'static, cyw43::NetDriver<'sta
 async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) -> ! {
     let mut want: Option<Network> = None;
     let (mut joined, mut again, mut retry_at) = (false, false, Instant::now());
+    // The once-a-second look at the link has a deadline of its own: a timer made afresh at every turn of the loop
+    // never ran out while the LED blinked faster than that, and the link was then neither watched nor tried again
+    let mut tick = Instant::now();
+    // when the last join ended: the network stack sees the link up a moment after it, not at once
+    let mut joined_at = Instant::now();
     loop {
         if again {
             again = false;
@@ -413,9 +427,12 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
             match want {
                 Some(n) if !n.ssid.is_empty() => {
                     set_link(Link::Joining);
+                    TRIES.add(1, Ordering::Relaxed);
                     let options =
                         if n.pass.is_empty() { JoinOptions::new_open() } else { JoinOptions::new(n.pass.as_bytes()) };
-                    match control.join(n.ssid.as_str(), options).await {
+                    let result = control.join(n.ssid.as_str(), options).await;
+                    (tick, joined_at) = (Instant::now(), Instant::now());
+                    match result {
                         Ok(()) => {
                             joined = true;
                             // the radio passes multicast frames up only for addresses it is told: mDNS's group
@@ -426,7 +443,7 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
                             set_link(match e {
                                 cyw43::JoinError::NetworkNotFound => Link::NotFound,
                                 cyw43::JoinError::AuthenticationFailure => Link::WrongPassword,
-                                _ => Link::Failed,
+                                cyw43::JoinError::JoinFailure(status) => Link::Failed(status),
                             });
                             retry_at = Instant::now() + Duration::from_secs(10);
                         }
@@ -435,26 +452,33 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
                 _ => set_link(Link::Off),
             }
         }
-        match select3(LED.wait(), NETWORK.wait(), Timer::after_secs(1)).await {
+        match select3(LED.wait(), NETWORK.wait(), Timer::at(tick + Duration::from_secs(1))).await {
             Either3::First(on) => control.gpio_set(0, on).await,
             Either3::Second(n) => {
                 want = Some(n);
                 again = true;
             }
-            Either3::Third(()) => match link() {
-                Link::NoAddress | Link::Up(_) if !stack.is_link_up() => {
-                    retry_at = Instant::now() + Duration::from_secs(10);
-                    set_link(Link::Failed);
+            Either3::Third(()) => {
+                tick = Instant::now();
+                match link() {
+                    Link::NoAddress if !stack.is_link_up() && tick < joined_at + Duration::from_secs(5) => {}
+                    Link::NoAddress | Link::Up(_) if !stack.is_link_up() => {
+                        retry_at = Instant::now() + Duration::from_secs(10);
+                        set_link(Link::Failed(LINK_LOST));
+                    }
+                    Link::NoAddress | Link::Up(_) => {
+                        set_link(match stack.config_v4() {
+                            Some(c) => {
+                                TRIES.store(0, Ordering::Relaxed);
+                                Link::Up(c.address.address().octets())
+                            }
+                            None => Link::NoAddress,
+                        });
+                    }
+                    Link::NotFound | Link::WrongPassword | Link::Failed(_) => again = Instant::now() >= retry_at,
+                    Link::Off | Link::Joining => {}
                 }
-                Link::NoAddress | Link::Up(_) => {
-                    set_link(match stack.config_v4() {
-                        Some(c) => Link::Up(c.address.address().octets()),
-                        None => Link::NoAddress,
-                    });
-                }
-                Link::NotFound | Link::WrongPassword | Link::Failed => again = Instant::now() >= retry_at,
-                Link::Off | Link::Joining => {}
-            },
+            }
         }
     }
 }
