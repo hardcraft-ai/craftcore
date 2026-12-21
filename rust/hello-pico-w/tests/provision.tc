@@ -1,0 +1,80 @@
+# hello on a Pico W, in Rust: putting a board into use, and the test that says it is fit for it.
+#
+# The board has the update bootloader and hello on it (README "Build and install"). The run installs the
+# released firmware file, sets the board's network and then tries everything the board can be asked to do. A
+# board passes only on what was measured; a part that cannot be tried here is said so in its test.
+#
+#   CRAFT_WIFI_PASSWORD=... testcraft run provision.tc --stage production \
+#       --set serial=E66428C51F256422 --set firmware=hello-pico-w-0.5.9.fw --set version=0.5.9 \
+#       --set network="The network"
+#
+# The network's password comes from the environment, never as an input: inputs are kept in the report and the
+# history. The firmware file is a released one: a board in use runs a version that can be found again.
+
+suite         hello-pico-w provisioning
+tests         hello-pico-w
+board         Raspberry Pi Pico W
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and README
+requirements  rust/hello-pico-w/README.md: the commands, Bluetooth, the network
+
+input         serial  firmware  version  network
+library       dev       testcraft py dev:Device
+
+setup
+    dev.attach     ${serial}
+    unit           ${serial}
+
+# The released firmware goes on and is confirmed; the board then runs exactly that version.
+test  Firmware  [production]
+    ${i} =         dev.install       ${firmware}
+    check          ${i.version}      == ${version}
+    ${fw} =        dev.firmware
+    check          ${fw.settled}     == true
+    ${id} =        dev.identity
+    check          ${id.serial}      == ${serial}        # the name in ++id is the USB serial number: the flash chip's id
+
+# The board's network is set and it joins it.
+test  Network  [production]
+    dev.set_wifi_from  ${network}
+    ${w} =         dev.wait_wifi     60
+    log            ${w.states}
+    check          ${w.seconds}      <= 30 s
+
+# Every way in, once: lines over USB and TCP, the name by mDNS, the UDP answer, the web page.
+test  Ways in  [production]
+    ${e} =         dev.echo          100    48
+    check          ${e.wrong}        == 0
+    ${t} =         dev.tcp_echo      100    48
+    check          ${t.wrong}        == 0
+    ${r} =         dev.resolve
+    check          ${r.ms}           <= 1000 ms
+    ${u} =         dev.udp_id
+    should-contain  ${u.reply}       ${serial}
+    ${h} =         dev.http          /
+    check          ${h.status}       == 200
+
+# The board starts again by itself and is back on its network: the settings were kept.
+test  Restart  [production]
+    ${r} =         dev.restart       30
+    ${w} =         dev.wait_wifi     60
+    log            ${w.states}
+    check          ${w.seconds}      <= 25 s
+
+# Bluetooth runs. A computer connecting and pairing is not tried here: it needs a person to accept the pairing
+# (the console's Bluetooth button does it).
+test  Bluetooth  [production]
+    ${b} =         dev.ble
+    log            ${b.line}
+    check          ${b.state}        != off
+
+# The LED is the radio's: it cannot be seen from here. A camera on the bench, or the operator, would say it lit.
+test  LED  [production]
+    ${a} =         dev.ask           ++led 1
+    ${b} =         dev.ask           ++led 0
+    log            ${a}    ${b}
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

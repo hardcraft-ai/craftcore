@@ -99,6 +99,8 @@ static LED: Signal<M, bool> = Signal::new();
 static LINK: Mutex<M, Cell<Link>> = Mutex::new(Cell::new(Link::Off));
 /// `Link::Failed`'s code for a link that went down after joining
 const LINK_LOST: u8 = 0xff;
+/// `Link::Failed`'s code for a join that never ended
+const JOIN_TIMEOUT: u8 = 0xfe;
 /// Joins tried since the network was last up, said by `++wifi` while it is not
 static TRIES: AtomicU32 = AtomicU32::new(0);
 /// Bytes from the TCP client to the line protocol, and its replies back
@@ -301,6 +303,7 @@ fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result
                 Link::WrongPassword => write!(out, "wrong password"),
                 Link::NoAddress => write!(out, "no address yet"),
                 Link::Failed(LINK_LOST) => write!(out, "failed, the link went down after joining"),
+                Link::Failed(JOIN_TIMEOUT) => write!(out, "failed, the join did not end in 15 s"),
                 Link::Failed(status) => write!(out, "failed, the radio's join status {status}"),
                 Link::Off | Link::Up(_) => Ok(()),
             }?;
@@ -316,6 +319,18 @@ impl Device for Hello<'_> {
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if let Some(a) = is_cmd(line, "wifi") {
             self.wifi(a, reply).await;
+            return true;
+        }
+        if is_cmd(line, "last").is_some() {
+            let [why, ms] = LAST.lock(|c| c.get());
+            let step = STEPS.get((why & 0xff) as usize).copied().unwrap_or("?");
+            let _ = match why & 0xffff_0000 {
+                LAST_PANIC => writeln!(reply, "last start: a panic at {} ms, at {step}, then BOOTSEL", ms),
+                LAST_NO_USB => writeln!(reply, "last start: no computer took it in 15 s, then BOOTSEL"),
+                LAST_BAUD => writeln!(reply, "last start: the port set to {BOOTSEL_BAUD} baud, then BOOTSEL"),
+                LAST_ASKED => writeln!(reply, "last start: ++bootsel"),
+                _ => writeln!(reply, "last start: no BOOTSEL of its own"),
+            };
             return true;
         }
         if is_cmd(line, "ble").is_some() {
@@ -351,7 +366,7 @@ impl Device for Hello<'_> {
         reply.text("\n");
     }
     fn help(&self) -> &str {
-        "++blink [ms] (kept over a restart)\n++ble  how Bluetooth is\n"
+        "++blink [ms] (kept over a restart)\n++ble  how Bluetooth is\n++last  why the start before went to BOOTSEL\n"
     }
 }
 
@@ -385,7 +400,28 @@ impl embassy_usb::Handler for Seen<'_> {
     }
 }
 
-fn bootsel() -> ! {
+/// Why the program left for the boot ROM's drive, kept over that start in the watchdog's third and fourth scratch
+/// registers, and read back by `++last` after the next start: the reason with the step of the start it had reached,
+/// and the milliseconds since the start. Not the first two: the boot ROM's way to its drive writes its own two
+/// arguments there (tried: a reason kept in the second was gone after `++bootsel`), and the first is the
+/// bootloader's count of starts too
+const LAST_PANIC: u32 = 0xdead_0000;
+const LAST_NO_USB: u32 = 0x05b0_0000;
+const LAST_BAUD: u32 = 0x1200_0000;
+const LAST_ASKED: u32 = 0xa5ed_0000;
+static LAST: Mutex<M, Cell<[u32; 2]>> = Mutex::new(Cell::new([0; 2]));
+/// How far the start has come, for `++last`: 1 the radio's firmware loading, 2 its CLM, 3 the network's tasks,
+/// 4 Bluetooth's, 5 USB, 6 the main loop
+static STEP: AtomicU32 = AtomicU32::new(0);
+const STEPS: [&str; 7] = ["start", "radio firmware", "radio CLM", "network tasks", "Bluetooth", "USB", "main loop"];
+
+fn leave(reason: u32) -> ! {
+    let words = [reason | STEP.load(Ordering::Relaxed), Instant::now().as_millis() as u32];
+    for (i, w) in words.into_iter().enumerate() {
+        // SAFETY: the RP2040's watchdog at 0x4005_8000, its scratch registers 2 and 3 at 0x14 and 0x18: plain
+        // registers that nothing else uses at this point, the program is leaving
+        unsafe { core::ptr::write_volatile((0x4005_8014 + 4 * i) as *mut u32, w) };
+    }
     rom_data::reset_to_usb_boot(0, 0);
     loop {
         cortex_m::asm::nop();
@@ -430,8 +466,18 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
                     TRIES.add(1, Ordering::Relaxed);
                     let options =
                         if n.pass.is_empty() { JoinOptions::new_open() } else { JoinOptions::new(n.pass.as_bytes()) };
-                    let result = control.join(n.ssid.as_str(), options).await;
+                    // A join waits for the radio's events: once in sixty starts on the board tried the last never
+                    // came, and the join waited for ever
+                    let result = with_timeout(Duration::from_secs(15), control.join(n.ssid.as_str(), options)).await;
                     (tick, joined_at) = (Instant::now(), Instant::now());
+                    let result = match result {
+                        Ok(r) => r,
+                        Err(_) => {
+                            // the radio may hold half a join: it is left before the next
+                            joined = true;
+                            Err(cyw43::JoinError::JoinFailure(JOIN_TIMEOUT))
+                        }
+                    };
                     match result {
                         Ok(()) => {
                             joined = true;
@@ -440,12 +486,13 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
                             set_link(Link::NoAddress);
                         }
                         Err(e) => {
+                            let wrong = matches!(e, cyw43::JoinError::AuthenticationFailure);
                             set_link(match e {
                                 cyw43::JoinError::NetworkNotFound => Link::NotFound,
                                 cyw43::JoinError::AuthenticationFailure => Link::WrongPassword,
                                 cyw43::JoinError::JoinFailure(status) => Link::Failed(status),
                             });
-                            retry_at = Instant::now() + Duration::from_secs(10);
+                            retry_at = Instant::now() + if wrong { Duration::from_secs(10) } else { retry_after() };
                         }
                     }
                 }
@@ -463,7 +510,7 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
                 match link() {
                     Link::NoAddress if !stack.is_link_up() && tick < joined_at + Duration::from_secs(5) => {}
                     Link::NoAddress | Link::Up(_) if !stack.is_link_up() => {
-                        retry_at = Instant::now() + Duration::from_secs(10);
+                        retry_at = Instant::now() + retry_after();
                         set_link(Link::Failed(LINK_LOST));
                     }
                     Link::NoAddress | Link::Up(_) => {
@@ -481,6 +528,17 @@ async fn wifi_task(mut control: cyw43::Control<'static>, stack: Stack<'static>) 
             }
         }
     }
+}
+
+/// How long to wait before joining again. The first join after a start fails now and then (the radio's status 1,
+/// one start in five on the board tried) and the next goes through, so the first tries come soon, then every 10 s
+fn retry_after() -> Duration {
+    Duration::from_secs(match TRIES.load(Ordering::Relaxed) {
+        0 | 1 => 1,
+        2 => 2,
+        3 => 5,
+        _ => 10,
+    })
 }
 
 /// Waits for a client on the socket that listens. `accept` puts it to listen; when that wait was given up for
@@ -983,6 +1041,13 @@ async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
     // The bootloader started the watchdog; from here on it has four seconds
     let dog = RefCell::new(Watchdog::new(p.WATCHDOG));
+    {
+        let mut d = dog.borrow_mut();
+        LAST.lock(|c| c.set([d.get_scratch(2), d.get_scratch(3)]));
+        for i in 2..4 {
+            d.set_scratch(i, 0);
+        }
+    }
     dog.borrow_mut().start(DOG);
     let feed = || dog.borrow_mut().feed(DOG);
 
@@ -1022,6 +1087,7 @@ async fn main(spawner: Spawner) {
         dma::Channel::new(p.DMA_CH0, Irqs),
     );
     static RADIO: StaticCell<cyw43::State> = StaticCell::new();
+    STEP.store(1, Ordering::Relaxed);
     let (device, bt, mut control, runner) = cyw43::new_with_bluetooth(
         RADIO.init(cyw43::State::new()),
         Output::new(p.PIN_23, Level::Low),
@@ -1033,18 +1099,25 @@ async fn main(spawner: Spawner) {
     .await;
     spawner.spawn(radio_task(runner).unwrap());
     feed();
+    STEP.store(2, Ordering::Relaxed);
     control.init(clm).await;
     // Powered from USB: the radio stays awake, for answers without delay
     control.set_power_management(cyw43::PowerManagementMode::None).await;
     feed();
 
     static NET: StaticCell<StackResources<10>> = StaticCell::new();
+    // DHCP asks again after 2 s, not 10: the first DISCOVER after a join is lost now and then (one start in ten on
+    // the board tried), and the address then came 11 s after the join
+    let mut dhcp = embassy_net::DhcpConfig::default();
+    dhcp.retry_config.discover_timeout /= 5;
+    dhcp.retry_config.initial_request_timeout /= 2;
     let (stack, net_runner) = embassy_net::new(
         device,
-        embassy_net::Config::dhcpv4(Default::default()),
+        embassy_net::Config::dhcpv4(dhcp),
         NET.init(StackResources::new()),
         RoscRng.next_u64(),
     );
+    STEP.store(3, Ordering::Relaxed);
     spawner.spawn(net_task(net_runner).unwrap());
     spawner.spawn(wifi_task(control, stack).unwrap());
     spawner.spawn(tcp_task(stack).unwrap());
@@ -1071,6 +1144,7 @@ async fn main(spawner: Spawner) {
     let mut addr = [0u8; 6];
     addr.copy_from_slice(&uid[2..8]);
     addr[5] |= 0xc0;
+    STEP.store(4, Ordering::Relaxed);
     spawner.spawn(ble_task(bt, addr, ble_name.as_str(), INFO.title, name).unwrap());
     if let Some(n) = network {
         SSID.lock(|s| s.set(n.ssid));
@@ -1092,6 +1166,7 @@ async fn main(spawner: Spawner) {
     let mut handler = Seen(&seen);
     let mut builder =
         Builder::new(usb::Driver::new(p.USB, Irqs), config, &mut config_desc, &mut bos_desc, &mut [], &mut control_buf);
+    STEP.store(5, Ordering::Relaxed);
     builder.handler(&mut handler);
     let (mut tx, mut rx, usb_control) =
         CdcAcmClass::new(&mut builder, &mut state, PACKET as u16).split_with_control();
@@ -1105,6 +1180,7 @@ async fn main(spawner: Spawner) {
         let mut out = Out { buf: [0; 1024], len: 0 };
         let (mut bytes, mut tcp_bytes, mut ws_bytes, mut ble_bytes) = ([0u8; PACKET], [0u8; 128], [0u8; 128], [0u8; 128]);
         let mut blink_at = Instant::now();
+        STEP.store(6, Ordering::Relaxed);
         loop {
             feed();
             if craft.platform.update.poll(Instant::now().as_millis() as u32) {
@@ -1115,7 +1191,7 @@ async fn main(spawner: Spawner) {
             if seen.get() {
                 dog.borrow_mut().set_scratch(0, 0);
             } else if Instant::now().as_secs() >= 15 {
-                bootsel();
+                leave(LAST_NO_USB);
             }
             // Twice a second at least, whatever the blink period: the watchdog is fed here
             let idle = Instant::now() + Duration::from_millis(500);
@@ -1168,7 +1244,7 @@ async fn main(spawner: Spawner) {
                 Either4::Third(()) => {}
                 Either4::Fourth(()) => {
                     if rx.line_coding().data_rate() == BOOTSEL_BAUD {
-                        bootsel();
+                        leave(LAST_BAUD);
                     }
                 }
             }
@@ -1201,7 +1277,7 @@ async fn main(spawner: Spawner) {
             }
             if craft.platform.bootsel {
                 Timer::after_millis(100).await;
-                bootsel();
+                leave(LAST_ASKED);
             }
         }
     };
@@ -1211,7 +1287,7 @@ async fn main(spawner: Spawner) {
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     #[cfg(feature = "rescue")]
-    bootsel();
+    leave(LAST_PANIC);
     #[cfg(not(feature = "rescue"))]
     cortex_m::peripheral::SCB::sys_reset();
 }

@@ -104,13 +104,21 @@ with the target `pico_w_rust`.
   this was tried on, whichever firmware runs.
 - The LED is the radio chip's: `++led` and `++blink` go through it, so they work once the radio has started.
 - The radio stays awake (no power saving): the board is powered from USB, and answers come without delay.
-- A network not found, a wrong password or a lost link is tried again every ten seconds. While it is not up,
+- A network not found or a lost link is tried again after 1, 2 and 5 s, then every ten seconds; a wrong password
+  every ten seconds. A join that has not ended in 15 s is given up and the radio told to leave. DHCP asks again
+  after 2 s (smoltcp's own is 10 s). While it is not up,
   `++wifi` says why (the radio's status code when a join failed, or that the link went down after joining) and,
   from the second, which try it is.
 - The random bits of the seal's nonce and of the network stack come from the RP2040's ring oscillator, which is
   not a vetted random number generator. The RP2040 keeps no key away from someone holding the board: the seal keeps
   a flash copy from showing the password, no more.
 - `rescue` as in hello-pico.
+
+## Tests
+
+[tests/](tests) holds the TestCraft suites ([../../testing](../../testing)): `health.tc` (every way in once, at each
+push), `provision.tc` (putting a board into use) and `endurance.tc` (restarts, many lines, an hour). They are
+proofs of concept, written from the code; their limits come from the runs below.
 
 ## Tested
 
@@ -180,5 +188,22 @@ failed after the cut stayed `failed`. (Without the cut, a joined board kept its 
 address yet` for ever.) From 0.5.4 the look at the link has its own deadline, starting when a join ends, and a link
 not yet up in the first 5 s after a join is not taken as lost. 0.5.4 with `++blink 100`: `up` 3 s after a restart,
 and after the USB cable was pulled and put back, up again with the name found by mDNS, TCP and the page answering.
+
+Restarts in a row (`++rst`, then `++wifi` every 0.5 s until `up`), on a WPA2 mesh network:
+
+| version | starts | up | the slowest | what showed |
+|---|---|---|---|---|
+| 0.5.4 | 20 | 20 | 18.4 s | the first join failed with the radio's status 1 in 4 starts; the next, 10 s later, joined |
+| 0.5.5 | 40 | 40 | 19.1 s | the joins tried again after 1 s; twice the address came 11 s after the join (the first DHCP request lost) |
+| 0.5.6 | 17 | 17 | 9.0 s | DHCP asking again after 2 s; the 18th start ended in BOOTSEL, why is not known (0.5.7 says it in `++last`) |
+| 0.5.7 | 60 | 59 | 9.6 s | one join never ended: `joining` for the 60 s watched |
+| 0.5.8 | 100 | 100 | 28.4 s | joins given up after 15 s: twice, up at 20 s; one BOOTSEL (start 51), not one of the program's own |
+| 0.5.9 | 100 | 100 | 20.4 s | 7 joins failed with status 1 (up in 9 to 12 s), 1 never ended (up at 20 s); no BOOTSEL; in a later series of 50 (endurance.tc), BOOTSEL at the 10th |
+| 0.5.10 | 50 | 50 | 9.4 s | endurance.tc: USB back in 3.1 to 4.0 s, up in 2.8 s (median), every join the first try |
+
+0.5.8 and 0.5.9 kept the reason for `++last` in the watchdog's second scratch register, which the boot ROM's way
+to its drive overwrites with its own arguments: after a plain `++bootsel`, 0.5.9 said "no BOOTSEL of its own". So
+the BOOTSEL of 0.5.8 could have been the program's own after all. 0.5.10 keeps the reason in the third and fourth
+registers, and `++last` names `++bootsel` after one. Its first series of 50 had no BOOTSEL to name.
 
 Not tested yet: a client connected over TCP while the network goes.
