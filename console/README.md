@@ -68,7 +68,10 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   once per board. Only boards that are surely Hardcraft devices are asked without a click: a Pico (not its debug
   probe, not its boot ROM) and kinds of board that have answered before; never a J-Link's serial port, which other
   firmware uses too. **Connect** on a device takes USB when it is plugged in, else Bluetooth, else its page on
-  Wi-Fi. The list can be saved to a file and loaded on another computer. A shared, lasting list of devices belongs
+  Wi-Fi. A Pico in BOOTSEL that the browser may reach (WebUSB, allowed once through **Install**) gets a card of its
+  own with hello for each kind of board in one click; the boot ROM's USB serial number is not the device's own, so a
+  device sent into BOOTSEL from the console is remembered by it and named there, its own kind of board first. The
+  list can be saved to a file and loaded on another computer. A shared, lasting list of devices belongs
   to the IDE, not here.
 - **Code:** an editor with hello's `main.c`. **Build** compiles it in the browser with clang and links it with lld
   (one WebAssembly program, [webcc.js](webcc.js) running it in a worker on files in memory) against the rest of the

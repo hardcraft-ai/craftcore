@@ -155,7 +155,7 @@
           <a href="fw/hello-tiny2040.uf2" download>Tiny 2040</a>
         </div>
         <span class="muted">The Pico restarts by itself and runs <i>hello</i>.</span></li>
-      <li>Press <b>Connect USB</b> above and choose the Pico (<i>Hardcraft hello</i>, or a port named usbmodem / ttyACM / COM).</li>
+      <li>It connects by itself. The first time, press <b>Add a USB device</b> (on the right) and choose the Pico (<i>Hardcraft hello</i>, or a port named usbmodem / ttyACM / COM): from then on it is found when plugged in.</li>
       <li>Try <code>++temp</code>, <code>++blink 200</code>, <code>++watch 1000</code>, <code>++pin 15 up</code> and <code>++pin 15</code>, or just type <code>hi</code>.</li>
     </ol>
     <p class="muted">Nothing is installed: the file is the Pico's whole program, and the browser talks to its USB port.
@@ -168,7 +168,7 @@
         <div class="row"><button class="primary" id="installesp" title="Writes hello through the loader in the chip's ROM (Web Serial)">Install on an ESP32</button>
           <span id="esppick" class="row" hidden></span></div>
         <span class="muted">If the board does not answer, hold <b>BOOT</b>, press and let go of <b>RESET</b>, let go of <b>BOOT</b>, and press Install again.</span></li>
-      <li>Press <b>Connect USB</b> and choose the same port. With Wi-Fi settings stored, it is on your network as well.</li>
+      <li>Press <b>Add a USB device</b> (on the right) and choose the same port: from then on it connects by itself when plugged in. With Wi-Fi settings stored, it is on your network as well.</li>
     </ol>
 
     <h2>Or with a Microchip Curiosity Nano</h2>
@@ -526,6 +526,47 @@ function askable(port) {
   return reg.usb.includes(u) || (i.usbVendorId === 0x2e8a && i.usbProductId !== 0x000c && !BOOT_PID[i.usbProductId]);
 }
 const here = new Set();   // ports plugged in now
+let bootsel = null;       // a Pico in BOOTSEL that this browser may reach: { device, chip }
+// The boot ROM's USB serial number is not the device's own: the device sent into BOOTSEL from here is the next one
+// to appear there, and keeps that number to be known by it from then on
+let toBoot = null;
+function goingToBootsel() {
+  const k = link && link.kind === 'usb' ? portKey.get(link.port) : null;
+  if (k) toBoot = { key: k, at: performance.now() };
+}
+const PICO_BOARDS = { rp2040: [['pico', 'Pico'], ['pico_w', 'Pico W'], ['tiny2040', 'Tiny 2040']], rp2350: [['pico2', 'Pico 2'], ['pico2_w', 'Pico 2 W']] };
+async function checkBootsel() {
+  bootsel = navigator.usb && !serving ? await allowedBootsel().catch(() => null) : null;
+  if (bootsel && toBoot && performance.now() - toBoot.at < 30000 && reg.devices[toBoot.key]) {
+    const sn = bootsel.device.serialNumber;
+    for (const d of Object.values(reg.devices)) if (d.boot === sn) delete d.boot;
+    reg.devices[toBoot.key].boot = sn; toBoot = null; regSave();
+  }
+  showDevices();
+}
+// A card for the Pico in BOOTSEL: hello onto it in one click. A board sent there from here before is named, and its
+// kind offered first.
+function bootselCard() {
+  const { device, chip } = bootsel;
+  const known = Object.values(reg.devices).find((d) => d.boot && d.boot === device.serialNumber);
+  const boards = [...PICO_BOARDS[chip]];
+  // the longest board name the target starts with: pico_w_rust is a Pico W, not a Pico
+  const fits = (b) => known && known.target && (known.target === b || known.target.startsWith(b + '_'));
+  const best = boards.filter(([b]) => fits(b)).sort(([a], [b]) => b.length - a.length)[0];
+  if (best) boards.unshift(...boards.splice(boards.indexOf(best), 1));
+  const title = known ? `${known.nick || known.name} is in BOOTSEL` : `A ${chip === 'rp2040' ? 'Pico' : 'Pico 2'} in BOOTSEL`;
+  const what = known ? 'Its program is not running: install hello on it (that takes the place of what it had)'
+                     : `Install hello on it: ${chip === 'rp2040' ? 'a Pico W has a metal can by the antenna' : 'a Pico 2 W has a metal can by the antenna'}`;
+  return el('li', { className: 'dev on' },
+    el('div', { className: 'top' }, el('span', { className: 'dot here' }), el('b', { textContent: title })),
+    el('div', { className: 'row' }, what),
+    el('div', { className: 'top', style: 'margin-top: 6px; flex-wrap: wrap' }, ...boards.map(([b, name], i) => {
+      const go = el('button', { textContent: `hello for the ${name}`, className: i === 0 && best ? 'primary' : '', disabled: busy });
+      go.onclick = async () => { await installHello(device, chip, b, name); checkBootsel(); };
+      return go;
+    })),
+    el('div', { className: 'row' }, `boot ROM serial ${device.serialNumber}`));
+}
 // Asks one port who it is, and closes it again. The device's key, or null.
 async function identify(port) {
   if (link || busy) return null;
@@ -550,6 +591,7 @@ async function findDevices(quietly = false) {
     const k = await identify(p);
     if (k) found.push(k);
   }
+  await checkBootsel();
   if (!quietly) log(found.length ? `found ${found.length}: ` + found.map((k) => reg.devices[k].nick || reg.devices[k].name).join(', ')
                                  : 'no Hardcraft device on USB that this browser may reach: Add a USB device', 'i');
   showDevices();
@@ -575,8 +617,8 @@ function showDevices() {
   const rows = all.filter(([k, d]) => !show || (show === 'here' ? plugged.has(k) : (d.use || '') === show));
   $('devices').hidden = false;
   $('devcount').textContent = all.length ? `(${all.length}${plugged.size ? `, ${plugged.size} plugged in` : ''})` : '';
-  $('devhint').textContent = all.length ? '' : 'Plug a board in and press Add a USB device, or connect one over Bluetooth: it is kept here, in this browser.';
-  $('devlist').replaceChildren(...rows.map(([k, d]) => {
+  $('devhint').textContent = all.length || bootsel ? '' : 'Plug a board in and press Add a USB device, or connect one over Bluetooth: it is kept here, in this browser.';
+  $('devlist').replaceChildren(...(bootsel ? [bootselCard()] : []), ...rows.map(([k, d]) => {
     const nick = el('input', { className: 'nick', value: d.nick || '', placeholder: d.name, title: 'A name of your own', spellcheck: false });
     nick.onchange = () => { d.nick = nick.value.trim(); regSave(); };
     const go = el('button', { textContent: connected === k ? 'Connected' : 'Connect', disabled: connected === k || busy });
@@ -643,6 +685,7 @@ async function send(line) {
   log('> ' + line, 's');
   history.push(line); if (history.length > 200) history.shift();
   localStorage.setItem('craft-console-history', JSON.stringify(history)); back = history.length;
+  if (/^\+\+bootsel\b/.test(line)) goingToBootsel();
   try { await link.write(line + '\n'); } catch (e) { log(e.message, 'e'); }
 }
 $('send').onsubmit = (ev) => { ev.preventDefault(); const l = $('line').value; $('line').value = ''; if (link) send(l.trim()); };
@@ -655,6 +698,7 @@ $('line').onkeydown = (ev) => {
 // A Pico on USB (Pico SDK's USB serial) restarts into its drive when its port is opened at 1200 baud and closed.
 async function toBootsel(quiet = false) {
   const port = link.port;
+  goingToBootsel();
   if (craft) { const r = await ask('++bootsel', { wait: 800 }); if (r && r.startsWith('ok')) { await disconnect(); if (!quiet) log('the Pico restarts as a drive: drop a .uf2 file on it', 'i'); return; } }
   await disconnect();
   try { await port.open({ baudRate: 1200 }); await new Promise((r) => setTimeout(r, 100)); await port.close(); if (!quiet) log('asked for the drive (1200 baud): it appears in a moment if the device runs the Pico SDK', 'i'); }
@@ -782,7 +826,7 @@ async function install(device, chip, uf2, what) {
     log(`installing ${what} on the ${chip.toUpperCase()}…`, 'i');
     const t0 = performance.now();
     const { kb } = await writeUf2(device, chip, uf2, (f) => (bar.value = f));
-    log(`written and checked: ${kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The Pico restarts with it; press Connect USB.`, 'i');
+    log(`written and checked: ${kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The Pico restarts with it` + afterInstall(), 'i');
   } catch (e) {
     log('install: ' + e.message + (/access|claim|security/i.test(e.message) ? ' (on Windows this needs a driver for the Pico\'s boot interface: drop the file on the drive instead)' : ''), 'e');
   } finally { busy = false; bar.style.display = 'none'; }
@@ -791,21 +835,26 @@ async function install(device, chip, uf2, what) {
 $('install').onclick = async () => {
   try {
     const { device, chip } = await bootselDevice();
+    checkBootsel();
     const boards = chip === 'rp2040' ? [['pico', 'Pico'], ['pico_w', 'Pico W'], ['tiny2040', 'Tiny 2040']] : [['pico2', 'Pico 2'], ['pico2_w', 'Pico 2 W']];
     log(`a ${chip === 'rp2040' ? 'Pico, Pico W or Tiny 2040' : 'Pico 2 or Pico 2 W'} in BOOTSEL: which is it? (a W has a metal can by the antenna)`, 'i');
     $('pick').replaceChildren(...boards.map(([b, name]) => {
       const el = document.createElement('button'); el.textContent = name;
-      el.onclick = async () => {
-        $('pick').hidden = true;
-        const r = await fetch(`fw/hello-${b}.uf2`);
-        if (!r.ok) return log(`fw/hello-${b}.uf2: ${r.status}`, 'e');
-        await install(device, chip, new Uint8Array(await r.arrayBuffer()), `hello for the ${name}`);
-      };
+      el.onclick = () => { $('pick').hidden = true; installHello(device, chip, b, name); };
       return el;
     }));
     $('pick').hidden = false;
   } catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
+async function installHello(device, chip, b, name) {
+  const r = await fetch(`fw/hello-${b}.uf2`);
+  if (!r.ok) return log(`fw/hello-${b}.uf2: ${r.status}`, 'e');
+  await install(device, chip, new Uint8Array(await r.arrayBuffer()), `hello for the ${name}`);
+}
+// What happens after an installation: a board this browser may reach connects by itself
+function afterInstall() {
+  return link ? '.' : '; it connects by itself when this browser may reach it (the first time: Add a USB device, on the right).';
+}
 $('installfile').onclick = () => $('uf2file').click();
 $('uf2file').onchange = async () => {
   const file = $('uf2file').files[0]; $('uf2file').value = '';
@@ -854,7 +903,7 @@ async function installEsp(image) {
     bar.style.display = 'block'; bar.value = 0;
     const w = await e.write(img, (f) => (bar.value = f));
     await e.run();
-    log(`written and checked: ${w.written} of ${w.pieces} pieces changed, ${w.kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The board starts the program; press Connect USB.`, 'i');
+    log(`written and checked: ${w.written} of ${w.pieces} pieces changed, ${w.kb} kB in ${((performance.now() - t0) / 1000).toFixed(1)} s. The board starts the program` + afterInstall(), 'i');
   } catch (x) {
     if (x.name !== 'NotFoundError') log('install: ' + x.message, 'e');
   } finally { if (e) await e.close(); busy = false; bar.style.display = 'none'; }
@@ -1337,6 +1386,8 @@ if ('serial' in navigator && !serving) {
   });
   navigator.serial.addEventListener('disconnect', (e) => { here.delete(e.target); showDevices(); });
 }
+// A Pico going into BOOTSEL or out of it (WebUSB tells of devices this browser may reach)
+if (navigator.usb && !serving) for (const ev of ['connect', 'disconnect']) navigator.usb.addEventListener(ev, () => setTimeout(checkBootsel, 300));
 
 // Opening the page: the boards plugged in are asked who they are; one alone is connected to
 if (!serving) findDevices(true).then(async (found) => {
