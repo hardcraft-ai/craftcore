@@ -18,7 +18,7 @@ use core::fmt::Write as _;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 
 use craftcore::fw::Update;
-use craftcore::mdns::{self, Host, To};
+use craftcore::mdns::{self, Host as MdnsHost, To};
 use craftcore::web::{self, Event, Frames, Request};
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
@@ -28,7 +28,7 @@ use cyw43::JoinOptions;
 use cyw43_pio::{PioSpi, DEFAULT_CLOCK_DIVIDER};
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
-use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
+use embassy_futures::select::{select, select3, select4, Either3, Either4};
 use embassy_net::tcp::{State, TcpSocket};
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{IpAddress, IpEndpoint, Ipv4Address, Stack, StackResources};
@@ -44,6 +44,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Watch;
+use trouble_host::prelude::*;
 use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embassy_usb::class::cdc_acm::{self, CdcAcmClass};
 use embassy_usb::Builder;
@@ -107,6 +108,25 @@ static WS_NEW: AtomicBool = AtomicBool::new(false);
 static WS_GEN: AtomicU32 = AtomicU32::new(0);
 /// The newest client's number, watched by the older one: it goes at once, before it can take the new one's replies
 static WS_NEWEST: Watch<M, u32, WEB_TASKS> = Watch::new();
+
+/// The same for Bluetooth: a write to the Command characteristic, and the replies sent as notifications
+static BLE_IN: Pipe<M, 512> = Pipe::new();
+static BLE_OUT: Pipe<M, 1024> = Pipe::new();
+static BLE_NEW: AtomicBool = AtomicBool::new(false);
+/// A bond made in a pairing, for the main loop to keep in the settings
+static BOND: Signal<M, [u8; BOND_LEN]> = Signal::new();
+/// How Bluetooth is, for `++ble`
+static BLE_STATE: Mutex<M, Cell<Str<80>>> = Mutex::new(Cell::new(Str::new()));
+fn set_ble(args: core::fmt::Arguments) {
+    let mut s = Str::<80>::new();
+    let _ = s.write_fmt(args);
+    BLE_STATE.lock(|c| c.set(s));
+}
+/// Bonds kept, and requests the attribute server refused for want of security (the last one's code)
+static BLE_BONDS: AtomicU32 = AtomicU32::new(0);
+static BLE_REFUSED: AtomicU32 = AtomicU32::new(0);
+/// The network's name, for `++wifi` and Bluetooth's Status
+static SSID: Mutex<M, Cell<Str<32>>> = Mutex::new(Cell::new(Str::new()));
 
 /// The console page, gzipped by build.rs from console/index.html
 static PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/page.html.gz"));
@@ -182,8 +202,6 @@ struct Hello<'a> {
     store: Option<Store<Part<'a, PicoFlash>, 192>>,
     /// Seals the network's name and password: the key is made from this board's id
     seal: Seal<ChipRandom>,
-    /// The network's name, for `++wifi`
-    ssid: Str<32>,
     /// The device's own name on the network, without `.local`
     name: Str<32>,
 }
@@ -232,37 +250,42 @@ impl Hello<'_> {
                 reply.text("error: could not store the network settings\n");
                 return;
             }
-            self.ssid = n.ssid;
+            SSID.lock(|s| s.set(n.ssid));
             set_link(if n.ssid.is_empty() { Link::Off } else { Link::Joining });
             NETWORK.signal(n);
         }
-        let _ = match link() {
-            Link::Off => writeln!(reply, "wifi off"),
-            Link::Up(ip) => writeln!(
-                reply,
-                "wifi {}: up, {}.{}.{}.{} port {PORT} ({}.local), console http://{}.local/{}",
-                self.ssid.as_str(),
-                ip[0],
-                ip[1],
-                ip[2],
-                ip[3],
-                self.name.as_str(),
-                self.name.as_str(),
-                if TCP_CLIENT.load(Ordering::Relaxed) { ", client connected" } else { "" }
-            ),
-            l => writeln!(
-                reply,
-                "wifi {}: {}",
-                self.ssid.as_str(),
-                match l {
-                    Link::Joining => "joining",
-                    Link::NotFound => "network not found",
-                    Link::WrongPassword => "wrong password",
-                    Link::NoAddress => "no address yet",
-                    _ => "failed",
-                }
-            ),
-        };
+        let _ = wifi_status(reply, self.name.as_str());
+        let _ = writeln!(reply);
+    }
+}
+
+/// How the Wi-Fi link is, in one line without its end: `++wifi`'s answer and Bluetooth's Status
+fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result {
+    let ssid = SSID.lock(|s| s.get());
+    match link() {
+        Link::Off => write!(out, "wifi off"),
+        Link::Up(ip) => write!(
+            out,
+            "wifi {}: up, {}.{}.{}.{} port {PORT} ({name}.local), console http://{name}.local/{}",
+            ssid.as_str(),
+            ip[0],
+            ip[1],
+            ip[2],
+            ip[3],
+            if TCP_CLIENT.load(Ordering::Relaxed) { ", client connected" } else { "" }
+        ),
+        l => write!(
+            out,
+            "wifi {}: {}",
+            ssid.as_str(),
+            match l {
+                Link::Joining => "joining",
+                Link::NotFound => "network not found",
+                Link::WrongPassword => "wrong password",
+                Link::NoAddress => "no address yet",
+                _ => "failed",
+            }
+        ),
     }
 }
 
@@ -270,6 +293,18 @@ impl Device for Hello<'_> {
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if let Some(a) = is_cmd(line, "wifi") {
             self.wifi(a, reply).await;
+            return true;
+        }
+        if is_cmd(line, "ble").is_some() {
+            let r = BLE_REFUSED.load(Ordering::Relaxed);
+            let _ = writeln!(
+                reply,
+                "ble {}; {} bonds kept, {} requests refused (last 0x{:02x})",
+                BLE_STATE.lock(|c| c.get()).as_str(),
+                BLE_BONDS.load(Ordering::Relaxed),
+                r >> 8,
+                r & 0xff
+            );
             return true;
         }
         let Some(a) = is_cmd(line, "blink") else { return false };
@@ -294,7 +329,7 @@ impl Device for Hello<'_> {
         reply.text("\n");
     }
     fn help(&self) -> &str {
-        "++blink [ms] (kept over a restart)\n"
+        "++blink [ms] (kept over a restart)\n++ble  how Bluetooth is\n"
     }
 }
 
@@ -536,7 +571,7 @@ async fn mdns_task(stack: Stack<'static>, name: Str<32>) -> ! {
             Timer::after_secs(1).await;
             continue;
         };
-        let host = Host { name: name.as_str(), addr: a, service: None, port: PORT };
+        let host = MdnsHost { name: name.as_str(), addr: a, service: None, port: PORT };
         if announce > 0 {
             announce -= 1;
             if let Some(n) = host.announce(&mut out) {
@@ -698,6 +733,260 @@ async fn websocket(socket: &mut TcpSocket<'_>) {
     }
 }
 
+// ---- Bluetooth ----
+
+/// A bond in the settings: the phone's address, the long-term key, its identity resolving key (a phone that changes its
+/// address is known by it) and the security level
+const BOND_LEN: usize = 6 + 16 + 1 + 16 + 1;
+/// Bonds kept, the newest first: a phone beyond these pairs again
+const BONDS: usize = 3;
+
+fn bond_to_bytes(b: &BondInformation) -> [u8; BOND_LEN] {
+    let mut out = [0u8; BOND_LEN];
+    out[..6].copy_from_slice(b.identity.bd_addr.raw());
+    out[6..22].copy_from_slice(&b.ltk.to_le_bytes());
+    if let Some(irk) = b.identity.irk {
+        out[22] = 1;
+        out[23..39].copy_from_slice(&irk.0.to_le_bytes());
+    }
+    out[39] = match b.security_level {
+        SecurityLevel::NoEncryption => 0,
+        SecurityLevel::Encrypted => 1,
+        SecurityLevel::EncryptedAuthenticated => 2,
+    };
+    out
+}
+
+fn bond_from_bytes(d: &[u8; BOND_LEN]) -> Option<BondInformation> {
+    let addr: [u8; 6] = d[..6].try_into().ok()?;
+    let irk = (d[22] == 1).then(|| IdentityResolvingKey(u128::from_le_bytes(d[23..39].try_into().unwrap())));
+    let level = match d[39] {
+        1 => SecurityLevel::Encrypted,
+        2 => SecurityLevel::EncryptedAuthenticated,
+        _ => return None,
+    };
+    Some(BondInformation::new(
+        Identity { bd_addr: BdAddr::new(addr), irk },
+        LongTermKey::from_le_bytes(d[6..22].try_into().ok()?),
+        level,
+        true,
+    ))
+}
+
+/// Puts a new bond first among those kept, sealed as the Wi-Fi password is: the key would let a listener read the link
+async fn keep_bond(hello: &mut Hello<'_>, bond: &[u8; BOND_LEN]) {
+    let Some(store) = hello.store.as_mut() else { return };
+    let mut all = [0u8; BOND_LEN * BONDS];
+    all[..BOND_LEN].copy_from_slice(bond);
+    let mut n = 1;
+    if let Ok(Some(kept)) = store.get_sealed(&hello.seal, "bonds").await {
+        for old in kept.as_chunks::<BOND_LEN>().0 {
+            if n < BONDS && old[..6] != bond[..6] {
+                all[n * BOND_LEN..(n + 1) * BOND_LEN].copy_from_slice(old);
+                n += 1;
+            }
+        }
+    }
+    let _ = store.set_sealed(&mut hello.seal, "bonds", &all[..n * BOND_LEN]).await;
+    all.fill(0);
+}
+
+/// The line protocol's service, the same as the C firmware's: Command takes a line (every write ends one) and only on
+/// an encrypted link, Response sends the replies, Status is the Wi-Fi line
+// The gatt macros borrow the field types where clippy would not
+#[allow(clippy::needless_borrows_for_generic_args)]
+mod gatt {
+    // trouble-host 0.6 and its macros are on embassy-sync 0.7, the rest of the program on 0.8: the macros name
+    // `embassy_sync`, which here is 0.7
+    use embassy_sync_07 as embassy_sync;
+    use trouble_host::prelude::*;
+
+    #[gatt_server]
+    pub struct Server {
+        pub craft: CraftService,
+    }
+
+    #[gatt_service(uuid = "b72b0001-ce61-48a9-8a39-81a476335192")]
+    pub struct CraftService {
+        #[characteristic(uuid = "b72b0002-ce61-48a9-8a39-81a476335192", write, write_without_response, permissions(encrypted))]
+        pub command: heapless::Vec<u8, 244>,
+        #[characteristic(uuid = "b72b0003-ce61-48a9-8a39-81a476335192", notify)]
+        pub response: heapless::Vec<u8, 244>,
+        #[characteristic(uuid = "b72b0005-ce61-48a9-8a39-81a476335192", read)]
+        pub status: heapless::Vec<u8, 160>,
+    }
+}
+use gatt::Server;
+
+const SERVICE_UUID: [u8; 16] =
+    [0x92, 0x51, 0x33, 0x76, 0xa4, 0x81, 0x39, 0x8a, 0xa9, 0x48, 0x61, 0xce, 0x01, 0x00, 0x2b, 0xb7];
+
+#[embassy_executor::task]
+async fn ble_task(
+    bt: cyw43::bluetooth::BtDriver<'static>,
+    addr: [u8; 6],
+    name: &'static str,
+    title: &'static str,
+    host: Str<32>,
+    bonds: [u8; BOND_LEN * BONDS],
+    bonds_len: usize,
+) -> ! {
+    let controller: ExternalController<_, 10> = ExternalController::new(bt);
+    let mut resources: HostResources<DefaultPacketPool, 1, 4> = HostResources::new();
+    let stack = trouble_host::new(controller, &mut resources)
+        .set_random_address(Address::random(addr))
+        .set_random_generator_seed(&mut RoscRng);
+    // LE Secure Connections, "just works": no display or keypad on the board. The link is encrypted with an ECDH key,
+    // so a passive listener cannot read a Wi-Fi password written to it
+    stack.set_io_capabilities(IoCapabilities::NoInputNoOutput);
+    for b in bonds[..bonds_len].as_chunks::<BOND_LEN>().0.iter().filter_map(bond_from_bytes) {
+        if stack.add_bond_information(b).is_ok() {
+            BLE_BONDS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    let Host { mut peripheral, mut runner, .. } = stack.build();
+    let Ok(server) = Server::new_with_config(GapConfig::Peripheral(PeripheralConfig {
+        name,
+        appearance: &appearance::UNKNOWN,
+    })) else {
+        loop {
+            Timer::after_secs(3600).await;
+        }
+    };
+
+    // Advertisement: flags, the short name (the title, up to 8 characters) and the service's UUID; the whole name in
+    // the scan response
+    let (mut adv, mut scan) = ([0u8; 31], [0u8; 31]);
+    let adv_len = AdStructure::encode_slice(
+        &[
+            AdStructure::Flags(LE_GENERAL_DISCOVERABLE | BR_EDR_NOT_SUPPORTED),
+            AdStructure::ShortenedLocalName(&title.as_bytes()[..title.len().min(8)]),
+            AdStructure::ServiceUuids128(&[SERVICE_UUID]),
+        ],
+        &mut adv,
+    )
+    .unwrap_or(0);
+    let scan_len =
+        AdStructure::encode_slice(&[AdStructure::CompleteLocalName(&name.as_bytes()[..name.len().min(29)])], &mut scan)
+            .unwrap_or(0);
+
+    let serve = async {
+        loop {
+            let Ok(advertiser) = peripheral
+                .advertise(
+                    &Default::default(),
+                    Advertisement::ConnectableScannableUndirected { adv_data: &adv[..adv_len], scan_data: &scan[..scan_len] },
+                )
+                .await
+            else {
+                Timer::after_secs(1).await;
+                continue;
+            };
+            set_ble(format_args!("advertising"));
+            let Ok(conn) = advertiser.accept().await else { continue };
+            let Ok(conn) = conn.with_attribute_server(&server) else { continue };
+            let _ = conn.raw().set_bondable(true);
+            // The board asks for encryption at once: a computer asks to pair only on some errors, not on all
+            let asked = conn.raw().request_security();
+            set_ble(format_args!("connected, security {}", if asked.is_ok() { "asked" } else { "not asked" }));
+            BLE_OUT.clear();
+            BLE_NEW.store(true, Ordering::Relaxed);
+            select(ble_events(&server, &conn, host.as_str()), ble_replies(&server, &conn)).await;
+        }
+    };
+    let run = async {
+        loop {
+            let _ = runner.run().await;
+            Timer::after_secs(1).await;
+        }
+    };
+    join(run, serve).await;
+    loop {
+        Timer::after_secs(3600).await;
+    }
+}
+
+/// A connection's events until it goes: lines written, Status read, pairings
+async fn ble_events(server: &Server<'_>, conn: &GattConnection<'_, '_, DefaultPacketPool>, host: &str) {
+    let craft = &server.craft;
+    loop {
+        match conn.next().await {
+            GattConnectionEvent::Disconnected { reason } => {
+                set_ble(format_args!("advertising, last link ended: {reason:?}"));
+                return;
+            }
+            GattConnectionEvent::PairingComplete { security_level, bond } => {
+                set_ble(format_args!("connected, {security_level:?}, {}", if bond.is_some() { "bonded" } else { "not bonded" }));
+                if let Some(bond) = bond {
+                    BLE_BONDS.fetch_add(1, Ordering::Relaxed);
+                    BOND.signal(bond_to_bytes(&bond));
+                }
+            }
+            GattConnectionEvent::PairingFailed(e) => set_ble(format_args!("connected, pairing failed: {e:?}")),
+            GattConnectionEvent::Gatt { event } => {
+                let (mut line, mut len) = ([0u8; 245], 0);
+                match &event {
+                    GattEvent::Write(e) if e.handle() == craft.command.handle => {
+                        let d = e.data();
+                        len = d.len().min(244);
+                        line[..len].copy_from_slice(&d[..len]);
+                        // Bluetooth terminal apps send no line end: every write ends a line
+                        if len > 0 && !matches!(line[len - 1], b'\n' | b'\r') {
+                            line[len] = b'\n';
+                            len += 1;
+                        }
+                    }
+                    GattEvent::NotAllowed(_) => {
+                        let level = conn.raw().security_level().ok();
+                        let n = (BLE_REFUSED.load(Ordering::Relaxed) >> 8) + 1;
+                        BLE_REFUSED.store(n << 8 | security_code(conn) as u32, Ordering::Relaxed);
+                        set_ble(format_args!("connected, refused at {level:?}"));
+                    }
+                    GattEvent::Read(e) if e.handle() == craft.status.handle => {
+                        let mut s = Str::<160>::new();
+                        let _ = wifi_status(&mut s, host);
+                        let v = heapless::Vec::from_slice(s.as_bytes()).unwrap_or_default();
+                        let _ = server.set(&craft.status, &v);
+                    }
+                    _ => {}
+                }
+                if let Ok(reply) = event.accept() {
+                    reply.send().await;
+                }
+                let mut rest = &line[..len];
+                while !rest.is_empty() {
+                    let k = BLE_IN.write(rest).await;
+                    rest = &rest[k..];
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The code a refused request got: 0x0f no encryption, 0x05 encrypted but not authenticated
+fn security_code(conn: &GattConnection<'_, '_, DefaultPacketPool>) -> u8 {
+    match conn.raw().security_level() {
+        Ok(SecurityLevel::NoEncryption) | Err(_) => 0x0f,
+        _ => 0x05,
+    }
+}
+
+/// The replies, as notifications as long as the connection's packets allow
+async fn ble_replies(server: &Server<'_>, conn: &GattConnection<'_, '_, DefaultPacketPool>) {
+    let mut buf = [0u8; 512];
+    loop {
+        let n = BLE_OUT.read(&mut buf).await;
+        let max = (conn.raw().att_mtu() as usize).saturating_sub(3).clamp(20, 244);
+        for piece in buf[..n].chunks(max) {
+            let v = heapless::Vec::from_slice(piece).unwrap_or_default();
+            if server.craft.response.notify(conn, &v).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
 // ---- Start ----
 
 #[embassy_executor::main]
@@ -717,10 +1006,16 @@ async fn main(spawner: Spawner) {
     let mut store: Option<Store<_, 192>> = Store::new(Part::new(&flash, LAYOUT.settings, &feed)).ok();
     let seal = Seal::new(&uid, "hello wifi", ChipRandom);
     let (mut blink_ms, mut network) = (0, None);
+    let (mut bonds, mut bonds_len) = ([0u8; BOND_LEN * BONDS], 0);
     if let Some(store) = store.as_mut() {
         blink_ms = store.get_u32("blink").await.ok().flatten().unwrap_or(0);
         if let Ok(Some(kept)) = store.get_sealed(&seal, "wifi").await {
             network = network_from(kept);
+        }
+        if let Ok(Some(kept)) = store.get_sealed(&seal, "bonds").await {
+            let n = kept.len().min(bonds.len());
+            bonds[..n].copy_from_slice(&kept[..n]);
+            bonds_len = n;
         }
     }
 
@@ -729,6 +1024,7 @@ async fn main(spawner: Spawner) {
     let fw = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0.bin"));
     let clm = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0_clm.bin"));
     let nvram = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/nvram_rp2040.bin"));
+    let btfw = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0_btfw.bin"));
     let mut pio = Pio::new(p.PIO0, Irqs);
     let spi = PioSpi::new(
         &mut pio.common,
@@ -741,8 +1037,15 @@ async fn main(spawner: Spawner) {
         dma::Channel::new(p.DMA_CH0, Irqs),
     );
     static RADIO: StaticCell<cyw43::State> = StaticCell::new();
-    let (device, mut control, runner) =
-        cyw43::new(RADIO.init(cyw43::State::new()), Output::new(p.PIN_23, Level::Low), spi, fw, nvram).await;
+    let (device, bt, mut control, runner) = cyw43::new_with_bluetooth(
+        RADIO.init(cyw43::State::new()),
+        Output::new(p.PIN_23, Level::Low),
+        spi,
+        fw,
+        btfw,
+        nvram,
+    )
+    .await;
     spawner.spawn(radio_task(runner).unwrap());
     feed();
     control.init(clm).await;
@@ -765,7 +1068,7 @@ async fn main(spawner: Spawner) {
     }
 
     let board = Board { dog: &dog, uid, led: false, bootsel: false, update };
-    let mut craft = Craft::new(INFO, board, Hello { blink_ms, store, seal, ssid: Str::new(), name: Str::new() });
+    let mut craft = Craft::new(INFO, board, Hello { blink_ms, store, seal, name: Str::new() });
     let mut id = Str::<96>::new();
     let _ = craft.id_line(&mut id);
     spawner.spawn(finder_task(stack, id).unwrap());
@@ -773,8 +1076,19 @@ async fn main(spawner: Spawner) {
     let _ = write!(name, "{}", craft.name());
     craft.device.name = name;
     spawner.spawn(mdns_task(stack, name).unwrap());
+    static BLE_NAME: StaticCell<Str<32>> = StaticCell::new();
+    let ble_name: &'static Str<32> = BLE_NAME.init({
+        let mut n = Str::new();
+        let _ = write!(n, "{}", craft.ble_name());
+        n
+    });
+    // a random static address of the board's own, the same at every start, so that a bonded phone knows it again
+    let mut addr = [0u8; 6];
+    addr.copy_from_slice(&uid[2..8]);
+    addr[5] |= 0xc0;
+    spawner.spawn(ble_task(bt, addr, ble_name.as_str(), INFO.title, name, bonds, bonds_len).unwrap());
     if let Some(n) = network {
-        craft.device.ssid = n.ssid;
+        SSID.lock(|s| s.set(n.ssid));
         set_link(Link::Joining);
         NETWORK.signal(n);
     }
@@ -801,8 +1115,10 @@ async fn main(spawner: Spawner) {
     let lines = async {
         let (mut usb_in, mut tcp_in, mut ws_in) =
             (Input::<512>::new(true), Input::<512>::new(false), Input::<512>::new(false));
+        // Bluetooth is trusted: its Command characteristic is written only on an encrypted link
+        let mut ble_in = Input::<512>::new(true);
         let mut out = Out { buf: [0; 1024], len: 0 };
-        let (mut bytes, mut tcp_bytes, mut ws_bytes) = ([0u8; PACKET], [0u8; 128], [0u8; 128]);
+        let (mut bytes, mut tcp_bytes, mut ws_bytes, mut ble_bytes) = ([0u8; PACKET], [0u8; 128], [0u8; 128], [0u8; 128]);
         let mut blink_at = Instant::now();
         loop {
             feed();
@@ -819,10 +1135,13 @@ async fn main(spawner: Spawner) {
             // Twice a second at least, whatever the blink period: the watchdog is fed here
             let idle = Instant::now() + Duration::from_millis(500);
             let wake = if craft.device.blink_ms > 0 { blink_at.min(idle) } else { idle };
-            let (mut to_tcp, mut to_ws) = (false, false);
+            let (mut to_tcp, mut to_ws, mut to_ble) = (false, false, false);
+            if let Some(bond) = BOND.try_take() {
+                keep_bond(&mut craft.device, &bond).await;
+            }
             match select4(
                 rx.read_packet(&mut bytes),
-                select(TCP_IN.read(&mut tcp_bytes), WS_IN.read(&mut ws_bytes)),
+                select3(TCP_IN.read(&mut tcp_bytes), WS_IN.read(&mut ws_bytes), BLE_IN.read(&mut ble_bytes)),
                 Timer::at(wake),
                 usb_control.control_changed(),
             )
@@ -834,7 +1153,16 @@ async fn main(spawner: Spawner) {
                     }
                 }
                 Either4::First(Err(_)) => Timer::after_millis(100).await,
-                Either4::Second(Either::Second(n)) => {
+                Either4::Second(Either3::Third(n)) => {
+                    if BLE_NEW.swap(false, Ordering::Relaxed) {
+                        ble_in = Input::new(true);
+                    }
+                    for &c in &ble_bytes[..n] {
+                        craft.feed(&mut ble_in, c, &mut out).await;
+                    }
+                    to_ble = true;
+                }
+                Either4::Second(Either3::Second(n)) => {
                     if WS_NEW.swap(false, Ordering::Relaxed) {
                         ws_in = Input::new(false);
                     }
@@ -843,7 +1171,7 @@ async fn main(spawner: Spawner) {
                     }
                     to_ws = true;
                 }
-                Either4::Second(Either::First(n)) => {
+                Either4::Second(Either3::First(n)) => {
                     if TCP_NEW.swap(false, Ordering::Relaxed) {
                         tcp_in = Input::new(false);
                     }
@@ -864,7 +1192,10 @@ async fn main(spawner: Spawner) {
                 craft.platform.led(!on);
                 blink_at = Instant::now() + Duration::from_millis(craft.device.blink_ms as u64);
             }
-            if out.len > 0 && to_ws {
+            if out.len > 0 && to_ble {
+                let _ = with_timeout(Duration::from_millis(500), BLE_OUT.write_all(&out.buf[..out.len])).await;
+                out.len = 0;
+            } else if out.len > 0 && to_ws {
                 let _ = with_timeout(Duration::from_millis(500), WS_OUT.write_all(&out.buf[..out.len])).await;
                 out.len = 0;
             } else if out.len > 0 && to_tcp {

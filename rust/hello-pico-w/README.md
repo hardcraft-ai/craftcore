@@ -9,6 +9,7 @@ it. Besides what every craftcore device answers:
 | `++wifi [NAME PASSWORD \| off]` | join a network (`"A NAME" PASSWORD` for a name with spaces); alone it says how the link is. Kept sealed in the flash |
 | `++blink [ms]` | blink the LED every ms milliseconds; 0 stops. Remembered over a restart and a firmware update |
 | `++bootsel` | restart into the Pico's own USB drive (BOOTSEL) |
+| `++ble` | how Bluetooth is: advertising, connected and how secure, bonds kept, requests refused for want of encryption |
 | any other line | answered with `hello, ` and the line |
 
 A datagram `++id` to UDP port 5025, sent to the network's broadcast address, is answered with the `++id` line: one
@@ -24,6 +25,23 @@ built, 22.6 kB), and `/ws` on it a WebSocket that is a line link like the TCP so
 time, the newest taking the place of the last. The protocol is [craftcore's](../craftcore/src/web.rs); three tasks
 listen on port 80, so that the page can be fetched while the WebSocket is open.
 
+## Bluetooth
+
+The device is a Bluetooth LE peripheral with the C firmware's service, so that the console connects to either the
+same way: service `b72b0001-ce61-48a9-8a39-81a476335192`, a line written to `…0002` (each write ends a line), the
+replies notified on `…0003` in pieces as large as the link allows, and the Wi-Fi status line read from `…0005`. It
+advertises its title and the service; the scan response has the whole name (`Hello-e327da`).
+
+Writing a line needs an encrypted link: the device asks for security as soon as a computer connects, and pairs by
+LE Secure Connections, "just works" (the board has no display or keys). An eavesdropper cannot read a Wi-Fi password
+written over it; a device nearby could pair with it while it advertises, as with the C firmware. A paired link is
+trusted as USB is: `++wifi NAME PASSWORD` is taken there. The last three bonds are kept sealed in the flash
+(`bonds`), so a computer paired once is encrypted again at the next connection without asking.
+
+The host is [trouble-host](https://crates.io/crates/trouble-host) over cyw43's HCI. The radio's Bluetooth part
+loads a second firmware of Infineon's (6 kB), fetched as the Wi-Fi one is. One pairing does two P-256 point
+multiplications in software, 0.43 s each on the RP2040.
+
 The radio is [cyw43](https://crates.io/crates/cyw43) on a PIO, the network [embassy-net](https://crates.io/crates/embassy-net)
 (smoltcp, DHCP). The network's name and password are sealed with a key of this board's own
 ([craftcore-store](../craftcore-store)): a copy of the flash does not show them.
@@ -34,7 +52,10 @@ The CYW43439 runs firmware of Infineon's, which the program carries (231 kB of i
 every start. It is not in this repository. [build.rs](build.rs) fetches it once from the commit of Embassy's
 repository that cyw43 0.7 was published from, checks it against its SHA-256, and puts it in the build folder with
 its licence, Infineon's Permissive Binary License 1.0, which allows passing it on unchanged with that licence. A
-machine without the network: `CYW43_FIRMWARE=folder` with the three files and the licence in it.
+machine without the network: `CYW43_FIRMWARE=folder` with the four files and the licence in it (the fourth is the
+Bluetooth part's, `43439A0_btfw.bin`).
+
+The program is built for size (`opt-level = "z"`): with Bluetooth it fills 505 kB of its 508 kB slot.
 
 ## Build and install
 
@@ -69,7 +90,6 @@ with the target `pico_w_rust`.
 - The random bits of the seal's nonce and of the network stack come from the RP2040's ring oscillator, which is
   not a vetted random number generator. The RP2040 keeps no key away from someone holding the board: the seal keeps
   a flash copy from showing the password, no more.
-- No Bluetooth yet, which the C firmware has.
 - `rescue` as in hello-pico.
 
 ## Tested
@@ -102,5 +122,12 @@ The web page, 0.2.1: the page fetched from the board is console/index.html byte 
 30, slowest 29 ms), a 400-byte line whole, a ping answered with its pong, `++wifi` with settings, `++bootsel` and
 `++fw` refused, a second client took the place of the first (which got a reset), a close answered, and the next
 client in at once. Chrome at `http://hello-e327da.local/`: the page came from the board and talked to it.
+
+Bluetooth, 0.3.6, Chrome's console on a Mac: the console found `Hello-e327da`, macOS paired with it ("just works",
+the board's log: the method chosen, 3.7 s to an encrypted link, a bond given), and `++id`, `++wifi` and `++help`
+answered. After a restart the board held one bond, and the next connection was encrypted with it in 0.24 s without
+pairing again; the console knew the device at once. A write before the link was encrypted was refused with
+"insufficient encryption". Twice before that, with a bond the Mac kept from an earlier build and none on the board,
+pairing began and stopped: no answer from the Mac for 30 s. It did not happen again; why is open.
 
 Not tested yet: a network that goes away and comes back.

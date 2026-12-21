@@ -139,7 +139,7 @@ bytes on.
 ## What is not here yet
 
 The crates cover the line protocol, the identity, firmware update and settings, sealed ones too, and the links USB
-([hello-pico](hello-pico)), Wi-Fi, TCP, mDNS and the device's web page ([hello-pico-w](hello-pico-w)). Still C only: Bluetooth and the
+([hello-pico](hello-pico)), Wi-Fi, TCP, mDNS, the device's web page and Bluetooth ([hello-pico-w](hello-pico-w)). Still C only: the
 in-browser compiler. They come here one by one, from crates that exist where one does
 the job, and written for Rust and not translated: the hardware is reached through embedded-hal and Embassy, not
 through a copy of `common/hal.h`, and a driver is an ordinary crate.
