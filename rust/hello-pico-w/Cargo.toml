@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "hello-pico-w"
-version = "0.2.1"
+version = "0.3.6"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -23,7 +23,12 @@ embassy-time = "0.5"
 embassy-sync = "0.8"
 embassy-futures = "0.1"
 embassy-net = { version = "0.9", features = ["tcp", "udp", "dhcpv4", "medium-ethernet", "proto-ipv4", "multicast", "auto-icmp-echo-reply"] }
-cyw43 = "0.7"
+cyw43 = { version = "0.7", features = ["bluetooth"] }
+# Bluetooth LE: the host on the radio's HCI, with LE Secure Connections for the encrypted link
+trouble-host = { version = "0.6", default-features = false, features = ["peripheral", "gatt", "derive", "security", "default-packet-pool"] }
+bt-hci = "0.8"
+heapless = "0.9"
+embassy-sync-07 = { package = "embassy-sync", version = "0.7" }
 cyw43-pio = "0.10"
 static_cell = "2.1"
 # the RP2040 has no atomic compare-and-swap: static_cell takes it from a critical section
@@ -35,7 +40,9 @@ cortex-m-rt = "0.7"
 craftcore = { path = "../craftcore" }
 
 [profile.release]
-opt-level = "s"
+# Smallest code: with Bluetooth the program fills most of its 508 kB slot
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2
+
