@@ -9,7 +9,7 @@ it. Besides what every craftcore device answers:
 | `++wifi [NAME PASSWORD \| off]` | join a network (`"A NAME" PASSWORD` for a name with spaces); alone it says how the link is. Kept sealed in the flash |
 | `++blink [ms]` | blink the LED every ms milliseconds; 0 stops. Remembered over a restart and a firmware update |
 | `++bootsel` | restart into the Pico's own USB drive (BOOTSEL) |
-| `++ble` | how Bluetooth is: advertising, connected and how secure, bonds kept, requests refused for want of encryption |
+| `++ble` | how Bluetooth is: advertising, connected and how secure, requests refused for want of encryption |
 | any other line | answered with `hello, ` and the line |
 
 A datagram `++id` to UDP port 5025, sent to the network's broadcast address, is answered with the `++id` line: one
@@ -32,19 +32,37 @@ same way: service `b72b0001-ce61-48a9-8a39-81a476335192`, a line written to `…
 replies notified on `…0003` in pieces as large as the link allows, and the Wi-Fi status line read from `…0005`. It
 advertises its title and the service; the scan response has the whole name (`Hello-e327da`).
 
-Writing a line needs an encrypted link: the device asks for security as soon as a computer connects, and pairs by
-LE Secure Connections, "just works" (the board has no display or keys). An eavesdropper cannot read a Wi-Fi password
-written over it; a device nearby could pair with it while it advertises, as with the C firmware. A paired link is
-trusted as USB is: `++wifi NAME PASSWORD` is taken there. The last three bonds are kept sealed in the flash
-(`bonds`), so a computer paired once is encrypted again at the next connection without asking.
+A computer connects without pairing, and a link that is not encrypted is taken as TCP is: lines are answered, but
+`++wifi NAME PASSWORD` and `++bootsel` are refused. Such a command is what makes the device ask for security: the
+reply says to accept the pairing, the computer asks its user (macOS shows a dialog), and the two pair by LE Secure
+Connections, "just works" (the board has no display or keys). The command is then sent again, over a link that an
+eavesdropper cannot read, and is taken as over USB. A device nearby could pair with the board while it advertises,
+as with the C firmware.
+
+No bond is kept, on either side: the next connection is plain again and pairs only when it needs to. A bond was kept
+up to 0.3.6, and it broke the link: a Mac that changed its address (macOS does at a restart) and gave no identity
+key in pairing came back asking for encryption with a key the board could not match, the board closed the link, the
+Mac tried again, and the browser waited for ever. From 0.4.0 to 0.4.1 every connection paired, and macOS asked its
+user each time. A computer paired with 0.3.x keeps that bond until it is removed in its Bluetooth settings.
 
 The host is [trouble-host](https://crates.io/crates/trouble-host) over cyw43's HCI. The radio's Bluetooth part
 loads a second firmware of Infineon's (6 kB), fetched as the Wi-Fi one is. One pairing does two P-256 point
 multiplications in software, 0.43 s each on the RP2040.
 
-The radio is [cyw43](https://crates.io/crates/cyw43) on a PIO, the network [embassy-net](https://crates.io/crates/embassy-net)
+The radio is [cyw43](https://crates.io/crates/cyw43), the network [embassy-net](https://crates.io/crates/embassy-net)
 (smoltcp, DHCP). The network's name and password are sealed with a key of this board's own
 ([craftcore-store](../craftcore-store)): a copy of the flash does not show them.
+
+## The radio's bus
+
+The CYW43439 talks over an SPI with one data line, which [src/radio_spi.rs](src/radio_spi.rs) makes with a PIO
+state machine (31 MHz) and a DMA channel, for cyw43. It replaces the cyw43-pio crate (0.10), which corrupted
+reads: it starts the DMA that empties the state machine's receive FIFO only after the command has gone out. The FIFO
+holds four words; when the fifth arrives first, the state machine stops with the clock high and the word's last bit
+is read wrong. Over Bluetooth this showed as the second byte of a written line with its lowest bit cleared (`++id`
+came as `+*id`, `QQ` as `QP`) in 40 to 55 % of lines, depending on the build; the same board with the C firmware
+had none. Here the DMA runs before the command is sent. Embassy's repository has a fix of its own since, not
+released with 0.10.
 
 ## The radio's firmware
 
@@ -55,7 +73,7 @@ its licence, Infineon's Permissive Binary License 1.0, which allows passing it o
 machine without the network: `CYW43_FIRMWARE=folder` with the four files and the licence in it (the fourth is the
 Bluetooth part's, `43439A0_btfw.bin`).
 
-The program is built for size (`opt-level = "z"`): with Bluetooth it fills 505 kB of its 508 kB slot.
+The program is built for size (`opt-level = "z"`): with Bluetooth it fills 506 kB of its 508 kB slot.
 
 ## Build and install
 
@@ -129,5 +147,21 @@ answered. After a restart the board held one bond, and the next connection was e
 pairing again; the console knew the device at once. A write before the link was encrypted was refused with
 "insufficient encryption". Twice before that, with a bond the Mac kept from an earlier build and none on the board,
 pairing began and stopped: no answer from the Mac for 30 s. It did not happen again; why is open.
+
+0.3.6 again after the Mac had restarted: the console never got a link. The board's log (trouble-host's, in a debug
+build) showed the Mac connecting from an address one byte away from the one it paired from, the board finding no key
+for it and closing the link, and the Mac connecting again at once. 0.4.0 keeps no bonds.
+
+0.4.x without bonds: macOS asked to pair at every connection, so 0.5 asks only when a trusted command comes. Lines
+written from the console had their second byte changed (see "The radio's bus"); the C firmware on the same board
+with the same console, 0/53 lines changed. Ruled out one by one, each by a build that still changed lines: the
+SPI clock (22 MHz), the HOST_CTRL register's read-modify-write, a newer Bluetooth firmware of the radio, an
+encrypted link, and the way the connection's events are awaited. Starting the DMA first: 0/94.
+
+0.5.1, the bus of its own: 100 lines written over a plain link (`hello, ` lines and `++id`, a line every 250 ms),
+all answered unchanged. `++wifi NAME PASSWORD` over it was refused and macOS asked to pair (once, with 0.5.0, the
+request was not sent: `++ble` now says why when that happens); accepted, `++ble` said `Encrypted`, the same line
+sent again was taken, and the board joined the network. 100 lines more over the encrypted link with Wi-Fi up, all
+unchanged, and `++id` over TCP at the same time.
 
 Not tested yet: a network that goes away and comes back.

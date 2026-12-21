@@ -4,7 +4,9 @@ A serial console in the browser for Hardcraft devices, and for any other serial 
 compiler's worker and the chat's module, nothing to install. Served from main at **https://hardcraft-ai.github.io/craftcore/**.
 
 - **USB** through Web Serial: a Pico's own USB port, or a USB serial adapter on a board's UART (speed from the list).
-- **Bluetooth LE** through Web Bluetooth: a Pico W, Pico 2 W or nRF52840 board running craftcore (its line service).
+- **Bluetooth LE** through Web Bluetooth: a Pico W, Pico 2 W or nRF52840 board running craftcore (its line service). The
+  Rust hello connects without pairing and asks to pair only when a command needs an encrypted link (`++wifi` with a
+  password): accept the computer's dialog and send the command again.
 - A device that answers `++id` is a Hardcraft device: the console names it and makes a button for each of its
   commands from `++help`. Anything else gets a plain line terminal.
 - **Firmware:** a Pico restarts into its drive (BOOTSEL) from a button, by `++bootsel` or by the Pico SDK's 1200 baud
@@ -64,10 +66,11 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   board (linked to its ModuleCraft description where there is one), firmware, how it was reached (USB, Bluetooth,
   Wi-Fi), a name of one's own, what it is used for (free, development, testing, lent out, broken) and a note.
   Opening the page asks every board plugged in that the browser may already reach who it is, and connects to it when
-  it is the only one; a board plugged in while nothing is connected is connected to. **Add a USB device** is needed
-  once per board. Only boards that are surely Hardcraft devices are asked without a click: a Pico (not its debug
-  probe, not its boot ROM) and kinds of board that have answered before; never a J-Link's serial port, which other
-  firmware uses too. **Connect** on a device takes USB when it is plugged in, else Bluetooth, else its page on
+  it is the only one; a board plugged in while nothing is connected is connected to, when the page is in front (else
+when it comes to the front: an update run from a terminal keeps the port it restarts). **Add a USB device** is needed
+  once per board. Only boards that are surely Hardcraft devices are asked without a click: a Pico running hello
+  (2e8a:000a) and kinds of board that have answered before; never a debug probe's serial port (a Pico debug probe, a
+  J-Link), which leads to whatever is wired to it, nor Raspberry Pi's other devices. **Connect** on a device takes USB when it is plugged in, else Bluetooth, else its page on
   Wi-Fi. A Pico in BOOTSEL that the browser may reach (WebUSB, allowed once through **Install**) gets a card of its
   own with hello for each kind of board in one click; the boot ROM's USB serial number is not the device's own, so a
   device sent into BOOTSEL from the console is remembered by it and named there, its own kind of board first. The

@@ -457,17 +457,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cyw43-pio"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "768b74f36be804f7b1020938e711d91c0ab5a847cf620d3756245ae7e641e1e2"
-dependencies = [
- "cyw43",
- "embassy-rp",
- "fixed",
-]
-
-[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1134,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "hello-pico-w"
-version = "0.3.6"
+version = "0.5.1"
 dependencies = [
  "bt-hci",
  "cortex-m",
@@ -1143,7 +1132,6 @@ dependencies = [
  "craftcore-boot",
  "craftcore-store",
  "cyw43",
- "cyw43-pio",
  "embassy-executor",
  "embassy-futures",
  "embassy-net",

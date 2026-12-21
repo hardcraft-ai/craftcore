@@ -170,6 +170,11 @@ impl<const N: usize> Input<N> {
     pub const fn new(trusted: bool) -> Self {
         Self { line: [0; N], len: 0, escape: false, trusted }
     }
+
+    /// Trust a link that became trusted while open, or stopped being (a Bluetooth link encrypted after it opened).
+    pub fn set_trusted(&mut self, trusted: bool) {
+        self.trusted = trusted;
+    }
 }
 
 /// craftcore itself: the platform, the device and the device's names.

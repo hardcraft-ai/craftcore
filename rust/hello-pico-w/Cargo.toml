@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "hello-pico-w"
-version = "0.3.6"
+version = "0.5.1"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -29,7 +29,6 @@ trouble-host = { version = "0.6", default-features = false, features = ["periphe
 bt-hci = "0.8"
 heapless = "0.9"
 embassy-sync-07 = { package = "embassy-sync", version = "0.7" }
-cyw43-pio = "0.10"
 static_cell = "2.1"
 # the RP2040 has no atomic compare-and-swap: static_cell takes it from a critical section
 portable-atomic = { version = "1", features = ["critical-section"] }
