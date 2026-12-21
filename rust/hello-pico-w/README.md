@@ -167,6 +167,8 @@ unchanged, and `++id` over TCP at the same time.
 A network that goes away and comes back, 0.5.1 on a phone's hotspot, the status read every 2 s over USB: the
 hotspot turned off, `failed` (the link was seen down), then `network not found` every 10 s; turned on again, the
 next try joined, `no address yet` for 2 s and `up` with the same address 4 s after the network was found again,
-without a restart. The first join to the hotspot found no network either, and the try 10 s later joined.
+without a restart. The first join to the hotspot found no network either, and the try 10 s later joined. Back on the
+home network after that: the name found by mDNS (6 ms), a TCP connection (6 ms) and `++id` over it, the page over
+HTTP (200), and the UDP broadcast answered.
 
 Not tested yet: a supply cut, a client connected over TCP while the network goes.
