@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "hello-pico-w"
-version = "0.5.1"
+version = "0.5.4"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

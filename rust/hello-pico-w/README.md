@@ -104,7 +104,9 @@ with the target `pico_w_rust`.
   this was tried on, whichever firmware runs.
 - The LED is the radio chip's: `++led` and `++blink` go through it, so they work once the radio has started.
 - The radio stays awake (no power saving): the board is powered from USB, and answers come without delay.
-- A network not found, a wrong password or a lost link is tried again every ten seconds.
+- A network not found, a wrong password or a lost link is tried again every ten seconds. While it is not up,
+  `++wifi` says why (the radio's status code when a join failed, or that the link went down after joining) and,
+  from the second, which try it is.
 - The random bits of the seal's nonce and of the network stack come from the RP2040's ring oscillator, which is
   not a vetted random number generator. The RP2040 keeps no key away from someone holding the board: the seal keeps
   a flash copy from showing the password, no more.
@@ -171,4 +173,12 @@ without a restart. The first join to the hotspot found no network either, and th
 home network after that: the name found by mDNS (6 ms), a TCP connection (6 ms) and `++id` over it, the page over
 HTTP (200), and the UDP broadcast answered.
 
-Not tested yet: a supply cut, a client connected over TCP while the network goes.
+A supply cut, with `++blink 100` set: up to 0.5.1 the board never came back on the network. The Wi-Fi task waited
+for the LED, a new network and a one-second timer together, and made the timer afresh each time round: with the
+LED changing every 100 ms it never ran out, so the link was neither watched nor tried again, and a first join that
+failed after the cut stayed `failed`. (Without the cut, a joined board kept its address but `++wifi` said `no
+address yet` for ever.) From 0.5.4 the look at the link has its own deadline, starting when a join ends, and a link
+not yet up in the first 5 s after a join is not taken as lost. 0.5.4 with `++blink 100`: `up` 3 s after a restart,
+and after the USB cable was pulled and put back, up again with the name found by mDNS, TCP and the page answering.
+
+Not tested yet: a client connected over TCP while the network goes.
