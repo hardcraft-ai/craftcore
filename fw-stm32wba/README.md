@@ -8,7 +8,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 
 - The line protocol on a UART (115200 baud, 8N1). On the board that is USART1 (TX PB12, RX PA8), the serial port of
   its own debugger, the STLINK-V3. Received bytes go into a ring from the UART's interrupt.
-- The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++rst`, `++help`.
+- The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`.
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The ADC is ADC4, in
   millivolts against the chip's own reference: PA0, PA1, PA2, PA5, PA6, PA7 and PB9 (PA8, its eighth input, is the

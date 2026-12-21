@@ -9,7 +9,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 
 - The line protocol on USART1 (115200 baud, 8N1). On the board that is the serial port of its own debugger, the
   ST-LINK/V3 (its first port). Received bytes go into a ring from the UART's interrupt.
-- The name and serial number (`++id`) from the chip's own 64-bit number, `++ver`, `++led`, `++rst`, `++help`.
+- The name and serial number (`++id`) from the chip's own 64-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in some four seconds.
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h).
 - The sub-GHz radio with `++radio`: 2-GFSK packets of up to 255 bytes in the radio's basic format (preamble, the sync
@@ -21,7 +21,8 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The ADC in millivolts from 0 to 3.6 V on PB0 to PB3 and PB5 (PA2, PA3 and PB4 are the debug port and the LED on the board), with ST's gain and
   offset for each chip and 16 samples averaged; `wl3_adc()` and `wl3_temperature()` in
   [src/stm32wl3.h](src/stm32wl3.h) read VBAT and the chip's temperature.
-- No update bootloader: a program goes in through the debug port, at the start of the flash (0x10040000).
+- No update bootloader: a program goes in through the debug port, at the start of the flash (0x10040000), with
+  [tools/flash.sh](tools/flash.sh).
 
 The core and its parts run at 64 MHz from the chip's own oscillator; the 48 MHz crystal is started, and the
 oscillator locked to it, at the first `++radio`.
@@ -44,6 +45,23 @@ The build fetches Arm's CMSIS core headers and ST's device headers for the famil
 see NOTICE. What each pin can do (`src/pins_*.h`) is written from ST's open pin data by
 [fw-stm32h5/tools/pins.py](../fw-stm32h5/tools/pins.py).
 
+## Installing
+
+```sh
+sh fw-stm32wl3/tools/flash.sh build/hello.bin [ST-LINK serial number]
+```
+
+OpenOCD 0.12 or later (`OPENOCD` names another than the one on the path) has no flash driver for the chip: the
+script writes it through the flash's command registers ([tools/flash.tcl](tools/flash.tcl)), reads it back
+against the file and starts the program. It says `wl3: verified` and ends with 0 only when the flash holds the
+file.
+
+## Tests
+
+[examples/hello-stm32wl3/tests](../examples/hello-stm32wl3/tests) has the TestCraft suites for hello on the
+board: `health.tc` (commit) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
+may be plugged into another computer of the bench (`host`); see [testing](../testing/README.md).
+
 With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM at 0x20000100, to try a change without writing the
 flash ([common/ramrun.cmake](../common/ramrun.cmake)).
 
@@ -59,6 +77,11 @@ the reason for the last reset. The ADC on all eight of its pins held up and down
 radio sending 32-byte packets at 0 dBm on 868.3 MHz, seen on a HackRF sweep at 868.28 MHz some 40 dB over the
 noise; every packet ended with TX done, on 868.3, 433.92 and 300 MHz. Listening, the radio stays in its receive
 state with carrier sense and the preamble detector running, and reads the noise at -103 to -107 dBm.
+
+With the suites (0.1.1, through an ST-LINK on another computer, reached with ssh): `health.tc` 7 of 7; of
+`endurance.tc`, 100 restarts each answering again with `++up` at 102 to 119 ms, the radio started after 20
+restarts hearing -102 to -108 dBm each time, and 5000 lines of 48 bytes back whole (median 14 ms, slowest 115 ms
+through ssh).
 
 Not tested yet: the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power

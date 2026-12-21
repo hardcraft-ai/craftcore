@@ -1,0 +1,85 @@
+# hello on a NUCLEO-WL33CC1, in C: does a board that runs it do everything it says it does?
+#
+# Nothing needs to be wired to the board. Its serial port is the one of its own ST-LINK, which may be plugged into
+# another computer of the bench: the library reaches it there with ssh (Python and pyserial on that computer).
+#
+#   testcraft run health.tc --set probe=0026003A3433511037363934 --set host=bench-pc
+#
+# probe: the ST-LINK's USB serial number. host: the computer it is plugged into, empty for this one. The chip's own
+# serial number, which names every result, comes from ++id.
+
+suite         hello-stm32wl3 health
+tests         hello-stm32wl3
+board         ST NUCLEO-WL33CC1
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32wl3/README.md
+requirements  fw-stm32wl3/README.md: What a device gets, Tested
+
+input         probe  host
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The board runs this firmware and names itself from the chip's unique number.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-stm32wl3
+    should-contain  ${id.name}       hello-
+
+# Lines over the ST-LINK's serial port come back whole. A changed line points to the UART, its receive ring or
+# the line protocol.
+test  Serial lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms           # through ssh on a home network: median 13 ms, slowest 26 ms
+
+# ++rst restarts the chip, and it answers again at once. ++up says it really started again: the serial port is the
+# debugger's and stays through a restart.
+test  Restart  [commit]
+    ${r} =         dev.restart       5
+    check          ${r.up_ms}        <= 1000 ms          # 110 ms in the first runs
+    check          ${r.seconds}      <= 2 s
+
+# The LED's state follows ++led.
+test  LED  [commit]
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+# A free pin follows its pull-up and pull-down. The ports start with the PWR block's pulls on every pin, which
+# craftcore turns off: a pin that stays high on a pull-down points there. PB0 must have nothing wired to it.
+test  Pin pulls  [commit]
+    ${u} =         dev.value         ++pin PB0 up
+    check          ${u.value}        == 1
+    ${d} =         dev.value         ++pin PB0 down
+    check          ${d.value}        == 0
+    dev.ask        ++pin PB0 in
+
+# The radio starts (its 48 MHz crystal and the PLL locked to it) and hears the noise of the band.
+test  Radio listens  [commit]
+    ${n} =         dev.value         ++radio rssi
+    check          ${n.value}        <= -80 dBm          # -102 to -107 dBm on a quiet bench
+    check          ${n.value}        >= -130 dBm
+    dev.ask        ++radio off
+
+# One short packet goes out at 0 dBm on 868.3 MHz. That the packet is on the air is not checked here: that needs a
+# receiver on the bench.
+test  Radio sends  [commit]
+    dev.ask        ++radio power 0
+    ${s} =         dev.ask           ++radio send 0102030405060708
+    check          ${s}              == sent
+    dev.ask        ++radio power 10
+    dev.ask        ++radio off
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

@@ -6,7 +6,7 @@ like them. A device gets:
 
 Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
 
-- the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`;
+- the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++up`, `++rst` and `++help`;
 - `++uf2`, or a 1200 baud touch on its port, to restart into the board's bootloader: its drive takes a `.uf2`, and
   the [console](../console) installs over the bootloader's serial port from the browser;
 - the line protocol on Bluetooth LE too, through the same service as on a Pico W (its name ends in the last digits of

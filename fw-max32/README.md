@@ -9,7 +9,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The line protocol on the chip's UART (115200 baud, 8N1). On the kit that is the serial port of its own J-Link: the
   console's **Connect over USB** opens it like any other serial port. Received bytes go into a ring from the UART's
   interrupt, so a long reply sent meanwhile loses none.
-- The name and serial number (`++id`) from the chip's own serial number, `++ver`, `++led`, `++rst`, `++help`.
+- The name and serial number (`++id`) from the chip's own serial number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts within some five seconds. It counts on
   while a debugger holds the core, so the console's debug page turns it off for that time.
 - `max32_flash_read()`, for the flash's error correction (below).

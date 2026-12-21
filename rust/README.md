@@ -4,7 +4,7 @@ Rust is where craftcore goes on: new boards and new features are written here, a
 repository is the legacy path (the top [README](../README.md#rust-first) says why).
 
 Firmware for a Hardcraft device written in Rust. A host cannot tell it from one built on the C craftcore: the same
-line protocol, the same `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`, the same name and serial number made
+line protocol, the same `++id`, `++ver`, `++fw`, `++led`, `++up`, `++rst` and `++help`, the same name and serial number made
 from the chip's unique id. The console and the IDE talk to it as they talk to any other device.
 
 | | |

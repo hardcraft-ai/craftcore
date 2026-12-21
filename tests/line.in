@@ -11,6 +11,9 @@
 ++led on++led
 ++led -1
 ++led++rst
+++up
+++up now
+++upx
 ++plat
 ++plat a b++echo
 ++echo  two  words 
