@@ -187,6 +187,9 @@ impl Platform for Board<'_> {
     fn led_state(&self) -> bool {
         self.led
     }
+    fn ms(&self) -> Option<u32> {
+        Some(Instant::now().as_millis() as u32)
+    }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if is_cmd(line, "panic").is_some() {
             // for tests of what follows a panic: over USB or Bluetooth only, as BOOTSEL

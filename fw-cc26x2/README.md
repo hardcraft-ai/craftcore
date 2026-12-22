@@ -9,7 +9,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The line protocol on a UART (UART0, 115200 baud, 8N1). On a LaunchPad that is the first of the two serial ports of
   its XDS110: the console's **Connect over USB** opens it like any other serial port. Received bytes go into a ring
   from the UART's interrupt, so a long reply sent meanwhile loses none.
-- The name and serial number (`++id`) from the chip's IEEE 802.15.4 address, `++ver`, `++led`, `++rst`, `++help`.
+- The name and serial number (`++id`) from the chip's IEEE 802.15.4 address, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts within four seconds. It stops while a
   debugger holds the core.
 - The chip's configuration (CCFG) at the end of the flash, with the debug port open and the ROM's serial boot loader

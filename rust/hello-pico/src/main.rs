@@ -75,6 +75,9 @@ impl Platform for Board<'_> {
     fn led_state(&self) -> bool {
         self.led.is_set_high()
     }
+    fn ms(&self) -> Option<u32> {
+        Some(Instant::now().as_millis() as u32)
+    }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         if is_cmd(line, "bootsel").is_none() {
             return false;

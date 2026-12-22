@@ -16,7 +16,7 @@ The smallest device built on craftcore, made to be tried from a browser with not
 | `++bootsel` | restarts into the Pico's drive, for the next `.uf2` |
 | any other line | is answered `hello, ` and the line |
 
-And what every craftcore device has: `++id`, `++ver`, `++led`, `++fw`, `++rst`, `++help`; on a Pico W and Pico 2 W
+And what every craftcore device has: `++id`, `++ver`, `++led`, `++fw`, `++up`, `++rst`, `++help`; on a Pico W and Pico 2 W
 also `++wifi` and Bluetooth (the console's **Bluetooth** button).
 
 GP23, GP24, GP25 and GP29 run the board itself (power, USB sensing, LED, radio) and are only read. A Pimoroni

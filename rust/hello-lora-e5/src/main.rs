@@ -75,6 +75,9 @@ impl Platform for Board<'_> {
     fn led_state(&self) -> bool {
         self.led.is_set_low()
     }
+    fn ms(&self) -> Option<u32> {
+        Some(Instant::now().as_millis() as u32)
+    }
     async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
         self.update.command(args, reply).await
     }

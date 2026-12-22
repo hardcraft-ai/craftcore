@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "hello-pico-w"
-version = "0.5.13"
+version = "0.5.14"
 dependencies = [
  "bt-hci",
  "cortex-m",

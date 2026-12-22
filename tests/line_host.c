@@ -13,6 +13,7 @@
 static bool led;
 void craft_led(bool on) { led = on; }
 bool craft_led_state(void) { return led; }
+uint32_t craft_ms(void) { return 4000000123u; }   // past 2^31: the reply must not turn negative
 
 size_t craft_platform_uid(uint8_t *out, size_t max) {
     static const uint8_t uid[8] = { 0xE6, 0x61, 0x38, 0x52, 0x83, 0x4B, 0x2D, 0x0F };

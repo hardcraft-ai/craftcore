@@ -50,6 +50,9 @@ static void command(const char *line) {
         craft_reply(b);
     } else if (craft_is_cmd(line, "fw", &a)) {
         fw_command(a, trusted, craft_reply);
+    } else if (craft_is_cmd(line, "up", &a)) {
+        snprintf(b, sizeof b, "%lu ms\n", (unsigned long)craft_ms());
+        craft_reply(b);
     } else if (craft_is_cmd(line, "rst", &a)) {
         craft_platform_reboot();
     } else if (craft_is_cmd(line, "led", &a)) {
@@ -57,7 +60,7 @@ static void command(const char *line) {
     } else if (craft_is_cmd(line, "help", &a)) {
         craft_reply("++id (name on the network, serial number)  ++ver  ++fw (firmware update state)  ");
         craft_reply(craft_platform_help);
-        craft_reply("++led [0|1]  ++rst  ++help\n");
+        craft_reply("++led [0|1]  ++up (ms since the start)  ++rst  ++help\n");
         if (dev->help) craft_reply(dev->help);
     } else if (craft_platform_command(line, trusted)) {
     } else if (!dev->command || !dev->command(line)) {

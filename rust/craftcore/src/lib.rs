@@ -2,7 +2,7 @@
 //! craftcore: what every Hardcraft device has in common, for firmware written in Rust.
 //!
 //! The same line protocol as the C craftcore (`common/`): lines end in CR or LF, ESC makes the next byte literal, and
-//! a line that starts with `++` is a command. craftcore answers `++id`, `++ver`, `++fw`, `++led`, `++rst` and
+//! a line that starts with `++` is a command. craftcore answers `++id`, `++ver`, `++fw`, `++led`, `++up`, `++rst` and
 //! `++help` itself, hands the platform its own commands, and gives every other command, and every line that is not a
 //! command, to the device. A host that talks to a C craftcore device talks to this one the same way.
 //!
@@ -129,6 +129,11 @@ pub trait Platform {
     fn led(&mut self, _on: bool) {}
     fn led_state(&self) -> bool {
         false
+    }
+    /// Milliseconds since the start (`++up`), wrapping at 2^32: a test sees from it that a restart happened, also
+    /// where the serial port stays (a debugger's), and a long run that the device did not restart on its own.
+    fn ms(&self) -> Option<u32> {
+        None
     }
     /// A command of the platform's own, without its `++`: true if it was one. Asked before the device.
     async fn command(&mut self, _line: &str, _reply: &mut Reply<'_>) -> bool {
@@ -263,6 +268,13 @@ impl<P: Platform, D: Device> Craft<P, D> {
             let _ = writeln!(reply, "{}, {} {}", self.info.what, self.info.fw, self.info.version);
         } else if let Some(a) = is_cmd(line, "fw") {
             self.platform.fw(a, reply).await;
+        } else if is_cmd(line, "up").is_some() {
+            match self.platform.ms() {
+                Some(ms) => {
+                    let _ = writeln!(reply, "{ms} ms");
+                }
+                None => reply.text("error: no clock on this platform\n"),
+            }
         } else if is_cmd(line, "rst").is_some() {
             self.platform.reboot();
         } else if let Some(a) = is_cmd(line, "led") {
@@ -273,7 +285,7 @@ impl<P: Platform, D: Device> Craft<P, D> {
         } else if is_cmd(line, "help").is_some() {
             reply.text("++id (name on the network, serial number)  ++ver  ++fw (firmware update state)  ");
             reply.text(self.platform.help());
-            reply.text("++led [0|1]  ++rst  ++help\n");
+            reply.text("++led [0|1]  ++up (ms since the start)  ++rst  ++help\n");
             reply.text(self.device.help());
         } else if self.platform.command(line, reply).await {
         } else if !self.device.command(line, reply).await {

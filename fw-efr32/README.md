@@ -10,7 +10,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The line protocol on a UART (EUART0, on an EFR32MG24 and a SiMG301 EUSART0; 115200 baud, 8N1). On a Silicon Labs kit that is the serial port of the kit's
   own J-Link: the console's **Connect over USB** opens it like any other serial port. Received bytes go into a ring
   from the UART's interrupt, so a long reply sent meanwhile loses none.
-- The name and serial number (`++id`) from the chip's EUI-64, `++ver`, `++led`, `++rst`, `++help`.
+- The name and serial number (`++id`) from the chip's EUI-64, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The WDOG0 watchdog, from the 1 kHz ULFRCO, fed in `craft_poll()`: a device that stops calling it restarts within
   about four seconds. It stops while a debugger holds the core.
 - On a SiMG301, an IEEE 802.15.4 sniffer that can also send: `++radio` (below).

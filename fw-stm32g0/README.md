@@ -9,7 +9,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The line protocol on a UART (115200 baud, 8N1). On the board that is the serial port of its own debugger, the
   ST-LINK/V2-1: the console's **Connect over USB** opens it like any other serial port. Received bytes go into a ring
   from the UART's interrupt, so a long reply sent meanwhile loses none.
-- The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++rst`, `++help`.
+- The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in four seconds.
 - The pins, edges, a timer, I2C, SPI, UART, ADC and PWM of [common/hal.h](../common/hal.h), and
   [modules](../tools/mod) loaded into the running program.

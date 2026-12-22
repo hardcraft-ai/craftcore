@@ -2,7 +2,9 @@
 
 Each module (a firmware for a board) keeps its tests beside it, in `tests/`, as [TestCraft](https://github.com/hardcraft-ai/testcraft)
 suites. They share one keyword library, [craftcore_device.py](craftcore_device.py): a craftcore device named by
-its USB serial number, reached over USB and, once its Wi-Fi is up, over TCP, mDNS, UDP and HTTP.
+its USB serial number, reached over USB and, once its Wi-Fi is up, over TCP, mDNS, UDP and HTTP. A board whose
+serial port is its debugger's (a Nucleo's ST-LINK) is named by the debugger's serial number instead, and may be
+plugged into another computer of the bench.
 
 | Suite | Stage | What it says |
 |---|---|---|
@@ -10,8 +12,12 @@ its USB serial number, reached over USB and, once its Wi-Fi is up, over TCP, mDN
 | `provision.tc` | production | a board put into use: the released firmware installed, its settings made, and everything it can do tried |
 | `endurance.tc` | nightly, burn-in | it keeps working: restart after restart, thousands of lines, an hour of watching |
 
-The first module with all three is [rust/hello-pico-w](../rust/hello-pico-w/tests). The others follow the same
-shape, with tests of their own for what their board has (a radio, a sensor).
+| Module | Board | Suites |
+|---|---|---|
+| [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
+| [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, endurance |
+
+The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
 ## Running
 
@@ -26,6 +32,20 @@ testcraft run endurance.tc --stage nightly --set serial=E66428C51F256422 --set b
 with it, a board that ended in BOOTSEL is brought back (`picotool reboot`) and the test says why it went there, as
 the board's `++last` tells. A suite needs the board to itself: close the console and anything else holding its port.
 
+A board on its debugger's serial port, here on another computer of the bench:
+
+```sh
+cd examples/hello-stm32wl3/tests
+testcraft run health.tc --set probe=0026003A3433511037363934 --set host=bench-pc
+```
+
+`probe` is the debugger's USB serial number; the chip's own serial number, which names the results, comes from
+`++id`. `host` is the computer the board is plugged into, empty for this one: the library runs a few lines of
+Python there through ssh (key login, Python 3 with pyserial), which carry the port's bytes over ssh's own streams.
+Nothing listens on the network. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
+the start) for its proof that the chip started again; `flash` writes a program with the port's own tool,
+`fw-PLATFORM/tools/flash.sh`, copied to that computer for the run.
+
 A network password is never a suite's input, since inputs are kept in the report and the history:
 `provision.tc` reads it from `CRAFT_WIFI_PASSWORD` in the run's environment.
 
@@ -35,7 +55,10 @@ Keywords return what the device said, taken apart into fields where that helps (
 and fail with the device's own words when something is wrong. `testcraft py dev:Device describe` lists them;
 `dev.py` in a module's `tests/` finds the library from there.
 
-Only Python's standard library is used; macOS and Linux. `install` goes through `fw-pico/tools/update.py`.
+Only Python's standard library is used; macOS and Linux (and pyserial on a bench computer reached with ssh).
+`install` goes through `fw-pico/tools/update.py`, or the port's `flash.sh` for a board on its debugger. `value`
+takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing;
+`soak` counts the restarts a device made on its own, from `++up`.
 
 ## What is not here yet
 

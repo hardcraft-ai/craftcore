@@ -3,6 +3,10 @@
 
 The device is named by its USB serial number, the board's own unique id that `++id` gives too: the library finds
 its serial port from that, never from a port name, which changes with the socket and the order of plugging in.
+A board whose serial port is its debugger's (an ST-LINK on a Nucleo) is named by the debugger's serial number,
+`probe`, and checked against the chip's own that `++id` gives. A board plugged into another computer of the bench,
+`host`, is reached through ssh: a few lines of Python there (pyserial) carry the port's bytes, and nothing listens
+on the network.
 Every reply is handed back as the device wrote it, so that a failure in the report says what the device said.
 
 Only Python's standard library is used. macOS and Linux.
@@ -14,6 +18,7 @@ import glob
 import os
 import re
 import select
+import shlex
 import socket
 import subprocess
 import sys
@@ -25,6 +30,30 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 UPDATE = os.path.join(REPO, "fw-pico", "tools", "update.py")
 RP2_BOOT = ("2e8a", "0003")         # the RP2040's boot ROM drive (BOOTSEL)
+
+# Run on the bench computer the board is plugged into: its serial port's bytes to and from ssh's standard streams.
+# The first line out names the port, so that the caller knows the port is open before it sends anything.
+BRIDGE = r"""
+import glob, os, select, sys, serial
+ports = sorted(glob.glob(sys.argv[1]))
+if not ports:
+    sys.exit("no serial port " + sys.argv[1])
+s = serial.Serial(ports[0], 115200, timeout=0)
+s.reset_input_buffer()
+os.write(1, ("craft-bridge " + ports[0] + "\n").encode())
+while True:
+    r, _, _ = select.select([0, s.fileno()], [], [])
+    if 0 in r:
+        d = os.read(0, 4096)
+        if not d:
+            break
+        s.write(d)
+        s.flush()
+    if s.fileno() in r:
+        d = s.read(4096)
+        if d:
+            os.write(1, d)
+"""
 
 
 # ---------------------------------------------------------------- finding the port
@@ -106,20 +135,34 @@ def usb_devices(vid, pid):
 class Device:
     """A craftcore device on USB, and on the network once its Wi-Fi is up."""
 
-    def __init__(self, serial=None, bootrom=None):
+    def __init__(self, serial=None, bootrom=None, probe=None, host=None):
         self.serial = str(serial) if serial is not None else None
         self.bootrom = str(bootrom) if bootrom is not None else None
+        self.probe = str(probe) if probe else None
+        self.host = str(host) if host else None
         self.path = None
-        self.fd = None
+        self.fd = None          # read from; written to as well, except through a bridge
+        self.wfd = None
+        self.bridge = None
         self.address = None
 
     # ---- the serial port
 
-    def attach(self, serial, bootrom=None):
-        """Names the device by its USB serial number (and the boot ROM's, to bring it back from BOOTSEL)."""
-        self.serial = str(serial)
+    def attach(self, serial=None, bootrom=None, probe=None, host=None):
+        """Names the device by its USB serial number (and the boot ROM's, to bring it back from BOOTSEL). A board on
+        its debugger's serial port: `probe` the debugger's serial number, and `serial` the chip's own when known
+        (else taken from `++id`). `host`: the bench computer it is plugged into, reached with ssh."""
+        self.serial = str(serial) if serial else None
         if bootrom:
             self.bootrom = str(bootrom)
+        if probe:
+            self.probe = str(probe)
+        if host:
+            self.host = str(host)
+        if not self.serial and not self.probe:
+            raise RuntimeError("attach SERIAL, or probe=DEBUGGER for a board on its debugger's serial port")
+        if self.probe:
+            self.identity()         # the chip's own serial number, checked or learnt
         return self.port()
 
     def unit(self):
@@ -128,7 +171,10 @@ class Device:
 
     def port(self, wait=0.0):
         """The serial port the device is on now, waiting up to `wait` seconds for it to appear."""
-        if not self.serial:
+        if self.host:
+            return f"{self.host}:/dev/serial/by-id/*{self.probe or self.serial}*"
+        key = self.probe or self.serial
+        if not key:
             raise RuntimeError("no device named: attach SERIAL first")
         end = time.time() + wait
         while True:
@@ -137,17 +183,19 @@ class Device:
             # `identity` checks the serial number the device gives.
             if self.path and os.path.exists(self.path):
                 return self.path
-            path = usb_serial_ports().get(self.serial)
+            path = usb_serial_ports().get(key)
             if path:
                 self.path = path
                 return path
             if time.time() >= end:
-                raise RuntimeError(f"no serial port with the USB serial number {self.serial}")
+                raise RuntimeError(f"no serial port with the USB serial number {key}")
             time.sleep(0.25)
 
     def _open(self, wait=0.0):
         if self.fd is not None:
             return
+        if self.host:
+            return self._open_bridge(wait)
         self.path = self.port(wait)
         end = time.time() + max(wait, 2.0)
         while True:
@@ -164,8 +212,34 @@ class Device:
         a[4] = a[5] = termios.B115200
         termios.tcsetattr(self.fd, termios.TCSANOW, a)
 
+    def _open_bridge(self, wait):
+        pattern = f"/dev/serial/by-id/*{self.probe or self.serial}*"
+        self.bridge = subprocess.Popen(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", self.host,
+             f"python3 -u -c {shlex.quote(BRIDGE)} {shlex.quote(pattern)}"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        self.fd, self.wfd = self.bridge.stdout.fileno(), self.bridge.stdin.fileno()
+        first, end = b"", time.time() + max(wait, 15.0)
+        while b"\n" not in first:
+            r, _, _ = select.select([self.fd], [], [], max(0.0, end - time.time()))
+            data = os.read(self.fd, 1) if r else b""
+            if not data:
+                err = self.bridge.stderr.read().decode(errors="replace").strip() if self.bridge.poll() is not None else "no answer"
+                self.close()
+                raise OSError(f"{self.host}: {err or 'the bridge ended'}")
+            first += data
+        self.path = f"{self.host}:{first.decode().split(' ', 1)[-1].strip()}"
+
     def close(self):
         """Lets go of the serial port, for another program to use it."""
+        if self.bridge is not None:
+            try:
+                self.bridge.stdin.close()
+                self.bridge.wait(timeout=3)
+            except Exception:
+                self.bridge.kill()
+            self.bridge, self.fd, self.wfd = None, None, None
+            return
         if self.fd is not None:
             try:
                 os.close(self.fd)
@@ -202,7 +276,7 @@ class Device:
             try:
                 self._open(wait=5.0)
                 self._read(0, quiet=0)                          # anything left over
-                os.write(self.fd, line.encode() + b"\n")
+                self._write(line.encode() + b"\n")
                 reply = self._read(wait, until=until).strip()
                 if reply:
                     return reply
@@ -211,6 +285,13 @@ class Device:
                 if attempt:
                     raise
         raise TimeoutError(f"no reply to {line[:30]!r} in {wait} s")
+
+    def tell(self, line, wait=0.5):
+        """Sends a command that may answer nothing (`++led 1`): returns what came within `wait` seconds, if anything."""
+        try:
+            return self.ask(line, wait=float(wait))
+        except TimeoutError:
+            return ""
 
     # ---- who it is
 
@@ -222,7 +303,8 @@ class Device:
             raise RuntimeError(f"++id answered: {line}")
         name, serial, firmware, version = m.groups()
         if self.serial and serial != self.serial:
-            raise RuntimeError(f"++id says serial {serial}, the USB serial number is {self.serial}")
+            raise RuntimeError(f"++id says serial {serial}, the device was named {self.serial}")
+        self.serial = self.serial or serial         # a board on its debugger's port: the chip's own, learnt
         return {"name": name, "serial": serial, "firmware": firmware, "version": version, "line": line}
 
     def firmware(self):
@@ -232,6 +314,23 @@ class Device:
         parts = [p.strip() for p in line.split(",")]
         state = parts[2] if len(parts) > 2 else ""
         return {"state": state, "settled": state in ("normal", "confirmed"), "line": line}
+
+    def value(self, line, wait=3.0):
+        """Sends a command and takes the first number of its last line: a measurement (`++radio rssi`,
+        `++adc PB0`, `++pin PB0 up`) for a suite to check. Returns the number and the line."""
+        reply = self.ask(line, wait=float(wait)).splitlines()[-1]
+        m = re.search(r"-?\d+(\.\d+)?", reply)
+        if not m or reply.startswith("error"):
+            raise RuntimeError(f"{line}: {reply}")
+        return {"value": float(m.group(0)) if m.group(1) else int(m.group(0)), "line": reply}
+
+    def up(self):
+        """`++up`: the milliseconds since the device started."""
+        line = self.ask("++up").splitlines()[-1]
+        m = re.match(r"(\d+) ms", line)
+        if not m:
+            raise RuntimeError(f"++up answered: {line}")
+        return {"ms": int(m.group(1)), "line": line}
 
     def last(self):
         """`++last`: why the start before this one went to BOOTSEL, if it did."""
@@ -253,6 +352,8 @@ class Device:
         return r
 
     def _gone_and_back(self, command, wait):
+        if self.probe:
+            return self._restarted(command, wait)
         self._send(command)
         path = self.path or self.port()
         self.close()
@@ -274,15 +375,41 @@ class Device:
             raise RuntimeError(self._lost(f"not back in {wait:.0f} s after {command} ({e})"))
         return {"seconds": round(time.time() - t0, 1), "identity": ident["line"]}
 
+    def _restarted(self, command, wait):
+        """A board on its debugger's serial port: the port stays through the restart. The device answers again,
+        and `++up` says it started after the command."""
+        self._send(command)
+        t0 = time.time()
+        while True:
+            try:
+                ident = self.ask("++id", wait=0.5, until="\n").splitlines()[-1]
+                break
+            except (OSError, TimeoutError) as e:
+                if time.time() - t0 > wait:
+                    self.close()
+                    raise RuntimeError(f"not back in {wait:.0f} s after {command} ({e})")
+        seconds = time.time() - t0
+        up = self.up()["ms"]
+        if up > (time.time() - t0) * 1000 + 500:
+            raise RuntimeError(f"{command}: the device did not restart, up {up} ms")
+        # quick: the seconds to the hundredth
+        return {"seconds": round(seconds, 2), "identity": ident, "up_ms": up}
+
+    def _write(self, data):
+        os.write(self.wfd if self.wfd is not None else self.fd, data)
+
     def _send(self, line):
         """Writes a line and waits until it has left: closing the port at once would drop what was not sent yet."""
         self._open(wait=5.0)
-        os.write(self.fd, line.encode() + b"\n")
-        termios.tcdrain(self.fd)
+        self._write(line.encode() + b"\n")
+        if self.bridge is None:
+            termios.tcdrain(self.fd)
         time.sleep(0.1)
 
     def _lost(self, what):
         """Says where the device went, bringing it back from BOOTSEL when it is there."""
+        if self.probe or self.host:
+            return what
         boot = usb_devices(*RP2_BOOT)
         if self.bootrom and self.bootrom in boot:
             # picotool names a board in BOOTSEL by its flash's id, which is the serial number the program gives
@@ -475,7 +602,9 @@ class Device:
 
     def install(self, file):
         """Installs a .fw file through the update bootloader (fw-pico/tools/update.py) and confirms it. Returns
-        the version it runs then and the seconds the whole took."""
+        the version it runs then and the seconds the whole took. A board on its debugger: `flash`."""
+        if self.probe:
+            return self.flash(file)
         self.close()
         t0 = time.time()
         r = subprocess.run([sys.executable, UPDATE, self.port(wait=10), file], capture_output=True, text=True)
@@ -486,22 +615,74 @@ class Device:
             raise RuntimeError(out[-1] if out else f"update.py ended with {r.returncode}")
         return {"version": self.identity()["version"], "seconds": round(time.time() - t0, 1)}
 
+    def flash(self, file):
+        """Writes a program through the debug port, with the flash tool of the device's port
+        (fw-PLATFORM/tools/flash.sh FILE PROBE), on the bench computer the board is plugged into. Returns the
+        version it runs then and the seconds the whole took."""
+        firmware = self.identity()["firmware"]
+        tools = os.path.join(REPO, firmware, "tools")
+        if not os.path.exists(os.path.join(tools, "flash.sh")):
+            raise RuntimeError(f"no flash tool for {firmware}: {tools}/flash.sh")
+        self.close()
+        t0 = time.time()
+        if self.host:
+            # the tool and the program to a folder of their own there, run, and the folder taken away
+            ssh = ["ssh", "-o", "BatchMode=yes", self.host]
+            there = subprocess.run(ssh + ["mktemp -d"], capture_output=True, text=True, check=True).stdout.strip()
+            try:
+                subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *glob.glob(os.path.join(tools, "*")), file,
+                                f"{self.host}:{there}/"], check=True)
+                cmd = f"cd {there} && sh flash.sh {shlex.quote(os.path.basename(file))} {shlex.quote(self.probe)}"
+                r = subprocess.run(ssh + [cmd], capture_output=True, text=True)
+            finally:
+                subprocess.run(ssh + [f"rm -rf {there}"], capture_output=True)
+        else:
+            r = subprocess.run(["sh", os.path.join(tools, "flash.sh"), os.path.abspath(file), self.probe],
+                               capture_output=True, text=True, cwd=tools)
+        out = (r.stdout + r.stderr).strip().splitlines()
+        for l in out:
+            print(l)
+        if r.returncode != 0:
+            raise RuntimeError(out[-1] if out else f"flash.sh ended with {r.returncode}")
+        end = time.time() + 10
+        while True:
+            try:
+                ident = self.identity()
+                break
+            except (OSError, TimeoutError, RuntimeError):
+                self.close()
+                if time.time() > end:
+                    raise
+                time.sleep(0.5)
+        return {"version": ident["version"], "seconds": round(time.time() - t0, 1)}
+
     # ---- long runs
 
-    def soak(self, minutes=60, every=10.0):
-        """Watches the device for `minutes`: every `every` seconds `++id` over USB and, while Wi-Fi is up, a line over
-        TCP. Returns the rounds, how many failed on each way, the first failure, and how often Wi-Fi was not up."""
+    def soak(self, minutes=60, every=10.0, network=True):
+        """Watches the device for `minutes`: every `every` seconds `++id` and `++up` over USB and, while Wi-Fi is up
+        (`network`), a line over TCP. Returns the rounds, how many failed on each way, the restarts it made on its
+        own (`++up` went back), the first failure, and how often Wi-Fi was not up."""
+        network = str(network).lower() not in ("false", "0", "no")
         end = time.time() + float(minutes) * 60
-        rounds, usb_bad, tcp_bad, wifi_down, first = 0, 0, 0, 0, ""
+        rounds, usb_bad, tcp_bad, wifi_down, restarts, first = 0, 0, 0, 0, 0, ""
         name = self.identity()["name"]
+        was = self.up()["ms"]
         while time.time() < end:
             rounds += 1
             try:
                 self.identity()
+                up = self.up()["ms"]
+                if up < was:
+                    restarts += 1
+                    first = first or f"round {rounds}: restarted on its own, up {up} ms after {was} ms"
+                was = up
             except Exception as e:
                 usb_bad += 1
                 first = first or f"round {rounds}: USB: {e}"
                 self.close()
+            if not network:
+                time.sleep(float(every))
+                continue
             try:
                 w = self.wifi()
                 if w["state"] != "up":
@@ -516,4 +697,4 @@ class Device:
                 first = first or f"round {rounds}: TCP: {e}"
             time.sleep(float(every))
         return {"rounds": rounds, "usb_failed": usb_bad, "tcp_failed": tcp_bad, "wifi_down": wifi_down,
-                "first_failure": first}
+                "restarts": restarts, "first_failure": first}

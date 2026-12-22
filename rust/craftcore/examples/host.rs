@@ -24,6 +24,9 @@ impl Platform for Desk {
     fn led_state(&self) -> bool {
         self.led
     }
+    fn ms(&self) -> Option<u32> {
+        Some(4_000_000_123) // as tests/line_host.c: past 2^31, the reply must not turn negative
+    }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         let Some(a) = is_cmd(line, "plat") else { return false };
         let _ = writeln!(reply, "plat {} {}", a.unwrap_or("-"), reply.trusted() as i32);
