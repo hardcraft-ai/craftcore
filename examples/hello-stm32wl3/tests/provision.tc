@@ -1,0 +1,78 @@
+# hello on a NUCLEO-WL33CC1, in C: putting a board into use, and the test that says it is fit for it.
+#
+# The run writes the released program through the board's own ST-LINK, checks that the chip then runs exactly
+# that version, and tries once everything a board in use is asked to do. The board keeps no settings of its own:
+# its name comes from the chip's unique number, so putting it into use is the program and the checks.
+#
+#   testcraft run provision.tc --set probe=0026003A3433511037363934 --set host=bench-pc \
+#       --set firmware=hello-stm32wl3-0.1.1.bin --set version=0.1.1
+#
+# probe: the ST-LINK's USB serial number. host: the computer it is plugged into, empty for this one. firmware:
+# a released hello.bin, so that a board in use runs a version that can be found again.
+#
+# The suite is still a proof of concept: its runs are kept but make no board "passed", and TestCraft refuses it
+# at the production stage. Its first revision, designed by an outsider from the requirements, gets the tags.
+
+suite         hello-stm32wl3 provisioning
+tests         hello-stm32wl3
+board         ST NUCLEO-WL33CC1
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32wl3/README.md
+requirements  fw-stm32wl3/README.md: Installing, What a device gets, Tested
+
+input         probe  host  firmware  version
+library       dev       testcraft py dev:Device
+
+setup
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+
+# The released program goes on and is read back; the chip then runs that version, from a fresh start.
+test  Firmware
+    ${f} =         dev.flash         ${firmware}
+    check          ${f.version}      == ${version}
+    check          ${f.seconds}      <= 30 s             # 8.6 s through ssh to the bench computer
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-stm32wl3
+    should-contain  ${id.name}       hello-
+    record         version    ${id.version}
+    ${u} =         dev.up
+    check          ${u.ms}           <= 5000 ms          # it was started by the flash tool, a moment ago
+
+# Lines over the ST-LINK's serial port come back whole.
+test  Serial lines
+    ${e} =         dev.echo          100    48
+    check          ${e.wrong}        == 0
+
+# The board starts again by itself and answers.
+test  Restart
+    ${r} =         dev.restart       5
+    check          ${r.up_ms}        <= 1000 ms
+    ${id} =        dev.identity
+    check          ${id.version}     == ${version}
+
+# The LED's state follows ++led. That it lights is for the operator's eye or a camera on the bench.
+test  LED
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+# The radio starts and hears the band, and one packet goes out at 0 dBm. That it is on the air needs a receiver.
+test  Radio
+    ${n} =         dev.value         ++radio rssi
+    check          ${n.value}        <= -80 dBm
+    check          ${n.value}        >= -130 dBm
+    dev.ask        ++radio power 0
+    ${s} =         dev.ask           ++radio send 0102030405060708
+    check          ${s}              == sent
+    dev.ask        ++radio power 10
+    dev.ask        ++radio off
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

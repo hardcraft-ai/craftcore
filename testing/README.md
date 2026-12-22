@@ -9,13 +9,13 @@ plugged into another computer of the bench.
 | Suite | Stage | What it says |
 |---|---|---|
 | `health.tc` | commit | every way in works once: the board does what it says it does |
-| `provision.tc` | production | a board put into use: the released firmware installed, its settings made, and everything it can do tried |
+| `provision.tc` | production (once out of proof of concept) | a board put into use: the released firmware installed, its settings made, and everything it can do tried |
 | `endurance.tc` | nightly, burn-in | it keeps working: restart after restart, thousands of lines, an hour of watching |
 
 | Module | Board | Suites |
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
-| [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, endurance |
+| [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
