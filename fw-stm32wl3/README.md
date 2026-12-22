@@ -59,7 +59,8 @@ file.
 ## Tests
 
 [examples/hello-stm32wl3/tests](../examples/hello-stm32wl3/tests) has the TestCraft suites for hello on the
-board: `health.tc` (commit) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
+board: `health.tc` (commit), `provision.tc` (a board put into use: the released hello.bin written and read
+back, then everything tried once) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
 may be plugged into another computer of the bench (`host`); see [testing](../testing/README.md).
 
 With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM at 0x20000100, to try a change without writing the
@@ -78,7 +79,8 @@ radio sending 32-byte packets at 0 dBm on 868.3 MHz, seen on a HackRF sweep at 8
 noise; every packet ended with TX done, on 868.3, 433.92 and 300 MHz. Listening, the radio stays in its receive
 state with carrier sense and the preamble detector running, and reads the noise at -103 to -107 dBm.
 
-With the suites (0.1.1, through an ST-LINK on another computer, reached with ssh): `health.tc` 7 of 7; of
+With the suites (0.1.1, through an ST-LINK on another computer, reached with ssh): `health.tc` 7 of 7; `provision.tc` 5 of 5 (written and
+verified in 8.6 s, answering 0.9 s after); of
 `endurance.tc`, 100 restarts each answering again with `++up` at 102 to 119 ms, the radio started after 20
 restarts hearing -102 to -108 dBm each time, and 5000 lines of 48 bytes back whole (median 14 ms, slowest 115 ms
 through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered, no restart of

@@ -4,12 +4,15 @@
 # released firmware file, sets the board's network and then tries everything the board can be asked to do. A
 # board passes only on what was measured; a part that cannot be tried here is said so in its test.
 #
-#   CRAFT_WIFI_PASSWORD=... testcraft run provision.tc --stage production \
+#   CRAFT_WIFI_PASSWORD=... testcraft run provision.tc \
 #       --set serial=E66428C51F256422 --set firmware=hello-pico-w-0.5.9.fw --set version=0.5.9 \
 #       --set network="The network"
 #
 # The network's password comes from the environment, never as an input: inputs are kept in the report and the
 # history. The firmware file is a released one: a board in use runs a version that can be found again.
+#
+# The suite is still a proof of concept: its runs are kept but make no board "passed", and TestCraft refuses it
+# at the production stage. Its first revision, designed by an outsider from the requirements, gets the tags.
 
 suite         hello-pico-w provisioning
 tests         hello-pico-w
@@ -26,7 +29,7 @@ setup
     unit           ${serial}
 
 # The released firmware goes on and is confirmed; the board then runs exactly that version.
-test  Firmware  [production]
+test  Firmware
     ${i} =         dev.install       ${firmware}
     check          ${i.version}      == ${version}
     ${fw} =        dev.firmware
@@ -35,14 +38,14 @@ test  Firmware  [production]
     check          ${id.serial}      == ${serial}        # the name in ++id is the USB serial number: the flash chip's id
 
 # The board's network is set and it joins it.
-test  Network  [production]
+test  Network
     dev.set_wifi_from  ${network}
     ${w} =         dev.wait_wifi     60
     log            ${w.states}
     check          ${w.seconds}      <= 30 s
 
 # Every way in, once: lines over USB and TCP, the name by mDNS, the UDP answer, the web page.
-test  Ways in  [production]
+test  Ways in
     ${e} =         dev.echo          100    48
     check          ${e.wrong}        == 0
     ${t} =         dev.tcp_echo      100    48
@@ -55,7 +58,7 @@ test  Ways in  [production]
     check          ${h.status}       == 200
 
 # The board starts again by itself and is back on its network: the settings were kept.
-test  Restart  [production]
+test  Restart
     ${r} =         dev.restart       30
     ${w} =         dev.wait_wifi     60
     log            ${w.states}
@@ -63,13 +66,13 @@ test  Restart  [production]
 
 # Bluetooth runs. A computer connecting and pairing is not tried here: it needs a person to accept the pairing
 # (the console's Bluetooth button does it).
-test  Bluetooth  [production]
+test  Bluetooth
     ${b} =         dev.ble
     log            ${b.line}
     check          ${b.state}        != off
 
 # The LED is the radio's: it cannot be seen from here. A camera on the bench, or the operator, would say it lit.
-test  LED  [production]
+test  LED
     ${a} =         dev.ask           ++led 1
     ${b} =         dev.ask           ++led 0
     log            ${a}    ${b}
