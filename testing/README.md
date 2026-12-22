@@ -16,6 +16,7 @@ plugged into another computer of the bench.
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
+| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance (not run yet) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 

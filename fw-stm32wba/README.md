@@ -60,6 +60,17 @@ To write the program with OpenOCD, use a build that knows the family (`target/st
 openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.elf verify reset exit"
 ```
 
+[tools/flash.sh](tools/flash.sh) does the same and finds such an OpenOCD by itself: `sh tools/flash.sh build/hello.elf
+[PROBE]`, PROBE the ST-LINK's serial number when more than one is plugged in.
+
+## Tests
+
+[examples/hello-stm32wba/tests](../examples/hello-stm32wba/tests) has the TestCraft suites for hello on the
+board: `health.tc` (commit), `provision.tc` (a board put into use: the released program written and read back,
+then everything tried once) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
+may be plugged into another computer of the bench (`host`); see [testing](../testing/README.md). They try the
+build without a radio; not run on the board yet.
+
 ## Tested
 
 On a NUCLEO-WBA55CG through its own ST-LINK and OpenOCD: hello written to flash (10 kB), `++id`, `++ver`, `++fw`,
