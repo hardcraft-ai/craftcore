@@ -9,12 +9,14 @@ A board whose serial port is its debugger's (an ST-LINK on a Nucleo) is named by
 on the network.
 Every reply is handed back as the device wrote it, so that a failure in the report says what the device said.
 
-Only Python's standard library is used. macOS and Linux.
+Only Python's standard library is used, but for the Bluetooth keywords, whose central (craftcore_ble.py) needs
+bleak where it runs. macOS and Linux.
 
 Keywords that measure return a dictionary; a suite checks its fields (`${w.seconds}`). Keywords that cannot do
 what they were asked raise, with the device's own words in the error.
 """
 import glob
+import json
 import os
 import re
 import select
@@ -604,11 +606,75 @@ class Device:
 
     # ---- Bluetooth, as the device sees it
 
-    def ble(self):
-        """`++ble`: the device's own account of Bluetooth (advertising, connected, how secure)."""
+    def ble(self, until="", seconds=10):
+        """`++ble`: the device's own account of Bluetooth: its state (advertising, connected, off), the name it
+        advertises, how many peers it keeps bonds with, and the line itself. Both ways the firmwares say it:
+        `bluetooth: advertising as NAME, N paired` (the C ones) and `ble STATE; ...` (the Rust ones).
+        `until`: asks again until the state is that one (a link the central has closed takes the device a moment),
+        for at most `seconds`; the last answer is returned either way, with the seconds waited."""
+        t0 = time.time()
+        while True:
+            out = self._ble()
+            if not until or out["state"] == until or time.time() - t0 >= float(seconds):
+                out["waited_s"] = round(time.time() - t0, 2)
+                return out
+            time.sleep(0.2)
+
+    def _ble(self):
         line = self.ask("++ble").splitlines()[-1]
-        state = re.match(r"ble (\w+)", line)
-        return {"state": state.group(1) if state else "", "line": line}
+        out = {"state": "", "name": "", "paired": None, "line": line}
+        m = re.match(r"ble (\w+)", line) or re.match(r"bluetooth:? (\w+)", line)
+        if m:
+            out["state"] = m.group(1)
+        m = re.search(r" as ([^,\s]+)", line)
+        if m:
+            out["name"] = m.group(1)
+        m = re.search(r"(\d+) paired", line)
+        if m:
+            out["paired"] = int(m.group(1))
+        return out
+
+    # ---- Bluetooth, as a computer sees it: a central on this computer or on another of the bench (`at`), with
+    # bleak (testing/craftcore_ble.py). The device is found by the name it advertises, from `++ble`. On this computer
+# the central runs in the Python of CRAFT_BLE_PYTHON when it is set (one that has bleak), else in this one.
+
+    def _central(self, do, at="", name="", **args):
+        if not name:
+            name = self.ble_name = getattr(self, "ble_name", "") or self.ble()["name"]
+        if not name:
+            raise RuntimeError("the device does not say the name it advertises (++ble)")
+        args.update(do=do, name=name)
+        script = os.path.join(HERE, "craftcore_ble.py")
+        if at:
+            with open(script, "rb") as f:
+                r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", str(at),
+                                    f"python3 - {shlex.quote(json.dumps(args))}"],
+                                   stdin=f, capture_output=True, text=True, timeout=300)
+        else:
+            python = os.environ.get("CRAFT_BLE_PYTHON", sys.executable)
+            r = subprocess.run([python, script, json.dumps(args)], capture_output=True, text=True, timeout=300)
+        try:
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            raise RuntimeError(f"the Bluetooth central gave no answer: {(r.stderr or r.stdout).strip()[-400:]}")
+        if "error" in out:
+            raise RuntimeError(f"Bluetooth: {out['error']}")
+        return out
+
+    def ble_find(self, seconds=10, at="", name=""):
+        """Looks for the device's advertisement. Returns whether it was found, its name, RSSI (dBm), whether the
+        line service is in it, and the seconds it took. `at`: the computer the central runs on, empty for this one."""
+        return self._central("find", at, name, seconds=seconds)
+
+    def ble_ask(self, line, wait=3, at="", name=""):
+        """Connects, reads the status, sends a line over Bluetooth and returns what was notified back (`text`), with
+        the time to connect, to the first reply and to the whole, the MTU and the status line. The first write to a
+        device with no bond pairs it."""
+        return self._central("ask", at, name, line=line, wait=wait)
+
+    def ble_echo(self, count=100, length=24, at="", name=""):
+        """The same as `echo` over one Bluetooth connection."""
+        return self._central("lines", at, name, count=count, length=length)
 
     # ---- firmware
 

@@ -72,4 +72,7 @@
 - The flash's last page holds a mark, the identity and encryption root keys (random, made at the first start) and the
   stack's bond buffer. It is written only while no peer is connected: erasing a page stops the core for milliseconds,
   which a connection would not survive. The link script gives the program 1016 kB.
+- When a central closes the link, `++ble` asked over the serial port goes on saying `connected` for about half a
+  second (0.53 s in the suite's runs) before it is `advertising` again: the link ends on the board's side when the
+  controller reports it. A test that asks right after a connection waits for the state (`ble until=advertising`).
 
