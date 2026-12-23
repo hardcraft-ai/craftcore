@@ -69,7 +69,7 @@ openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.
 board: `health.tc` (commit), `provision.tc` (a board put into use: the released program written and read back,
 then everything tried once) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
 may be plugged into another computer of the bench (`host`); see [testing](../testing/README.md). They try the
-build without a radio.
+build without a radio; `radio154.tc` the build with `CRAFT_RADIO154=ON`, next to a network on a channel given.
 
 ## Tested
 
@@ -95,7 +95,9 @@ With the suites (0.1.1, the build without a radio, through an ST-LINK on another
 `provision.tc` 4 of 4 (written and verified in 2 s, answering 0.8 s after); `health.tc` 5 of 5; of `endurance.tc`,
 100 restarts each answering again with `++up` at 18 to 151 ms, 5000 lines of 48 bytes back whole (median 14 ms,
 slowest 112 ms through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered,
-no restart of its own.
+no restart of its own. With the radio build, `radio154.tc` 34 of 34 on Thread's channel 25: the energy scan,
+the network's frames heard (6 in 10 s), its routers answering a beacon request, 20 frames sent, and the radio
+starting again after each of 10 restarts.
 
 Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
 program, running from RAM, the console's probe and its **Install on a Nucleo**.

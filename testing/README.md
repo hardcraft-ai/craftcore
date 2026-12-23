@@ -16,7 +16,7 @@ plugged into another computer of the bench.
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
-| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance |
+| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
@@ -58,7 +58,7 @@ and fail with the device's own words when something is wrong. `testcraft py dev:
 
 Only Python's standard library is used; macOS and Linux (and pyserial on a bench computer reached with ssh).
 `install` goes through `fw-pico/tools/update.py`, or the port's `flash.sh` for a board on its debugger. `value`
-takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing;
+takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
 `soak` counts the restarts a device made on its own, from `++up`.
 
 ## What is not here yet
