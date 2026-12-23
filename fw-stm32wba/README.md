@@ -60,6 +60,17 @@ To write the program with OpenOCD, use a build that knows the family (`target/st
 openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.elf verify reset exit"
 ```
 
+[tools/flash.sh](tools/flash.sh) does the same and finds such an OpenOCD by itself: `sh tools/flash.sh build/hello.elf
+[PROBE]`, PROBE the ST-LINK's serial number when more than one is plugged in.
+
+## Tests
+
+[examples/hello-stm32wba/tests](../examples/hello-stm32wba/tests) has the TestCraft suites for hello on the
+board: `health.tc` (commit), `provision.tc` (a board put into use: the released program written and read back,
+then everything tried once) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
+may be plugged into another computer of the bench (`host`); see [testing](../testing/README.md). They try the
+build without a radio.
+
 ## Tested
 
 On a NUCLEO-WBA55CG through its own ST-LINK and OpenOCD: hello written to flash (10 kB), `++id`, `++ver`, `++fw`,
@@ -79,6 +90,12 @@ advertisement; connected, the status read, the first write paired it (LE Secure 
 Diffie-Hellman key) and `++id` came back as a notification; `++help` in several notifications, MTU 247; the bond kept
 over `++rst`, the next connection encrypted without pairing again; `++ble forget` leaving none (the Mac then refuses
 to connect until its own record of the board is removed, as it does with any device that forgot it).
+
+With the suites (0.1.1, the build without a radio, through an ST-LINK on another computer reached with ssh):
+`provision.tc` 4 of 4 (written and verified in 2 s, answering 0.8 s after); `health.tc` 5 of 5; of `endurance.tc`,
+100 restarts each answering again with `++up` at 18 to 151 ms, 5000 lines of 48 bytes back whole (median 14 ms,
+slowest 112 ms through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered,
+no restart of its own.
 
 Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
 program, running from RAM, the console's probe and its **Install on a Nucleo**.

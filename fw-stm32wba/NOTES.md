@@ -9,6 +9,9 @@
   LPUART1; the pins and the working port say USART1.
 - LEDs LD1 PB4 (blue), LD2 PB11 (green), LD3 PB8 (red), lit by a low pin. Buttons B1 PC13, B2 PB6, B3 PB7, each to
   ground when pressed: use a pull-up.
+- `++pin PB6 up` on button B2 answers the old level: the reply is read at once, before the internal pull has
+  charged the button's line (a filter capacitor on it, by how it behaves). Read the pin again a moment later; the
+  suites do.
 - After reset the chip runs from HSI16 in voltage range 2. We go to range 1 (PWR_VOSR, wait for VOSRDY), two flash
   wait states, PLL1 from HSI16 (M 1, N 12, R 2: VCO 192 MHz, 96 MHz out). The clock may rise by at most 43 MHz in one
   step: switch with PLL1RCLKPRE set (divided, three steps) and clear it after, waiting for PLL1RCLKPRERDY. HPRE5
