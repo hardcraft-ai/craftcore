@@ -293,6 +293,18 @@ class Device:
         except TimeoutError:
             return ""
 
+    def collect(self, line, seconds=5.0, match=""):
+        """Sends a line and takes everything the device writes for `seconds` (frames heard by a radio, lines of a
+        watch). Returns the lines that contain `match` (all with ""), how many, and the strongest -NNdBm among them."""
+        self._open(wait=5.0)
+        self._read(0, quiet=0)
+        self._write(line.encode() + b"\n")
+        seconds = float(seconds)
+        out = self._read(seconds, quiet=seconds)
+        lines = [l for l in out.splitlines() if match in l]
+        levels = [int(m) for l in lines for m in re.findall(r"(-\d+)dBm", l)]
+        return {"count": len(lines), "lines": lines, "strongest": max(levels) if levels else None}
+
     # ---- who it is
 
     def identity(self):
