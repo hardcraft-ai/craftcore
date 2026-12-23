@@ -55,11 +55,14 @@ test  LED  [commit]
     check          ${b.value}        == 0
 
 # A free pin follows its pull-up and pull-down. PB6 is the board's button B2, which only grounds the pin when
-# pressed: nobody may press it during the run.
+# pressed: nobody may press it during the run. The answer to ++pin PB6 up is the level at once, before the pull
+# has charged the button's line (it still reads the old level), so the pin is read again after it.
 test  Pin pulls  [commit]
-    ${u} =         dev.value         ++pin PB6 up
+    dev.ask        ++pin PB6 up
+    ${u} =         dev.value         ++pin PB6
     check          ${u.value}        == 1
-    ${d} =         dev.value         ++pin PB6 down
+    dev.ask        ++pin PB6 down
+    ${d} =         dev.value         ++pin PB6
     check          ${d.value}        == 0
     dev.ask        ++pin PB6 in
 
