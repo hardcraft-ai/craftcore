@@ -76,3 +76,11 @@
   second (0.53 s in the suite's runs) before it is `advertising` again: the link ends on the board's side when the
   controller reports it. A test that asks right after a connection waits for the state (`ble until=advertising`).
 
+## The reset flags (++last)
+
+- RCC_CSR keeps a flag for each kind of reset until RMVF clears them; they are read once at the start and cleared,
+  so `++last` tells of this start alone. A watchdog's or a software reset pulls the reset pin too, so PINRSTF is set
+  with them: the pin is the cause only when no other flag is. A program written by OpenOCD starts after a software
+  reset (its `reset` through SYSRESETREQ).
+- The independent watchdog runs from LSI, 32 kHz, 4000 steps of a millisecond: the chip started again 3.88 s after
+  `++hang` as the library times it (from the command sent through ssh, less `++up`), the same in every run.

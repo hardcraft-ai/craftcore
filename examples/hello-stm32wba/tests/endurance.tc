@@ -32,6 +32,14 @@ test  Restart  [nightly]  repeat 100
     check          ${r.seconds}      <= 2 s
 
 # Lines by the thousand come back whole.
+# A program that stops is restarted by the watchdog (4 s without craft_poll), and the chip says so. ++hang stops it
+# as a hung program would, interrupts off.
+test  Watchdog  [nightly]  repeat 5
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        the watchdog
+    check          ${h.restarted_s}  >= 3 s             # 3.87 s in the first run: the watchdog's 4 s on the chip's own 32 kHz
+    check          ${h.restarted_s}  <= 6 s
+
 test  Serial lines, many  [nightly]
     ${e} =         dev.echo          5000    48
     check          ${e.wrong}        == 0

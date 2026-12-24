@@ -75,6 +75,27 @@ static void clock_init(void) {
 
 static inline void watchdog_feed(void) { IWDG->KR = 0xaaaa; }
 void craft_watchdog(void) { watchdog_feed(); }
+// ---- why the chip started: RCC_CSR's flags, read once at the start and cleared for the next (++last)
+
+static uint32_t start_flags;
+
+static void start_cause_read(void) {
+    start_flags = RCC->CSR;
+    RCC->CSR |= RCC_CSR_RMVF;
+}
+
+static const char *start_cause(void) {
+    // The order matters: a watchdog's or a software reset also pulls the reset pin, so the pin's flag comes last
+    if (start_flags & RCC_CSR_IWDGRSTF) return "the watchdog (the program stopped calling craft_poll, or a fault)";
+    if (start_flags & RCC_CSR_WWDGRSTF) return "the window watchdog";
+    if (start_flags & RCC_CSR_LPWRRSTF) return "a low-power reset";
+    if (start_flags & RCC_CSR_OBLRSTF) return "option bytes loaded";
+    if (start_flags & RCC_CSR_SFTRSTF) return "a software reset (++rst, or a debugger)";
+    if (start_flags & RCC_CSR_BORRSTF) return "power on (or the supply dipped)";
+    if (start_flags & RCC_CSR_PINRSTF) return "the reset pin (the button, or the ST-LINK)";
+    return "nothing it knows";
+}
+
 static void watchdog_init(void) {
     DBGMCU->APB1LFZR |= DBGMCU_APB1LFZR_DBG_IWDG_STOP;              // it waits while a debugger has stopped the core
     IWDG->KR = 0xcccc;
@@ -142,7 +163,7 @@ const char craft_platform_help[] =
 #ifdef CRAFT_BLE
     "++ble [forget] (Bluetooth's state; forget the paired peers)  "
 #endif
-    "";
+    "++last (why it started)  ++hang (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -166,6 +187,24 @@ bool craft_platform_command(const char *line, bool trusted) {
         return true;
     }
 #endif
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in 4 s
+        if (!trusted) {
+            craft_reply("error: only over the serial port or an encrypted link\n");
+            return true;
+        }
+        craft_reply("ok, hanging: the watchdog restarts the chip in 4 s\n");
+        uint32_t t = ms;
+        while (ms - t < 10) {}                                      // the reply out
+        __disable_irq();
+        for (;;) {}
+    }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -185,6 +224,7 @@ static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
     craft_set_device(device);
+    start_cause_read();
     clock_init();
     watchdog_init();
     uart = wba_uart_open(CRAFT_TX_PIN, CRAFT_RX_PIN, BAUD, uart_in);

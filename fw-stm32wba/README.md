@@ -9,7 +9,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The line protocol on a UART (115200 baud, 8N1). On the board that is USART1 (TX PB12, RX PA8), the serial port of
   its own debugger, the STLINK-V3. Received bytes go into a ring from the UART's interrupt.
 - The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
-- The watchdog, fed in `craft_poll()`.
+- The watchdog, fed in `craft_poll()`: a program that stops calling it for 4 s is started again. `++last` says what
+  started the chip (the watchdog, a software reset, the reset pin, power on), from the reset flags; `++hang` stops
+  the program on purpose, for a test of the watchdog (over the serial port or an encrypted link only).
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The ADC is ADC4, in
   millivolts against the chip's own reference: PA0, PA1, PA2, PA5, PA6, PA7 and PB9 (PA8, its eighth input, is the
   board's serial port).
@@ -103,5 +105,8 @@ or two away with a bond kept from before: found at -49 dBm in under a second, co
 answered 63 ms after the write, MTU 251, the link encrypted; 2000 lines of 48 bytes back whole over one connection
 (median 60 ms, slowest 121 ms), 20 connections one after another, and the bond kept over a restart.
 
-Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
-program, running from RAM, the console's probe and its **Install on a Nucleo**.
+The watchdog (0.1.1 with `++hang`): `health.tc`'s `++last` after `++rst` a software reset; of `endurance.tc`, a
+hung program started again by the watchdog 5 times out of 5, each 3.88 s after `++hang`, `++last` saying so; and in
+`ble.tc` Bluetooth back after it, the bond kept (27 of 27).
+
+Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.

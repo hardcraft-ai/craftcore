@@ -62,7 +62,8 @@ runs, on this computer (in the Python of `CRAFT_BLE_PYTHON` when that is set) or
 adapter with Bluetooth LE there (an older one without LE has no central role: bleak says so).
 `install` goes through `fw-pico/tools/update.py`, or the port's `flash.sh` for a board on its debugger. `value`
 takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
-`soak` counts the restarts a device made on its own, from `++up`. `ble` reads `++ble` (state, name, bonds), and
+`soak` counts the restarts a device made on its own, from `++up`. `hang` stops the program on purpose (`++hang`, an STM32's) and times
+the watchdog's restart, with what `++last` says after it. `ble` reads `++ble` (state, name, bonds), and
 with `until=advertising` asks again until a link the central closed has ended on the device's side too.
 `ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.
