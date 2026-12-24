@@ -16,7 +16,7 @@ plugged into another computer of the bench.
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
-| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build) |
+| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
@@ -56,10 +56,16 @@ Keywords return what the device said, taken apart into fields where that helps (
 and fail with the device's own words when something is wrong. `testcraft py dev:Device describe` lists them;
 `dev.py` in a module's `tests/` finds the library from there.
 
-Only Python's standard library is used; macOS and Linux (and pyserial on a bench computer reached with ssh).
+Only Python's standard library is used; macOS and Linux (and pyserial on a bench computer reached with ssh). The
+Bluetooth keywords are the exception: their central, `craftcore_ble.py`, needs bleak (`pip install bleak`) where it
+runs, on this computer (in the Python of `CRAFT_BLE_PYTHON` when that is set) or on another given as `at`, and an
+adapter with Bluetooth LE there (an older one without LE has no central role: bleak says so).
 `install` goes through `fw-pico/tools/update.py`, or the port's `flash.sh` for a board on its debugger. `value`
 takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
-`soak` counts the restarts a device made on its own, from `++up`.
+`soak` counts the restarts a device made on its own, from `++up`. `ble` reads `++ble` (state, name, bonds), and
+with `until=advertising` asks again until a link the central closed has ended on the device's side too.
+`ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
+service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.
 
 ## What is not here yet
 

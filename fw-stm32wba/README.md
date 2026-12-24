@@ -69,7 +69,8 @@ openocd -f interface/stlink.cfg -f target/stm32wbax.cfg -c "program build/hello.
 board: `health.tc` (commit), `provision.tc` (a board put into use: the released program written and read back,
 then everything tried once) and `endurance.tc` (nightly). The board is named by its ST-LINK's serial number, and
 may be plugged into another computer of the bench (`host`); see [testing](../testing/README.md). They try the
-build without a radio; `radio154.tc` the build with `CRAFT_RADIO154=ON`, next to a network on a channel given.
+build without a radio; `radio154.tc` the build with `CRAFT_RADIO154=ON`, next to a network on a channel given;
+`ble.tc` the build with `CRAFT_BLE=ON`, from a computer with Bluetooth LE and bleak (`central`).
 
 ## Tested
 
@@ -97,7 +98,10 @@ With the suites (0.1.1, the build without a radio, through an ST-LINK on another
 slowest 112 ms through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered,
 no restart of its own. With the radio build, `radio154.tc` 34 of 34 on Thread's channel 25: the energy scan,
 the network's frames heard (6 in 10 s), its routers answering a beacon request, 20 frames sent, and the radio
-starting again after each of 10 restarts.
+starting again after each of 10 restarts. With the Bluetooth build, `ble.tc` 26 of 26, its central a Mac a metre
+or two away with a bond kept from before: found at -49 dBm in under a second, connected in about 1 s, `++id`
+answered 63 ms after the write, MTU 251, the link encrypted; 2000 lines of 48 bytes back whole over one connection
+(median 60 ms, slowest 121 ms), 20 connections one after another, and the bond kept over a restart.
 
 Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, the watchdog restarting a hung
 program, running from RAM, the console's probe and its **Install on a Nucleo**.

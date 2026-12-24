@@ -1,0 +1,95 @@
+# hello on a NUCLEO-WBA55CG built with Bluetooth LE (CRAFT_BLE=ON): does the line service do over the air what the
+# serial port does?
+#
+# The board needs nothing wired. A computer with a Bluetooth LE adapter within reach is the central: this one, or
+# another of the bench reached with ssh (`central`), with bleak installed there (pip install bleak). On this
+# computer the central runs in the Python of CRAFT_BLE_PYTHON when that is set. The serial port is used beside it,
+# to restart the board and to ask it what it sees.
+#
+#   testcraft run ble.tc --set probe=001B002F3133511236303739 --set host=bench-pc --set central=
+#
+# probe: the ST-LINK's USB serial number. host: the computer it is plugged into, empty for this one. central: the
+# computer of the Bluetooth side, empty for this one.
+#
+# The device takes commands only over an encrypted link: the first write from a computer it has no bond with pairs
+# them ("just works"; some systems ask their user once). Keep that computer for the suite: `++ble forget` is not
+# tested here, because a computer that kept its bond refuses the board until its own record is removed by hand.
+
+suite         hello-stm32wba ble
+tests         hello-stm32wba
+board         ST NUCLEO-WBA55CG
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32wba/README.md
+requirements  fw-stm32wba/README.md: CRAFT_BLE, Tested
+
+input         probe  host  central
+library       dev       testcraft py dev:Device
+
+setup
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The Bluetooth build is running and advertising under the name it gives.
+test  Advertising  [commit]
+    ${b} =         dev.ble
+    check          ${b.state}        == advertising
+    should-contain  ${b.name}        Hello-
+    ${f} =         dev.ble_find      at=${central}
+    check          ${f.found}        == true
+    check          ${f.service}      == true
+    check          ${f.rssi}         >= -90 dBm         # -45 to -50 dBm at a metre or two from the central
+    check          ${f.seconds}      <= 5 s
+
+# A command over Bluetooth gets the same answer as over the serial port, as a notification.
+test  A command over the air  [commit]
+    ${a} =         dev.ble_ask       ++id    at=${central}
+    should-contain  ${a.text}        fw-stm32wba
+    should-contain  ${a.text}        ${id.serial}
+    check          ${a.connect_ms}   <= 5000 ms
+    check          ${a.first_ms}     <= 500 ms
+    check          ${a.mtu}          >= 100
+
+# While connected the board says so, encrypted, and after the central has gone it advertises again.
+test  Encrypted while connected  [commit]
+    ${a} =         dev.ble_ask       ++ble    at=${central}
+    should-contain  ${a.text}        connected
+    should-contain  ${a.text}        encrypted (LE Secure Connections)
+    ${b} =         dev.ble           until=advertising
+    check          ${b.state}        == advertising
+    check          ${b.waited_s}     <= 5 s
+    check          ${b.paired}       >= 1
+
+# Plain lines over one connection come back whole, each in its turn.
+test  Lines over the air  [commit]
+    ${e} =         dev.ble_echo      100    48    at=${central}
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 500 ms          # median 60 ms, slowest 92 ms in the first run
+    record         median_ms    ${e.median_ms}
+
+# The bond is in flash: after a restart the same central encrypts again without pairing, and the count is the same.
+test  Bond kept over a restart  [commit]
+    ${b} =         dev.ble           until=advertising
+    dev.restart    5
+    ${c} =         dev.ble           until=advertising
+    check          ${c.paired}       == ${b.paired}
+    ${a} =         dev.ble_ask       ++ble    at=${central}
+    should-contain  ${a.text}        encrypted
+
+# Many connections one after another, each a command answered: the link's start and end, the notifications.
+test  Connections  [nightly]  repeat 20
+    ${a} =         dev.ble_ask       ++id    at=${central}
+    should-contain  ${a.text}        fw-stm32wba
+
+# Many lines over one connection.
+test  Lines many  [nightly]
+    ${e} =         dev.ble_echo      2000    48    at=${central}
+    check          ${e.wrong}        == 0
+    record         median_ms    ${e.median_ms}
+    record         slowest_ms    ${e.slowest_ms}
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
