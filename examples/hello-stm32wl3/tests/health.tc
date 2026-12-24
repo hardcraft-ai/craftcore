@@ -45,6 +45,12 @@ test  Restart  [commit]
     check          ${r.up_ms}        <= 1000 ms          # 110 ms in the first runs
     check          ${r.seconds}      <= 2 s
 
+# The chip says why it started: after ++rst, a software reset (from the reset flags the ROM leaves in RAM).
+test  Last start  [commit]
+    dev.restart    5
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
 # The LED's state follows ++led.
 test  LED  [commit]
     dev.tell       ++led 1

@@ -34,6 +34,21 @@ static void clock_init(void) {
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
 }
 
+// ---- why the chip started (++last): the ROM runs first, copies RCC_CSR's reset flags to its RAM and clears them
+
+#define ROM_RESET_FLAGS (*(const volatile uint32_t *)0x20000010u)
+
+static const char *start_cause(void) {
+    uint32_t start_flags = ROM_RESET_FLAGS;
+    // The chip's own causes first, the reset pin last: it is the cause only when no other flag is up
+    if (start_flags & RCC_CSR_WDGRSTF) return "the watchdog (the program stopped calling craft_poll, or a fault)";
+    if (start_flags & RCC_CSR_LOCKUPRSTF) return "a lockup (a fault inside a fault)";
+    if (start_flags & RCC_CSR_SFTRSTF) return "a software reset (++rst, or a debugger)";
+    if (start_flags & RCC_CSR_PORRSTF) return "power on (or the supply dipped)";
+    if (start_flags & RCC_CSR_PADRSTF) return "the reset pin (the button, or the ST-LINK)";
+    return "nothing it knows";
+}
+
 // ---- the watchdog, on the slow clock from the LSI (24 to 49 kHz, depending on the chip: about 32)
 
 static inline void watchdog_feed(void) { IWDG->KR = 0xaaaa; }
@@ -108,11 +123,29 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
-const char craft_platform_help[] = "++radio [help|freq|rate|dev|bw|power|send|listen|rssi|off] (sub-GHz, 2-GFSK packets)  ";
+const char craft_platform_help[] = "++radio [help|freq|rate|dev|bw|power|send|listen|rssi|off] (sub-GHz, 2-GFSK packets)  "
+    "++last (why it started)  ++hang (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-    (void)trusted;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in some 4 s
+        if (!trusted) {
+            craft_reply("error: only over the serial port\n");
+            return true;
+        }
+        craft_reply("ok, hanging: the watchdog restarts the chip in some 4 s\n");
+        uint32_t t = ms;
+        while (ms - t < 10) {}                                      // the reply out
+        __disable_irq();
+        for (;;) {}
+    }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;

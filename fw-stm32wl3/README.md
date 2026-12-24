@@ -11,6 +11,8 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   ST-LINK/V3 (its first port). Received bytes go into a ring from the UART's interrupt.
 - The name and serial number (`++id`) from the chip's own 64-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in some four seconds.
+  `++last` says what started the chip (the watchdog, a lockup, a software reset, power on, the reset pin); `++hang`
+  stops the program on purpose, for a test of the watchdog (over the serial port only).
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h).
 - The sub-GHz radio with `++radio`: 2-GFSK packets of up to 255 bytes in the radio's basic format (preamble, the sync
   word 0x88888888, a length byte, whitening, a 16-bit CRC), sent with `++radio send HEX` and received with
@@ -86,6 +88,10 @@ restarts hearing -102 to -108 dBm each time, and 5000 lines of 48 bytes back who
 through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered, no restart of
 its own.
 
-Not tested yet: the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
+With `++last` and `++hang`, the suites again: `health.tc` 8 of 8, `++last` after `++rst` a software reset; of
+`endurance.tc`, a hung program started again by the watchdog 5 times out of 5, 3.67 to 3.68 s after `++hang`, `++last`
+saying so, and the radio starting after it.
+
+Not tested yet: `++last` after power on, the reset pin and a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power
 against a meter, the low-power modes.
