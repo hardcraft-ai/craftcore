@@ -3,6 +3,8 @@
 What every [Hardcraft](https://hardcraft.ai) adapter has in common, kept in one place: a device that is built on it
 brings only what makes it that device.
 
+[craftcore](https://hardcraft.ai/craftcore/) and its [browser IDE](https://hardcraft.ai/ide/) are part of [Hardcraft](https://hardcraft.ai): open bench tools for embedded developers, designed with AI.
+
 > **Status:** taken out of [BusCraft](https://github.com/hardcraft-ai/buscraft) in December 2026, where all of it was
 > written and tested first. BusCraft is the first device built on it, [ObdCraft](https://github.com/hardcraft-ai/obdcraft)
 > the second.
