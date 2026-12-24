@@ -347,7 +347,8 @@ class Device:
         return {"ms": int(m.group(1)), "line": line}
 
     def last(self):
-        """`++last`: why the start before this one went to BOOTSEL, if it did."""
+        """`++last`: what the device knows of its last start: on a Pico whether it went to BOOTSEL and why, on an
+        STM32 what started the chip (the watchdog, a software reset, the reset pin, power on)."""
         return self.ask("++last").splitlines()[-1]
 
     # ---- restarts
@@ -362,6 +363,16 @@ class Device:
         """`++panic`: the program panics on purpose. Returns the seconds until it answered again and what `++last`
         said then: a restart for the first two in a row, BOOTSEL for the third (which fails, as `restart`)."""
         r = self._gone_and_back("++panic", wait)
+        r["last"] = self.last()
+        return r
+
+    def hang(self, wait=30.0):
+        """`++hang`: the program stops as a hung one would, for the watchdog to restart the chip. Returns the seconds
+        until it answered again, when the chip started again counted from the command (`restarted_s`: those
+        seconds less its `++up`, where `++up` is known) and what `++last` said then."""
+        r = self._gone_and_back("++hang", wait)
+        if "up_ms" in r:
+            r["restarted_s"] = round(r["seconds"] - r["up_ms"] / 1000, 2)
         r["last"] = self.last()
         return r
 
@@ -397,11 +408,14 @@ class Device:
         while True:
             try:
                 ident = self.ask("++id", wait=0.5, until="\n").splitlines()[-1]
-                break
-            except (OSError, TimeoutError) as e:
-                if time.time() - t0 > wait:
-                    self.close()
-                    raise RuntimeError(f"not back in {wait:.0f} s after {command} ({e})")
+                if ", serial " in ident:            # not the command's own reply ("ok, hanging ...")
+                    break
+                e = f"answered {ident!r}"
+            except (OSError, TimeoutError) as err:
+                e = err
+            if time.time() - t0 > wait:
+                self.close()
+                raise RuntimeError(f"not back in {wait:.0f} s after {command} ({e})")
         seconds = time.time() - t0
         up = self.up()["ms"]
         if up > (time.time() - t0) * 1000 + 500:

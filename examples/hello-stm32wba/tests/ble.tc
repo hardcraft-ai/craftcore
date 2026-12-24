@@ -89,6 +89,15 @@ test  Lines many  [nightly]
     record         median_ms    ${e.median_ms}
     record         slowest_ms    ${e.slowest_ms}
 
+# After the watchdog has restarted a hung program, Bluetooth starts again and the bond is still there.
+test  After the watchdog  [nightly]
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        the watchdog
+    ${a} =         dev.ble_ask       ++id    at=${central}
+    should-contain  ${a.text}        fw-stm32wba
+    ${b} =         dev.ble           until=advertising
+    check          ${b.paired}       >= 1
+
 teardown
     dev.close
 

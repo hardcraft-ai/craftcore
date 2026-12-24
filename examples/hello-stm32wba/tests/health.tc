@@ -46,6 +46,12 @@ test  Restart  [commit]
     check          ${r.seconds}      <= 2 s
 
 # The LED's state follows ++led.
+# The chip says why it started: after ++rst, a software reset (read from the reset flags, cleared at each start).
+test  Last start  [commit]
+    dev.restart    5
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
 test  LED  [commit]
     dev.tell       ++led 1
     ${a} =         dev.value         ++led
