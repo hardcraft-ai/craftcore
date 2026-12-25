@@ -14,6 +14,7 @@
 #include "hardware/structs/powman.h"
 #endif
 #include "line.h"
+#include "log.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
 #include "platform.h"
@@ -113,6 +114,24 @@ static const char *start_cause(void) {
     return "nothing it knows";
 }
 
+#if CRAFT_LOG
+static void start_log(void) {
+    const char *why = start_cause();
+    craft_log_type_t t = CRAFT_START_OTHER;
+    uint32_t a = 0, b = 0;
+#ifndef __riscv
+    if (fault_last.was) { t = CRAFT_START_FAULT; a = fault_last.pc; b = fault_last.lr; }
+    else
+#endif
+    if (start_by_watchdog && ended == ENDED_RUNNING && !reboot_called) t = CRAFT_START_WATCHDOG;
+    else if (start_by_watchdog || ended || strstr(why, "debugger")) t = CRAFT_START_ASKED;
+    else if (strstr(why, "power on")) t = CRAFT_START_POWER;
+    else if (strstr(why, "RUN pin")) t = CRAFT_START_PIN;
+    // Power on and the RUN pin clear the word that counts starts
+    craft_log_start(t, a, b, t == CRAFT_START_POWER);
+}
+#endif
+
 // The program stops as a hung one would, for the watchdog to restart the chip
 static void hang(const char *how, bool trusted) {
     if (!trusted) {
@@ -209,6 +228,9 @@ void craft_init(const craft_device_t *device) {
     start_cause_read();
     craft_set_device(device);
     stdio_init_all();
+#if CRAFT_LOG
+    start_log();
+#endif
 #if CRAFT_RADIO
     net_init();
 #endif
@@ -219,6 +241,9 @@ void craft_poll(void) {
     static craft_input_t usb_in = { .sink = usb_sink, .trusted = true };
     // Not fed once the SDK's watchdog_reboot() was called (picotool reboot, a program's own): the restart is to come
     if (watchdog_hw->scratch[4]) watchdog_update();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
 #if CRAFT_RADIO
     net_poll();
 #endif

@@ -17,7 +17,7 @@ project(hello C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-set(HELLO_VERSION "0.1.0" CACHE STRING "Firmware version")
+set(HELLO_VERSION "0.1.1" CACHE STRING "Firmware version")
 # This example lives in craftcore itself; a device of its own fetches craftcore (see craftcore's README).
 set(CRAFTCORE_PATH ${CMAKE_CURRENT_LIST_DIR}/../.. CACHE PATH "craftcore")
 include(${CRAFTCORE_PATH}/fw-pico/craftcore.cmake)

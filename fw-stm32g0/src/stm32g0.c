@@ -11,6 +11,7 @@
 #include "fault.h"
 #include "hal.h"
 #include "line.h"
+#include "log.h"
 #include "platform.h"
 #include "stm32g0.h"
 
@@ -70,6 +71,21 @@ static const char *start_cause(void) {
     if (start_flags & RCC_CSR_PINRSTF) return "the reset pin (the button, or the ST-LINK)";
     return "nothing it knows";
 }
+
+#if CRAFT_LOG
+static void start_log(void) {
+    const uint32_t f = start_flags;
+    const bool power = f & RCC_CSR_PWRRSTF;
+    if (f & RCC_CSR_IWDGRSTF) {
+        if (fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, power);
+        else craft_log_start(CRAFT_START_WATCHDOG, 0, 0, power);
+    } else if (f & (RCC_CSR_WWDGRSTF | RCC_CSR_LPWRRSTF | RCC_CSR_OBLRSTF)) craft_log_start(CRAFT_START_OTHER, f, 0, power);
+    else if (f & RCC_CSR_SFTRSTF) craft_log_start(CRAFT_START_ASKED, 0, 0, power);
+    else if (power) craft_log_start(CRAFT_START_POWER, 0, 0, power);
+    else if (f & RCC_CSR_PINRSTF) craft_log_start(CRAFT_START_PIN, 0, 0, power);
+    else craft_log_start(CRAFT_START_OTHER, f, 0, power);
+}
+#endif
 
 // ---- the watchdog, on the chip's own 32 kHz
 
@@ -185,11 +201,17 @@ void craft_init(const craft_device_t *device) {
     clock_init();
     watchdog_init();
     uart = g0_uart_open(CRAFT_TX_PIN, CRAFT_RX_PIN, BAUD, uart_in);
+#if CRAFT_LOG
+    start_log();
+#endif
 }
 
 void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t link = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
     while (rx_tail != rx_head) craft_feed(&link, rx[rx_tail++ % sizeof rx]);
 }
