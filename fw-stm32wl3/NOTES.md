@@ -18,7 +18,8 @@ What to know before wiring something to a NUCLEO-WL33CC1 or writing a driver. Th
 - **After reset the pulls come from the PWR block, not from GPIOx_PUPDR** (PWR_CR1.APC is set, and the ports start
   with pull-ups on every pin). craftcore clears APC, so that `CRAFT_PIN_UP` and `CRAFT_PIN_DOWN` work.
 - The ROM copies the reset flags of RCC_CSR to RAM at 0x20000010 and clears the register: read the reason for the
-  last reset there (bit 29 the watchdog, bit 28 software, bit 27 power-on, bit 26 the reset pin).
+  last reset there (bit 30 a lockup, bit 29 the watchdog, bit 28 software, bit 27 power-on, bit 26 the reset pin). `++last`
+  does.
 
 - **The UARTs count their baud rate from a fixed 16 MHz**, whatever the core runs at; the timers from 64 MHz, SPI
   from the core's clock.

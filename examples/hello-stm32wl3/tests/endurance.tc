@@ -39,6 +39,25 @@ test  Radio after restarts  [nightly]  repeat 20
     check          ${n.value}        >= -130 dBm
     dev.ask        ++radio off
 
+# A program that stops is restarted by the watchdog, and the chip says so. ++hang stops it as a hung program would,
+# interrupts off. The time is the chip's own: its slow clock is anything from 24 to 49 kHz, 2.6 to 5.3 s.
+test  Watchdog  [nightly]  repeat 5
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        the watchdog
+    check          ${h.restarted_s}  >= 2.4 s           # 3.67 to 3.68 s on the first board
+    check          ${h.restarted_s}  <= 6 s
+
+# After the watchdog's restart the radio starts again too, and the flags are of each start alone: the next ++rst is a ++rst.
+test  After the watchdog  [nightly]
+    dev.hang       15
+    ${n} =         dev.value         ++radio rssi
+    check          ${n.value}        <= -80 dBm
+    check          ${n.value}        >= -130 dBm
+    dev.ask        ++radio off
+    dev.restart    5
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
 # Lines by the thousand come back whole.
 test  Serial lines, many  [nightly]
     ${e} =         dev.echo          5000    48
