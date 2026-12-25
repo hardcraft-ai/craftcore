@@ -8,7 +8,8 @@
 # The line protocol runs on a UART, which on this board is the serial port of its own ST-LINK (115200 baud). The target
 # gets identity, the watchdog and the LED. A program is installed through the debug port: <target>.bin or <target>.hex.
 #
-#   CRAFT_BOARD   the board: nucleo_h563zi (the default), or a name of your own
+#   CRAFT_BOARD   the board: nucleo_h563zi (the default), or a name of your own; ++id says it (the console's build
+#                 with CRAFT_NET is nucleo_h563zi_net)
 #   CRAFT_LED     the LED's pin, e.g. PB0, or PB0- for one that lights when the pin is low; empty for none
 #   CRAFT_NET     the network on the board's Ethernet (off): ++net, the line protocol on TCP port 5025, NAME.local
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PD8,PD9 (any the chip has on one UART)
