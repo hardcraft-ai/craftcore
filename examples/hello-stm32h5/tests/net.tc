@@ -1,0 +1,101 @@
+# hello on a NUCLEO-H563ZI built with CRAFT_NET=ON: the network on the board's Ethernet.
+#
+# The board's cable goes to a network with DHCP that this computer is on too. The board's own state is asked over its
+# ST-LINK's serial port, which may be on another computer of the bench (host).
+#
+#   testcraft run net.tc --set probe=0033001D3232510339353236 --set host=bench-pc
+
+suite         hello-stm32h5 network
+tests         hello-stm32h5
+board         ST NUCLEO-H563ZI
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32h5/README.md
+requirements  fw-stm32h5/README.md: The network, Tested
+
+input         probe  host
+library       dev       testcraft py dev:Device
+
+setup
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+    dev.wait_net   30
+
+# From a restart to an address: the PHY's reset, the speed agreed on with the switch, DHCP.
+test  Up after a restart  [commit]
+    dev.restart    5
+    ${n} =         dev.wait_net      30
+    check          ${n.seconds}      <= 10 s
+    check          ${n.mbits}        == 100
+
+# The line protocol over TCP. A wrong line points to the rings of the DMA or to the order of the bytes.
+test  TCP lines  [commit]
+    ${e} =         dev.tcp_echo      500    48
+    check          ${e.wrong}        == 0
+    check          ${e.median_ms}    <= 20 ms            # 0.3 ms in the first run
+
+# Lines sent without waiting for the answers: the window holds the sender back, and nothing is lost.
+test  TCP burst  [commit]
+    ${b} =         dev.tcp_burst     2000    48
+    check          ${b.wrong}        == 0
+    check          ${b.lines_s}      >= 500
+
+# Anyone on the network can open the socket: what changes the device itself is refused there.
+test  Not trusted  [commit]
+    ${r} =         dev.tcp_ask       ++hang
+    should-contain  ${r.reply}       error: only over the serial port
+
+# The newest client gets the device, so that one that went away without a word does not keep it.
+test  The newest client  [commit]
+    ${t} =         dev.tcp_takeover
+    should-contain  ${t.reply}       hello-
+    check          ${t.first_closed}  == true
+
+# The device is found by its name (mDNS) and by a datagram to it and to everyone.
+test  Found by name  [commit]
+    ${n} =         dev.net
+    ${r} =         dev.resolve
+    check          ${r.address}      == ${n.address}
+
+test  UDP id  [commit]
+    ${u} =         dev.udp_id
+    should-contain  ${u.reply}       hello-
+    ${b} =         dev.udp_id        broadcast=true
+    should-contain  ${b.reply}       hello-
+
+# The network comes back after every restart, and the watchdog's restart is one too.
+test  Up again  [nightly]  repeat 20
+    dev.restart    5
+    ${n} =         dev.wait_net      30
+    check          ${n.seconds}      <= 10 s
+    ${r} =         dev.tcp_ask       ++id
+    should-contain  ${r.reply}       hello-
+
+test  After the watchdog  [nightly]
+    dev.hang       15
+    dev.wait_net   30
+    ${r} =         dev.tcp_ask       ++id
+    should-contain  ${r.reply}       hello-
+
+# Connections one after another: each gives its memory back.
+test  Connections, many  [nightly]
+    ${c} =         dev.tcp_connects  500
+    check          ${c.failed}       == 0
+
+test  TCP lines, many  [nightly]
+    ${b} =         dev.tcp_burst     50000    48
+    check          ${b.wrong}        == 0
+
+# An hour of ++id over the serial port and over TCP every ten seconds.
+test  An hour  [nightly]
+    ${s} =         dev.soak          60    10
+    log            ${s.first_failure}
+    check          ${s.usb_failed}   == 0
+    check          ${s.tcp_failed}   == 0
+    check          ${s.restarts}     == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
