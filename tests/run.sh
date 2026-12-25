@@ -25,3 +25,10 @@ if command -v cargo >/dev/null; then
 else
     echo "line: no cargo here, the Rust craftcore was not compared"
 fi
+
+# The console's and the IDE's scripts parse
+if command -v node >/dev/null; then
+    node tests/scripts.mjs
+else
+    echo "scripts: no node here, the console's scripts were not checked"
+fi
