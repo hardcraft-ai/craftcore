@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "craft.h"
+#include "fault.h"
 #include "hal.h"
 #include "line.h"
 #include "platform.h"
@@ -86,7 +87,7 @@ static void start_cause_read(void) {
 
 static const char *start_cause(void) {
     // The order matters: a watchdog's or a software reset also pulls the reset pin, so the pin's flag comes last
-    if (start_flags & RCC_CSR_IWDGRSTF) return "the watchdog (the program stopped calling craft_poll, or a fault)";
+    if (start_flags & RCC_CSR_IWDGRSTF) return "the watchdog (the program stopped calling craft_poll)";
     if (start_flags & RCC_CSR_WWDGRSTF) return "the window watchdog";
     if (start_flags & RCC_CSR_LPWRRSTF) return "a low-power reset";
     if (start_flags & RCC_CSR_OBLRSTF) return "option bytes loaded";
@@ -163,7 +164,7 @@ const char craft_platform_help[] =
 #ifdef CRAFT_BLE
     "++ble [forget] (Bluetooth's state; forget the paired peers)  "
 #endif
-    "++last (why it started)  ++hang (stop, for the watchdog to restart it)  ";
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -189,7 +190,7 @@ bool craft_platform_command(const char *line, bool trusted) {
 #endif
     if (craft_is_cmd(line, "last", &a)) {
         craft_reply("last start: ");
-        craft_reply(start_cause());
+        if (!(start_flags & RCC_CSR_IWDGRSTF) || !craft_fault_say()) craft_reply(start_cause());
         craft_reply("\n");
         return true;
     }
@@ -203,6 +204,7 @@ bool craft_platform_command(const char *line, bool trusted) {
         uint32_t t = ms;
         while (ms - t < 10) {}                                      // the reply out
         __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
         for (;;) {}
     }
     if (craft_is_cmd(line, "wifi", &a)) {
@@ -223,6 +225,7 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
+    craft_fault_read();
     craft_set_device(device);
     start_cause_read();
     clock_init();

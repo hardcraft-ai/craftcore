@@ -12,6 +12,8 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The watchdog, fed in `craft_poll()`: a program that stops calling it for 4 s is started again. `++last` says what
   started the chip (the watchdog, a software reset, the reset pin, power on), from the reset flags; `++hang` stops
   the program on purpose, for a test of the watchdog (over the serial port or an encrypted link only).
+  After a fault `++last` gives the address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS`
+  names the line); `++hang fault` faults on purpose.
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The ADC is ADC4, in
   millivolts against the chip's own reference: PA0, PA1, PA2, PA5, PA6, PA7 and PB9 (PA8, its eighth input, is the
   board's serial port).
@@ -109,4 +111,4 @@ The watchdog (0.1.1 with `++hang`): `health.tc`'s `++last` after `++rst` a softw
 hung program started again by the watchdog 5 times out of 5, each some 3.98 s after `++hang` (3.88 s by a clock that started 0.1 s late), `++last` saying so; and in
 `ble.tc` Bluetooth back after it, the bond kept (27 of 27).
 
-Not tested: the button pressed by hand, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.
+Not tested: the address of a fault in `++last` (tested on the STM32WL3, the same code), the button pressed by hand, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.

@@ -366,11 +366,11 @@ class Device:
         r["last"] = self.last()
         return r
 
-    def hang(self, wait=30.0):
-        """`++hang`: the program stops as a hung one would, for the watchdog to restart the chip. Returns the seconds
+    def hang(self, wait=30.0, how=""):
+        """`++hang`: the program stops as a hung one would (`how=fault`: in a fault), for the watchdog to restart the chip. Returns the seconds
         until it answered again, when the chip started again counted from the command (`restarted_s`: those
         seconds less its `++up`, where `++up` is known) and what `++last` said then."""
-        r = self._gone_and_back("++hang", wait)
+        r = self._gone_and_back(f"++hang {how}".strip(), wait)
         if "up_ms" in r:
             r["restarted_s"] = round(r["seconds"] - r["up_ms"] / 1000, 2)
         r["last"] = self.last()

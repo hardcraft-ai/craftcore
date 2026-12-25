@@ -31,6 +31,13 @@ test  Restart  [nightly]  repeat 100
     check          ${r.up_ms}        <= 1000 ms
     check          ${r.seconds}      <= 2 s
 
+# A fault is told from a hang: ++last gives the address of the instruction, in the flash, and only for the start after it.
+test  Fault  [nightly]  repeat 5
+    ${f} =         dev.hang          15    how=fault
+    should-contain  ${f.last}        after a fault at 0x0800
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        stopped calling craft_poll
+
 # Lines by the thousand come back whole.
 # A program that stops is restarted by the watchdog (4 s without craft_poll), and the chip says so. ++hang stops it
 # as a hung program would, interrupts off.
