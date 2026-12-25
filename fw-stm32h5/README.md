@@ -92,4 +92,7 @@ after a restart, 500 lines answered in 0.3 ms each, 2000 lines sent without wait
 without its hour 23 of 23, up again after 20 restarts and the watchdog, 500 connections one after another, 50 000 lines
 sent without waiting all whole. `health.tc` passes on that build too.
 
-Not tested: the cable pulled out and put back, 10 Mbit/s, half duplex, an address without DHCP, `++last` after power on, an hour's run, I2C and SPI with a device, ADC2, the low-power modes.
+The cable pulled out for nine seconds and put back: `++net` said "no cable", then the same address again; TCP, UDP and the
+name answered after it, 2000 lines came back whole, and the board had not restarted.
+
+Not tested: 10 Mbit/s, half duplex, an address without DHCP, `++last` after power on, an hour's run, I2C and SPI with a device, ADC2, the low-power modes.

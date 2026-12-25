@@ -44,10 +44,9 @@ FetchContent_Declare(cmsis_h5
     URL_HASH SHA256=f6b1e63f81cec1b118bce43154b07ca057708d0a06ff687423fa552f06d88189 SOURCE_SUBDIR none)
 FetchContent_MakeAvailable(cmsis_core cmsis_h5)
 if(CRAFT_NET)
-    if(NOT FETCHCONTENT_SOURCE_DIR_LWIP)
-        message(FATAL_ERROR "CRAFT_NET: -DFETCHCONTENT_SOURCE_DIR_LWIP=PATH, a copy of lwIP 2.2.1")
-    endif()
-    FetchContent_Declare(lwip SOURCE_DIR ${FETCHCONTENT_SOURCE_DIR_LWIP} SOURCE_SUBDIR none)
+    FetchContent_Declare(lwip
+        URL https://github.com/lwip-tcpip/lwip/archive/refs/tags/STABLE-2_2_1_RELEASE.tar.gz
+        URL_HASH SHA256=ce0b7461c0ad9602c376f0bf07c5eb7253b48c7bf66f011c6bf3e2a96731c539 SOURCE_SUBDIR none)
     FetchContent_MakeAvailable(lwip)
 endif()
 
