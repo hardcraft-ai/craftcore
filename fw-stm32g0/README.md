@@ -64,5 +64,11 @@ own DAC (four points from 0.33 to 2.5 V), UARTs 1, 3 and 4 looped back inside th
 4 000 000 baud, SPI looped back to 32 MHz and its four modes, a module loaded and taken out, the watchdog restarting
 a core left in a loop and one stopped by a fault.
 
-Not tested: `++last`, `++hang` and [tools/flash.sh](tools/flash.sh) (0.1.1 builds), **Install on a Nucleo** with this board, the button being pressed, I2C and SPI with a device, the low-power
+With the suites (0.1.1, through an ST-LINK on another computer reached with ssh), written with [tools/flash.sh](tools/flash.sh):
+`provision.tc` 4 of 4; `health.tc` 7 of 7, the reset pin pulled by the ST-LINK among them; of `endurance.tc`, 100 restarts
+(answering again in 0.12 s), 5 faults on purpose each with the address of its instruction in `++last`, a hung program
+started again by the watchdog 5 times out of 5, 3.88 to 3.89 s after `++hang`, and 5000 lines of 48 bytes back whole
+(slowest 83 ms).
+
+Not tested: `++last` after power on, an hour's run, **Install on a Nucleo** with this board, the button being pressed, I2C and SPI with a device, the low-power
 modes.

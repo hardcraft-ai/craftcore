@@ -163,6 +163,7 @@ class Device:
         self.wfd = None
         self.bridge = None
         self.address = None
+        self.wired = None       # the network is on a cable (++net), not Wi-Fi
 
     # ---- the serial port
 
@@ -550,6 +551,37 @@ class Device:
             raise RuntimeError(f"no password: set {variable} in the environment of the run")
         return self.set_wifi(name, password)
 
+    # ---- a network on a cable
+
+    def net(self):
+        """`++net` taken apart: the state (up, no cable, no address yet), the address, the speed in Mbit/s, the line."""
+        line = self.ask("++net").splitlines()[-1]
+        if not line.startswith("net: "):
+            raise RuntimeError(f"++net answered: {line}")
+        addr = re.search(r"up, (\d+\.\d+\.\d+\.\d+)", line)
+        speed = re.search(r"(\d+) Mbit/s", line)
+        if addr:
+            self.address = addr.group(1)
+        return {"state": line[5:].split(",")[0], "address": addr.group(1) if addr else "",
+                "mbits": int(speed.group(1)) if speed else 0, "line": line}
+
+    def wait_net(self, wait=30.0):
+        """Waits for the network on the cable to be up. Returns the seconds, the address and the speed."""
+        t0 = time.time()
+        while True:
+            n = self.net()
+            if n["state"] == "up":
+                return {"seconds": round(time.time() - t0, 2), "address": n["address"], "mbits": n["mbits"]}
+            if time.time() - t0 > float(wait):
+                raise RuntimeError(f"the network is not up in {float(wait):.0f} s: {n['line']}")
+            time.sleep(0.1)
+
+    def _network(self):
+        """The network's state, whichever the device has: on a cable (`++net`) or Wi-Fi (`++wifi`)."""
+        if self.wired is None:
+            self.wired = self.ask("++net").startswith("net: ")
+        return self.net() if self.wired else self.wifi()
+
     # ---- lines over USB and TCP
 
     def echo(self, count=100, length=24):
@@ -579,6 +611,68 @@ class Device:
         finally:
             s.close()
 
+    def tcp_burst(self, count=1000, length=48, port=5025):
+        """Sends `count` lines over TCP without waiting for the answers, and reads them meanwhile. Every answer must
+        come, whole and in order: a device that cannot keep up holds the sender back and loses nothing. Returns the
+        answers that came, how many were wrong or missing, and the lines a second."""
+        lines = [f"b{i}-" + "".join(chr(0x41 + (i + k) % 26) for k in range(int(length))) for i in range(int(count))]
+        want = b"".join(b"hello, " + l.encode() + b"\n" for l in lines)
+        out, got = b"".join(l.encode() + b"\n" for l in lines), b""
+        s = self._tcp(port)
+        t0 = last = time.time()
+        try:
+            s.setblocking(False)
+            while len(got) < len(want) and time.time() - last < 5:
+                r, w, _ = select.select([s], [s] if out else [], [], 1)
+                if w:
+                    out = out[s.send(out[:8192]):]
+                if r:
+                    data = s.recv(65536)
+                    if not data:
+                        break
+                    got += data
+                    last = time.time()
+        finally:
+            s.close()
+        seconds = max(last - t0, 0.001)
+        g, w = got.split(b"\n")[:-1], want.split(b"\n")[:-1]
+        return {"answers": len(g), "wrong": sum(a != b for a, b in zip(g, w)) + abs(len(w) - len(g)),
+                "lines_s": round(len(g) / seconds), "seconds": round(seconds, 2)}
+
+    def tcp_connects(self, count=50, port=5025):
+        """Opens `count` connections one after another, each asking `++id`. Returns how many failed and the slowest."""
+        failed, first, slowest = 0, "", 0.0
+        name = self.identity()["name"]
+        for i in range(int(count)):
+            try:
+                r = self.tcp_ask("++id", port)
+                slowest = max(slowest, r["connect_ms"] + r["answer_ms"])
+                if not r["reply"].startswith(name):
+                    raise RuntimeError(r["reply"])
+            except Exception as e:
+                failed += 1
+                first = first or f"{i + 1}: {e}"
+        return {"failed": failed, "first_failed": first, "slowest_ms": round(slowest, 1)}
+
+    def tcp_takeover(self, port=5025):
+        """A second client connects while a first one holds the socket: the newest gets the device and the first one's
+        connection ends. Returns the second's answer and whether the first was closed."""
+        a = self._tcp(port)
+        try:
+            a.sendall(b"++id\n")
+            a.settimeout(3)
+            a.recv(4096)
+            r = self.tcp_ask("++id", port)
+            try:
+                closed = a.recv(4096) == b""
+            except ConnectionError:
+                closed = True
+            except socket.timeout:
+                closed = False
+        finally:
+            a.close()
+        return {"reply": r["reply"], "first_closed": closed}
+
     def _echo(self, ask, count, length):
         wrong, times = [], []
         for i in range(int(count)):
@@ -598,9 +692,9 @@ class Device:
 
     def _tcp(self, port=5025):
         if not self.address:
-            self.wifi()
+            self._network()
         if not self.address:
-            raise RuntimeError("the device has no network address: Wi-Fi is not up")
+            raise RuntimeError("the device has no network address: its network is not up")
         s = socket.create_connection((self.address, port), timeout=5)
         return s
 
@@ -632,7 +726,7 @@ class Device:
         lost on the air is not sent again by anything, broadcasts least of all: up to three are sent, a second
         apart, and `sends` says how many it took."""
         if not self.address:
-            self.wifi()
+            self._network()
         to = self.address.rsplit(".", 1)[0] + ".255" if broadcast else self.address
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -656,7 +750,7 @@ class Device:
     def http(self, path="/"):
         """Fetches a page from the device. Returns the status, the bytes and the milliseconds."""
         if not self.address:
-            self.wifi()
+            self._network()
         t0 = time.time()
         try:
             with urllib.request.urlopen(f"http://{self.address}{path}", timeout=10) as r:
@@ -799,9 +893,9 @@ class Device:
     # ---- long runs
 
     def soak(self, minutes=60, every=10.0, network=True):
-        """Watches the device for `minutes`: every `every` seconds `++id` and `++up` over USB and, while Wi-Fi is up
-        (`network`), a line over TCP. Returns the rounds, how many failed on each way, the restarts it made on its
-        own (`++up` went back), the first failure, and how often Wi-Fi was not up."""
+        """Watches the device for `minutes`: every `every` seconds `++id` and `++up` over USB and, while the network is
+        up (`network`), a line over TCP. Returns the rounds, how many failed on each way, the restarts it made on its
+        own (`++up` went back), the first failure, and how often the network was not up."""
         network = str(network).lower() not in ("false", "0", "no")
         end = time.time() + float(minutes) * 60
         rounds, usb_bad, tcp_bad, wifi_down, restarts, first = 0, 0, 0, 0, 0, ""
@@ -824,7 +918,7 @@ class Device:
                 time.sleep(float(every))
                 continue
             try:
-                w = self.wifi()
+                w = self._network()
                 if w["state"] != "up":
                     wifi_down += 1
                     first = first or f"round {rounds}: {w['line']}"

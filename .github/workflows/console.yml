@@ -157,6 +157,7 @@ jobs:
           - { example: hello-sam, fw: fw-sam, set: CRAFT_BOARD=same51_cnano, board: same51_cnano, files: bin hex }
           - { example: hello-sam, fw: fw-sam, set: CRAFT_BOARD=pic32cm_cnano, board: pic32cm_cnano, files: bin hex }
           - { example: hello-stm32h5, fw: fw-stm32h5, set: CRAFT_BOARD=nucleo_h563zi, board: nucleo_h563zi, files: bin hex }
+          - { example: hello-stm32h5, fw: fw-stm32h5, set: CRAFT_BOARD=nucleo_h563zi_net -DCRAFT_NET=ON, board: nucleo_h563zi_net, files: bin hex }
           - { example: hello-stm32g0, fw: fw-stm32g0, set: CRAFT_BOARD=nucleo_g071rb, board: nucleo_g071rb, files: bin hex }
           - { example: hello-stm32wba, fw: fw-stm32wba, set: CRAFT_BOARD=nucleo_wba55cg, board: nucleo_wba55cg, files: bin hex }
           - { example: hello-stm32wl3, fw: fw-stm32wl3, set: CRAFT_BOARD=nucleo_wl33cc1, board: nucleo_wl33cc1, files: bin hex }
@@ -220,7 +221,7 @@ jobs:
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*esp32*/hello-* site/fw/ 2>/dev/null || true  # a package without the cc folder holds its files without a folder
-          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_g071rb,nucleo_wba55cg,nucleo_wl33cc1}.bin; do
+          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_h563zi_net,nucleo_g071rb,nucleo_wba55cg,nucleo_wl33cc1}.bin; do
             test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
           done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true

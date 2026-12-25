@@ -22,7 +22,28 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   (`NOD_H563ZI`) takes the `.bin` too.
 
 The core and the buses run at 250 MHz from a PLL on the chip's own oscillator; no crystal is needed. TrustZone stays
-off, as the chip comes. The network and the chip's own USB are not used.
+off, as the chip comes. The chip's own USB is not used.
+
+## The network
+
+Built with `-DCRAFT_NET=ON`, the board's Ethernet is a second way in: plug it into a network with DHCP and ask `++net`
+over the serial port.
+
+- `++net` says the address, the port, the name and the speed agreed on, or what is missing (no cable, no address yet).
+  `++net phy` gives the PHY's registers.
+- The line protocol on TCP port 5025, one client at a time: the newest gets the device. The socket is not trusted:
+  anyone on the network can open it, so what changes the device itself is refused there.
+- `NAME.local` by mDNS, with the program's service when it has one, and a datagram `++id` to port 5025, to the device or
+  the broadcast address, answered with its `++id` line.
+- An address of its own making (169.254.x.x) when no DHCP server answers, for a cable straight to a computer.
+- The hardware address is made from the chip's serial number (02:…, marked as made locally).
+
+It adds some 42 kB of flash and 126 kB of RAM, lwIP's and the frames' buffers, and takes PA1, PA2, PA7, PB15, PC1, PC4,
+PC5, PG11 and PG13. Everything runs in `craft_poll()`: a program that stays away from it for long loses frames, which
+TCP sends again.
+
+In the console and the IDE it is a board of its own, "NUCLEO-H563ZI with Ethernet" (`nucleo_h563zi_net`): nothing opens a
+port on the network unless it is chosen.
 
 ## Building
 
@@ -36,6 +57,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_h563zi` | its name in `++fw`; another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | `stm32h563z` | the only one so far |
 | `CRAFT_LED` | `PB0` | the LED's pin, `PB0-` for one that lights low, empty for none |
+| `CRAFT_NET` | `OFF` | the network on the board's Ethernet, with lwIP |
 | `CRAFT_UART` | `PD8,PD9` | TX and RX pins, on one UART |
 
 The build fetches Arm's CMSIS core headers and ST's device headers for the family, each checked against its SHA-256;
@@ -51,7 +73,7 @@ script writes through the flash's registers ([tools/flash.tcl](tools/flash.tcl))
 ## Tests
 
 [examples/hello-stm32h5/tests](../examples/hello-stm32h5/tests) has the TestCraft suites for hello on the board:
-`health.tc`, `provision.tc` (a board put into use) and `endurance.tc` (nightly); see [testing](../testing/README.md).
+`health.tc`, `provision.tc` (a board put into use), `endurance.tc` (nightly) and `net.tc` (the build with `CRAFT_NET`); see [testing](../testing/README.md).
 
 ## Tested
 
@@ -69,4 +91,19 @@ restarts, 5 faults on purpose each with its address in `++last`, a hung program 
 out of 5, 3.95 to 3.96 s after `++hang`, and 5000 lines of 48 bytes back whole (slowest 190 ms);
 an hour of `++id` and `++up` every ten seconds with every answer and no restart of its own. After its USB was pulled out and put back, `++last` said power on.
 
-Not tested: I2C and SPI with a device, ADC2, the low-power modes.
+The network (0.1.1 with `CRAFT_NET`), on a switch at 100 Mbit/s full duplex: `net.tc` commit 7 of 7, an address 1.75 s
+after a restart, 500 lines answered in 0.3 ms each, 2000 lines sent without waiting all back at 15 700 a second; nightly
+without its hour 23 of 23, up again after 20 restarts and the watchdog, 500 connections one after another, 50 000 lines
+sent without waiting all whole. `health.tc` passes on that build too.
+
+The cable pulled out for nine seconds and put back: `++net` said "no cable", then the same address again; TCP, UDP and the
+name answered after it, 2000 lines came back whole, and the board had not restarted.
+
+An hour of it: `++id` over the serial port and over TCP every ten seconds, 343 rounds, none failed, the network never down
+and no restart.
+
+The same built in the browser (the console's "NUCLEO-H563ZI with Ethernet"), written with `tools/flash.sh`:
+`provision.tc`, `net.tc` commit with 50 000 lines and 500 connections, and `health.tc` pass; run from RAM instead of the
+flash, it was on the network and gave 2000 lines back whole.
+
+Not tested: 10 Mbit/s, half duplex, an address without DHCP, I2C and SPI with a device, ADC2, the low-power modes.
