@@ -93,6 +93,7 @@ test  An hour  [nightly]
     log            ${s.first_failure}
     check          ${s.usb_failed}   == 0
     check          ${s.tcp_failed}   == 0
+    check          ${s.wifi_down}    == 0
     check          ${s.restarts}     == 0
 
 teardown

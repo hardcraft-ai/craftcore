@@ -95,4 +95,7 @@ sent without waiting all whole. `health.tc` passes on that build too.
 The cable pulled out for nine seconds and put back: `++net` said "no cable", then the same address again; TCP, UDP and the
 name answered after it, 2000 lines came back whole, and the board had not restarted.
 
-Not tested: 10 Mbit/s, half duplex, an address without DHCP, `++last` after power on, an hour's run, I2C and SPI with a device, ADC2, the low-power modes.
+An hour of it: `++id` over the serial port and over TCP every ten seconds, 343 rounds, none failed, the network never down
+and no restart.
+
+Not tested: 10 Mbit/s, half duplex, an address without DHCP, `++last` after power on, I2C and SPI with a device, ADC2, the low-power modes.
