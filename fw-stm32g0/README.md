@@ -11,6 +11,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   from the UART's interrupt, so a long reply sent meanwhile loses none.
 - The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in four seconds.
+  `++last` says what started the chip (the watchdog, a software reset, power on, the reset pin); after a fault, the
+  address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line). `++hang` stops the
+  program on purpose, `++hang fault` in a fault (over the serial port only).
 - The pins, edges, a timer, I2C, SPI, UART, ADC and PWM of [common/hal.h](../common/hal.h), and
   [modules](../tools/mod) loaded into the running program.
 - **Install on a Nucleo** in the console writes hello and connects to it.
@@ -41,6 +44,15 @@ see NOTICE. What each pin can do (`src/pins_*.h`) is written from ST's open pin 
 With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM, to try a change without writing the flash
 ([common/ramrun.cmake](../common/ramrun.cmake); the IDE's **Run in RAM** does all of it). It has 27 kB for itself there.
 
+To write the program with OpenOCD: `sh fw-stm32g0/tools/flash.sh build/hello.bin [PROBE]`, PROBE the ST-LINK's serial
+number when more than one is plugged in.
+
+## Tests
+
+[examples/hello-stm32g0/tests](../examples/hello-stm32g0/tests) has the TestCraft suites for hello on the board:
+`health.tc`, `provision.tc` (a board put into use) and `endurance.tc` (nightly); see [testing](../testing/README.md).
+They have not been run yet.
+
 ## Tested
 
 On a NUCLEO-G071RB, through its own ST-LINK with the console's code in Node: hello written to flash (10 kB in 0.5 s), the
@@ -52,5 +64,5 @@ own DAC (four points from 0.33 to 2.5 V), UARTs 1, 3 and 4 looped back inside th
 4 000 000 baud, SPI looped back to 32 MHz and its four modes, a module loaded and taken out, the watchdog restarting
 a core left in a loop and one stopped by a fault.
 
-Not tested: **Install on a Nucleo** with this board, the button being pressed, I2C and SPI with a device, the low-power
+Not tested: `++last`, `++hang` and [tools/flash.sh](tools/flash.sh) (0.1.1 builds), **Install on a Nucleo** with this board, the button being pressed, I2C and SPI with a device, the low-power
 modes.

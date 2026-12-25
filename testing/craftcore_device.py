@@ -35,7 +35,24 @@ RP2_BOOT = ("2e8a", "0003")         # the RP2040's boot ROM drive (BOOTSEL)
 
 # Run on the bench computer the board is plugged into: its serial port's bytes to and from ssh's standard streams.
 # The first line out names the port, so that the caller knows the port is open before it sends anything.
-BRIDGE = r"""
+#
+# PIECES: the serial port of an ST-LINK/V2-1 stops for good at a multiple of 16 bytes sent at once, and at some 300 or
+# more (fw-stm32g0/NOTES.md). A board on its debugger gets its lines in pieces that are neither, wherever it is.
+PIECES = r"""
+def pieces(data, write):
+    import time
+    while data:
+        n = min(len(data), 255)
+        if n % 16 == 0:
+            n -= 1
+        write(data[:n])
+        data = data[n:]
+        if data:
+            time.sleep(0.008 + n / 11520)
+"""
+exec(PIECES)
+
+BRIDGE = PIECES + r"""
 import glob, os, select, sys, serial
 ports = sorted(glob.glob(sys.argv[1]))
 if not ports:
@@ -49,8 +66,7 @@ while True:
         d = os.read(0, 4096)
         if not d:
             break
-        s.write(d)
-        s.flush()
+        pieces(d, lambda p: (s.write(p), s.flush()))
     if s.fileno() in r:
         d = s.read(4096)
         if d:
@@ -452,7 +468,11 @@ class Device:
         return back
 
     def _write(self, data):
-        os.write(self.wfd if self.wfd is not None else self.fd, data)
+        fd = self.wfd if self.wfd is not None else self.fd
+        if self.probe and not self.host:
+            pieces(data, lambda p: os.write(fd, p))
+        else:
+            os.write(fd, data)
 
     def _send(self, line):
         """Writes a line and waits until it has left: closing the port at once would drop what was not sent yet."""
