@@ -88,10 +88,12 @@ restarts hearing -102 to -108 dBm each time, and 5000 lines of 48 bytes back who
 through ssh), and an hour of `++id` and `++up` every ten seconds: 349 rounds, every one answered, no restart of
 its own.
 
-With `++last` and `++hang`, the suites again: `health.tc` 8 of 8, `++last` after `++rst` a software reset; of
-`endurance.tc`, a hung program started again by the watchdog 5 times out of 5, 3.67 to 3.68 s after `++hang`, `++last`
-saying so, and the radio starting after it.
+With `++last` and `++hang`, the suites again: `health.tc` 9 of 9, `++last` after `++rst` a software reset; of
+`endurance.tc`, a hung program started again by the watchdog 5 times out of 5, 3.77 to 3.78 s after `++hang`, `++last`
+saying so, and the radio starting after it. The rest of `endurance.tc` passed as before: 100 restarts, the radio after
+20 of them, 5000 lines whole (slowest 169 ms) and an hour with every answer and no restart of its own. The reset pin,
+pulled low by the ST-LINK: the chip starts again and `++last` says it was the pin.
 
-Not tested yet: `++last` after power on, the reset pin and a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
+Not tested yet: `++last` after power on and a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power
 against a meter, the low-power modes.
