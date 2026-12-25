@@ -51,6 +51,12 @@ test  Last start  [commit]
     ${l} =         dev.last
     should-contain  ${l}             a software reset
 
+# The reset pin, pulled low by the ST-LINK as the button does: the chip starts again and says it was the pin.
+test  Reset pin  [merge]
+    ${r} =         dev.reset_pin     15
+    check          ${r.up_ms}        <= 3000 ms          # counts from the pin's release, OpenOCD's end included
+    should-contain  ${r.last}        the reset pin
+
 # The LED's state follows ++led.
 test  LED  [commit]
     dev.tell       ++led 1

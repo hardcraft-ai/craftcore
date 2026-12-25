@@ -44,7 +44,7 @@ test  Radio after restarts  [nightly]  repeat 20
 test  Watchdog  [nightly]  repeat 5
     ${h} =         dev.hang          15
     should-contain  ${h.last}        the watchdog
-    check          ${h.restarted_s}  >= 2.4 s           # 3.67 to 3.68 s on the first board
+    check          ${h.restarted_s}  >= 2.4 s           # 3.77 to 3.78 s on the first board
     check          ${h.restarted_s}  <= 6 s
 
 # After the watchdog's restart the radio starts again too, and the flags are of each start alone: the next ++rst is a ++rst.

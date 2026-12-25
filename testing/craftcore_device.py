@@ -403,8 +403,12 @@ class Device:
     def _restarted(self, command, wait):
         """A board on its debugger's serial port: the port stays through the restart. The device answers again,
         and `++up` says it started after the command."""
+        t0 = time.time()            # before the line goes: _send waits a moment after it
         self._send(command)
-        t0 = time.time()
+        return self._answers_again(command, t0, wait)
+
+    def _answers_again(self, command, t0, wait):
+        """Waits for the device to answer `++id`, and checks from `++up` that it started after `t0`."""
         while True:
             try:
                 ident = self.ask("++id", wait=0.5, until="\n").splitlines()[-1]
@@ -422,6 +426,30 @@ class Device:
             raise RuntimeError(f"{command}: the device did not restart, up {up} ms")
         # quick: the seconds to the hundredth
         return {"seconds": round(seconds, 2), "identity": ident, "up_ms": up}
+
+    def reset_pin(self, wait=30.0):
+        """Pulls the chip's reset pin low for a moment, as its button does, with the ST-LINK it is plugged into
+        (OpenOCD, where the board is; `OPENOCD` names another than the one on the path). The core is left alone: no
+        debugger's reset, only the pin. Returns the seconds until the device answered again, OpenOCD's own among
+        them, its `++up` and what `++last` said then."""
+        if not self.probe:
+            raise RuntimeError("reset_pin: only a board on its debugger (attach probe=DEBUGGER)")
+        cmd = [os.environ.get("OPENOCD", "openocd"), "-f", "interface/stlink-dap.cfg",
+               "-c", f"adapter serial {self.probe}; adapter speed 1000",
+               "-c", "if {[catch {transport select dapdirect_swd}]} {transport select swd}",
+               "-c", "reset_config srst_only; init",
+               "-c", "adapter assert srst; sleep 50; adapter deassert srst; echo {pin: released}; shutdown"]
+        if self.host:
+            cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
+        self.identity()             # the serial port open before the reset
+        t0 = time.time()
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = (r.stdout + r.stderr).strip().splitlines()
+        if "pin: released" not in out:
+            raise RuntimeError("reset_pin: " + next((l for l in out if "Error" in l), out[-1] if out else "OpenOCD said nothing"))
+        back = self._answers_again("the reset pin", t0, wait)
+        back["last"] = self.last()
+        return back
 
     def _write(self, data):
         os.write(self.wfd if self.wfd is not None else self.fd, data)
