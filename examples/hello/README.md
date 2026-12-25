@@ -46,5 +46,6 @@ To make it your own device, copy `main.c` and `CMakeLists.txt`, give the device 
 
 On a Raspberry Pi Pico W (0.1.0), with the suites in [tests](tests): `provision.tc` (installed over `++fw`), `health.tc`,
 and of `endurance.tc` 20 restarts (back in 1.4 s), 5 faults on purpose each with the address of its instruction in
-`++last`, 5 hung programs started again (5.2 s after `++hang`), and 5000 lines of 48 bytes back whole. `picotool reboot -f`
+`++last`, 5 hung programs started again (5.2 s after `++hang`), 5000 lines of 48 bytes back whole, and an
+hour asked every ten seconds without a missing answer or a restart. `picotool reboot -f`
 restarts the running program. `++last` built for a Pico 2, not run there; on the Pico W not yet seen: power on, the RUN pin.
