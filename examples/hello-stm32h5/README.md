@@ -8,3 +8,6 @@ probe** section (**Connect a probe**, *STLINK-V3*, **Write flash…**) or copy i
 USB** and pick the board's serial port (*STLINK-V3* too), at 115200 baud.
 
 The console's **Install on a Nucleo** does all of it with a hello built beforehand.
+
+`++last` says why the board started, and where the program was when it ended in a fault. [tests](tests) has its
+TestCraft suites.

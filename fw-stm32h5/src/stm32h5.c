@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "craft.h"
+#include "fault.h"
 #include "hal.h"
 #include "line.h"
 #include "platform.h"
@@ -59,6 +60,26 @@ static void clock_init(void) {
     SysTick->LOAD = H5_CORE_HZ / 1000 - 1;
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
+}
+
+// ---- why the chip started (++last): the reset flags, read once and cleared for the next start
+
+static uint32_t start_flags;
+
+static void start_cause_read(void) {
+    start_flags = RCC->RSR;
+    RCC->RSR |= RCC_RSR_RMVF;
+}
+
+static const char *start_cause(void) {
+    // The order matters: a watchdog's or a software reset also pulls the reset pin, so the pin's flag comes last
+    if (start_flags & RCC_RSR_IWDGRSTF) return "the watchdog (the program stopped calling craft_poll)";
+    if (start_flags & RCC_RSR_WWDGRSTF) return "the window watchdog";
+    if (start_flags & RCC_RSR_LPWRRSTF) return "a low-power reset";
+    if (start_flags & RCC_RSR_SFTRSTF) return "a software reset (++rst, or a debugger)";
+    if (start_flags & RCC_RSR_BORRSTF) return "power on (or the supply dipped)";
+    if (start_flags & RCC_RSR_PINRSTF) return "the reset pin (the button, or the ST-LINK)";
+    return "nothing it knows";
 }
 
 // ---- the watchdog, on the chip's own 32 kHz
@@ -124,11 +145,30 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
-const char craft_platform_help[] = "";
+const char craft_platform_help[] =
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-    (void)trusted;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (!(start_flags & RCC_RSR_IWDGRSTF) || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in 4 s
+        if (!trusted) {
+            craft_reply("error: only over the serial port\n");
+            return true;
+        }
+        craft_reply("ok, hanging: the watchdog restarts the chip in 4 s\n");
+        uint32_t t = ms;
+        while (ms - t < 10) {}                                      // the reply out
+        __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        for (;;) {}
+    }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -147,7 +187,9 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
+    craft_fault_read();
     craft_set_device(device);
+    start_cause_read();
     clock_init();
     watchdog_init();
     uart = h5_uart_open(CRAFT_TX_PIN, CRAFT_RX_PIN, BAUD, uart_in);

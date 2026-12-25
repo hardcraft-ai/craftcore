@@ -1,0 +1,83 @@
+# hello on a NUCLEO-H563ZI, in C: does a board that runs it do everything it says it does?
+#
+# Nothing needs to be wired to the board. Its serial port is the one of its own ST-LINK, which may be plugged into
+# another computer of the bench: the library reaches it there with ssh (Python and pyserial on that computer).
+#
+#   testcraft run health.tc --set probe=0033001D3232510339353236 --set host=bench-pc
+#
+# probe: the ST-LINK's USB serial number. host: the computer it is plugged into, empty for this one. The chip's own
+# serial number, which names every result, comes from ++id.
+
+suite         hello-stm32h5 health
+tests         hello-stm32h5
+board         ST NUCLEO-H563ZI
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32h5/README.md
+requirements  fw-stm32h5/README.md: What a device gets, Tested
+
+input         probe  host
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The board runs this firmware and names itself from the chip's unique number.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-stm32h5
+    should-contain  ${id.name}       hello-
+
+# Lines over the ST-LINK's serial port come back whole. A changed line points to the UART, its receive ring or
+# the line protocol.
+test  Serial lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms
+
+# ++rst restarts the chip, and it answers again at once. ++up says it really started again: the serial port is the
+# debugger's and stays through a restart.
+test  Restart  [commit]
+    ${r} =         dev.restart       5
+    check          ${r.up_ms}        <= 1000 ms
+    check          ${r.seconds}      <= 2 s
+
+# The chip says why it started: after ++rst, a software reset (read from the reset flags, cleared at each start).
+test  Last start  [commit]
+    dev.restart    5
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# The reset pin, pulled low by the ST-LINK as the button does: the chip starts again and says it was the pin.
+test  Reset pin  [merge]
+    ${r} =         dev.reset_pin     15
+    check          ${r.up_ms}        <= 3000 ms          # counts from the pin's release, OpenOCD's end included
+    should-contain  ${r.last}        the reset pin
+
+# The LED's state follows ++led.
+test  LED  [commit]
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+# A free pin follows its pull-up and pull-down. PD14 is the board's D10 and must have nothing wired to it. The
+# answer to ++pin PD14 up is the level at once, before the pull has charged the line, so the pin is read again.
+test  Pin pulls  [commit]
+    dev.ask        ++pin PD14 up
+    ${u} =         dev.value         ++pin PD14
+    check          ${u.value}        == 1
+    dev.ask        ++pin PD14 down
+    ${d} =         dev.value         ++pin PD14
+    check          ${d.value}        == 0
+    dev.ask        ++pin PD14 in
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
