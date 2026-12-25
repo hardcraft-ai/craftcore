@@ -175,6 +175,11 @@ jobs:
           ninja -C build
           mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
+      - name: with the network
+        if: matrix.board == 'nucleo_h563zi'
+        run: |
+          cmake -S examples/${{ matrix.example }} -B build-net -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -D${{ matrix.set }} -DCRAFT_NET=ON -DFETCHCONTENT_BASE_DIR=$PWD/deps
+          ninja -C build-net
       - name: modules
         if: contains('max32657 cc2652 stm32f072 same51_cnano pic32cm_cnano nucleo_h563zi nucleo_g071rb', matrix.board)
         run: |

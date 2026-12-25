@@ -13,6 +13,9 @@
 #include "line.h"
 #include "platform.h"
 #include "stm32h5.h"
+#ifdef CRAFT_NET
+#include "eth.h"
+#endif
 
 #define BAUD 115200u
 
@@ -146,6 +149,9 @@ void craft_platform_reboot(void) {
 }
 
 const char craft_platform_help[] =
+#ifdef CRAFT_NET
+    "++net [phy] (the network's state)  "
+#endif
     "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
@@ -169,6 +175,14 @@ bool craft_platform_command(const char *line, bool trusted) {
         if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
         for (;;) {}
     }
+#ifdef CRAFT_NET
+    if (craft_is_cmd(line, "net", &a)) {
+        char b[256];
+        if (a && !strcmp(a, "phy")) eth_phy(b, sizeof b); else eth_status(b, sizeof b);
+        craft_reply(b);
+        return true;
+    }
+#endif
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -193,6 +207,9 @@ void craft_init(const craft_device_t *device) {
     clock_init();
     watchdog_init();
     uart = h5_uart_open(CRAFT_TX_PIN, CRAFT_RX_PIN, BAUD, uart_in);
+#ifdef CRAFT_NET
+    eth_init();
+#endif
 }
 
 void craft_poll(void) {
@@ -200,4 +217,7 @@ void craft_poll(void) {
     static craft_input_t link = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
     while (rx_tail != rx_head) craft_feed(&link, rx[rx_tail++ % sizeof rx]);
+#ifdef CRAFT_NET
+    eth_poll();
+#endif
 }
