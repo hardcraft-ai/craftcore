@@ -55,7 +55,7 @@ export function kindOf(d) {
 // What to pick in the browser's own chooser. The page sees no device before one is picked there, and the chooser
 // shows only USB names: a dev kit's own probe is told by its name, by the board chosen on the page.
 export const KIT_PROBE = { efr32mg22: 'J-Link OB', efr32mg24: 'J-Link Pro OB', simg301: 'J-Link OB', nrf52dk: 'J-Link', cc2652: 'XDS110', max32657: 'J-Link',
-  same51_cnano: 'nEDBG CMSIS-DAP', pic32cm_cnano: 'nEDBG CMSIS-DAP', nucleo_h563zi: 'STLINK-V3', nucleo_g071rb: 'STM32 STLink', nucleo_wba55cg: 'STLINK-V3', nucleo_wl33cc1: 'STLINK-V3' };
+  same51_cnano: 'nEDBG CMSIS-DAP', pic32cm_cnano: 'nEDBG CMSIS-DAP', nucleo_h563zi: 'STLINK-V3', nucleo_h563zi_net: 'STLINK-V3', nucleo_g071rb: 'STM32 STLink', nucleo_wba55cg: 'STLINK-V3', nucleo_wl33cc1: 'STLINK-V3' };
 const OVER_HID = ['same51_cnano', 'pic32cm_cnano'];            // kits whose probe is reached over HID, in a chooser of its own
 const KIT_MORE = {
   nrf52dk: ' Other J-Links show as “J-Link” too: when there are several, pick one, and the page says which chip it found.',

@@ -42,6 +42,9 @@ It adds some 42 kB of flash and 126 kB of RAM, lwIP's and the frames' buffers, a
 PC5, PG11 and PG13. Everything runs in `craft_poll()`: a program that stays away from it for long loses frames, which
 TCP sends again.
 
+In the console and the IDE it is a board of its own, "NUCLEO-H563ZI with Ethernet" (`nucleo_h563zi_net`): nothing opens a
+port on the network unless it is chosen.
+
 ## Building
 
 ```sh
@@ -97,5 +100,9 @@ name answered after it, 2000 lines came back whole, and the board had not restar
 
 An hour of it: `++id` over the serial port and over TCP every ten seconds, 343 rounds, none failed, the network never down
 and no restart.
+
+The same built in the browser (the console's "NUCLEO-H563ZI with Ethernet"), written with `tools/flash.sh`:
+`provision.tc`, `net.tc` commit with 50 000 lines and 500 connections, and `health.tc` pass; run from RAM instead of the
+flash, it was on the network and gave 2000 lines back whole.
 
 Not tested: 10 Mbit/s, half duplex, an address without DHCP, `++last` after power on, I2C and SPI with a device, ADC2, the low-power modes.

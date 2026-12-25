@@ -265,7 +265,8 @@ if ESP:
     if len([x for x in next(c for c in archive.split("&&") if " qc " in c).split() if x.endswith((".o", ".obj"))]) != 1:
         sys.exit(f"bundle: {own} has more objects than {a.source}'s: the browser cannot stand in for it")
 else:
-    own = next(x for x in la if x.endswith(a.source + ".o") or x.endswith(a.source + ".obj"))
+    # by its whole name: lwIP's mdns_domain.c ends in main.c too
+    own = next(x for x in la if x.endswith(("/" + a.source + ".o", "/" + a.source + ".obj")))
 r = subprocess.run([x for x in la if x != "-fno-lto"] + ["-###"], cwd=B, capture_output=True, text=True)
 line = next(l for l in r.stderr.splitlines() if "collect2" in l)
 ca = shlex.split(line)[1:]
