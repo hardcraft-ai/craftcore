@@ -44,7 +44,7 @@ test  Fault  [nightly]  repeat 5
 test  Watchdog  [nightly]  repeat 5
     ${h} =         dev.hang          15
     should-contain  ${h.last}        the watchdog
-    check          ${h.restarted_s}  >= 3 s             # some 3.97 s in the first run: the watchdog's 4 s on the chip's own 32 kHz
+    check          ${h.restarted_s}  >= 3 s             # 3.98 s on the first board: the watchdog's 4 s on the chip's own 32 kHz
     check          ${h.restarted_s}  <= 6 s
 
 test  Serial lines, many  [nightly]

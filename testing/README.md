@@ -64,7 +64,7 @@ adapter with Bluetooth LE there (an older one without LE has no central role: bl
 takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
 `soak` counts the restarts a device made on its own, from `++up`. `hang` stops the program on purpose (`++hang`, an STM32's) and times
 the watchdog's restart, with what `++last` says after it; with `how=fault` it stops in a fault. `reset_pin` pulls the chip's reset pin low through the ST-LINK
-(OpenOCD where the board is), for the restart a button makes. `ble` reads `++ble` (state, name, bonds), and
+(OpenOCD where the board is), for the restart a button makes; not every board has that line wired (a NUCLEO-WBA55CG does not answer to it). `ble` reads `++ble` (state, name, bonds), and
 with `until=advertising` asks again until a link the central closed has ended on the device's side too.
 `ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.

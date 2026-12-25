@@ -108,7 +108,11 @@ answered 63 ms after the write, MTU 251, the link encrypted; 2000 lines of 48 by
 (median 60 ms, slowest 121 ms), 20 connections one after another, and the bond kept over a restart.
 
 The watchdog (0.1.1 with `++hang`): `health.tc`'s `++last` after `++rst` a software reset; of `endurance.tc`, a
-hung program started again by the watchdog 5 times out of 5, each some 3.98 s after `++hang` (3.88 s by a clock that started 0.1 s late), `++last` saying so; and in
+hung program started again by the watchdog 5 times out of 5, each 3.98 s after `++hang`, `++last` saying so; and in
 `ble.tc` Bluetooth back after it, the bond kept (27 of 27).
 
-Not tested: the address of a fault in `++last` (tested on the STM32WL3, the same code), the button pressed by hand, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.
+Faults (the build with Bluetooth): one on purpose, 5 times, each time the address of the faulting instruction in
+`++last`, and after the next hang no fault; the watchdog again 5 times, 3.98 s after `++hang`; `ble.tc` 27 of 27. The
+reset button: `++last` says the pin. After its USB is plugged in it says a software reset, not power on (NOTES.md).
+
+Not tested: power on without the board's ST-LINK, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.
