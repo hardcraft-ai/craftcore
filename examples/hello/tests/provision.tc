@@ -1,0 +1,50 @@
+# hello on a Pico, in C: putting a board into use. The board has the update bootloader and hello on it already
+# (hello-full.uf2); the run installs the released firmware over USB and tries it.
+#
+#   testcraft run provision.tc --set serial=E66428C51F256422 --set firmware=hello-pico_w-0.1.0.fw --set version=0.1.0
+#
+# serial: the board's USB serial number. firmware: a released hello.fw, so that a board in use runs a version that can be
+# found again.
+#
+# The suite is still a proof of concept: its runs are kept but make no board "passed", and TestCraft refuses it
+# at the production stage.
+
+suite         hello provisioning
+tests         hello
+board         Raspberry Pi Pico W
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and README
+requirements  examples/hello/README.md: the commands and what the board answers
+
+input         serial  firmware  version
+library       dev       testcraft py dev:Device
+
+setup
+    dev.attach     ${serial}
+    unit           ${serial}
+    ${id} =        dev.identity
+    record         version    ${id.version}
+
+# The released firmware goes on and is confirmed; the board then runs exactly that version.
+test  Firmware
+    ${i} =         dev.install       ${firmware}
+    check          ${i.version}      == ${version}
+    ${fw} =        dev.firmware
+    check          ${fw.settled}     == true
+
+# The start after an update says that it was asked for, not that the program hung.
+test  Last start
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# Lines come back whole, and the board restarts by itself.
+test  Lines and a restart
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    ${r} =         dev.restart       20
+    check          ${r.seconds}      <= 5 s
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

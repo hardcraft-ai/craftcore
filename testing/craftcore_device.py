@@ -15,6 +15,7 @@ bleak where it runs. macOS and Linux.
 Keywords that measure return a dictionary; a suite checks its fields (`${w.seconds}`). Keywords that cannot do
 what they were asked raise, with the device's own words in the error.
 """
+import fcntl
 import glob
 import json
 import os
@@ -225,6 +226,8 @@ class Device:
                 if time.time() >= end:
                     raise
                 time.sleep(0.2)
+        # Nobody else opens it meanwhile: a program that looks at every port that comes would take some of the bytes
+        fcntl.ioctl(self.fd, termios.TIOCEXCL)
         a = termios.tcgetattr(self.fd)
         a[0] = a[1] = 0
         a[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
@@ -364,8 +367,8 @@ class Device:
         return {"ms": int(m.group(1)), "line": line}
 
     def last(self):
-        """`++last`: what the device knows of its last start: on a Pico whether it went to BOOTSEL and why, on an
-        STM32 what started the chip (the watchdog, a software reset, the reset pin, power on)."""
+        """`++last`: what the device knows of its last start: what started the chip (the watchdog, a fault, a software
+        reset, the reset pin, power on), or in Rust on a Pico whether it went to BOOTSEL and why."""
         return self.ask("++last").splitlines()[-1]
 
     # ---- restarts
@@ -396,13 +399,13 @@ class Device:
     def _gone_and_back(self, command, wait):
         if self.probe:
             return self._restarted(command, wait)
+        t0 = time.time()           # before the port is closed: a hung device's stays shut for as long as it hangs
         self._send(command)
         path = self.path or self.port()
         self.close()
-        t0 = time.time()
         # The device has restarted once its port has gone: before that, it is still the one that was asked
         while os.path.exists(path):
-            if time.time() - t0 > 5.0:
+            if time.time() - t0 > min(wait, 12.0):
                 raise RuntimeError(f"{command}: the device did not restart, {path} stayed")
             time.sleep(0.02)
         # The same port comes back under the same name, on the same USB socket: watching for it is quicker than

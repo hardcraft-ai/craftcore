@@ -27,4 +27,9 @@ Not to be had: GP23 to GP25 and GP29, which the board uses itself (supply, LED; 
 - **Modules in flash**: the store (`src/store.c`) is 48 kB at 0x1F0000, on boards with more than 2 MB 256 kB at 0x200000.
   Wi-Fi settings and Bluetooth bonds are at the very end of flash: do not let the store grow into them.
 - **`watchdog_reboot()` does not stop the program.** It only sets the watchdog short; a main loop that goes on feeding
-  it never restarts, or much later, at the next flash erase. Loop in place after it.
+  it never restarts, or much later, at the next flash erase. Loop in place after it. `craft_poll()` stops feeding once
+  it was called, so `picotool reboot` works on a running program.
+- **The watchdog's scratch registers 4 to 7 are taken**: 4 by the SDK, 5 to 7 by `++last` (how the program ended, a
+  fault's address). They keep over a restart what the RAM does not, as the bootloader runs in between.
+- **`++last` gives a fault's address**: `arm-none-eabi-addr2line -e hello.elf ADDRESS` says the line. The SDK's `panic()`
+  ends in a fault of its own, in `_exit`, so its message on the serial port says more.

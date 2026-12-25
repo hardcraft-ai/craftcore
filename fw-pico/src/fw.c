@@ -13,6 +13,7 @@
 #include "layout.h"
 #include "pico/flash.h"
 #include "pico/stdlib.h"
+#include "platform.h"
 #include "sha256.h"
 
 #define TRIAL_MS 300000u        // an unconfirmed image is given this long before the previous one comes back
@@ -285,8 +286,7 @@ void fw_poll(void) {
     uint32_t t = now_ms();
     if (!restart_at && on_trial() && t > TRIAL_MS) restart_at = t;     // nobody confirmed: back to the previous image
     if (restart_at && t >= restart_at) {
-        watchdog_reboot(0, 0, 10);
-        for (;;) {}
+        craft_platform_reboot();
     }
 }
 
