@@ -1,0 +1,53 @@
+# hello on a Pico, in C: does it keep working, start after start and line after line, and does its watchdog bring it back?
+#
+#   testcraft run endurance.tc --stage nightly --set serial=E66428C51F256422
+#
+# serial: the board's USB serial number.
+
+suite         hello endurance
+tests         hello
+board         Raspberry Pi Pico W
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and README
+requirements  examples/hello/README.md: the commands and what the board answers
+
+input         serial
+library       dev       testcraft py dev:Device
+
+setup
+    dev.attach     ${serial}
+    unit           ${serial}
+    ${id} =        dev.identity
+    record         version    ${id.version}
+
+# A restart, and the board back on USB with its own serial number.
+test  Restart  [nightly]  repeat 20
+    ${r} =         dev.restart       20
+    check          ${r.seconds}      <= 5 s
+
+# A fault is told from a hang: ++last gives the address of the instruction, in the flash, and only for the start after it.
+test  Fault  [nightly]  repeat 5
+    ${f} =         dev.hang          20    how=fault
+    should-contain  ${f.last}        after a fault at 0x100
+    check          ${f.seconds}      <= 8 s
+    ${h} =         dev.hang          20
+    should-contain  ${h.last}        stopped calling craft_poll
+    check          ${h.seconds}      >= 5 s              # the watchdog's 5 s
+    check          ${h.seconds}      <= 8 s
+
+# Lines by the thousand come back whole.
+test  Lines, many  [nightly]
+    ${e} =         dev.echo          5000   48
+    check          ${e.wrong}        == 0
+
+# An hour of ++id every ten seconds. ++up going back tells a restart that nobody asked for.
+test  An hour  [nightly]
+    ${s} =         dev.soak          60    10    network=false
+    log            ${s.first_failure}
+    check          ${s.usb_failed}   == 0
+    check          ${s.restarts}     == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

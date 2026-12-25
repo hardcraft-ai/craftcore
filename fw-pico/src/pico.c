@@ -6,7 +6,13 @@
 
 #include "craft.h"
 #include "fw.h"
+#include "hardware/sync.h"
 #include "hardware/watchdog.h"
+#if PICO_RP2040
+#include "hardware/structs/vreg_and_chip_reset.h"
+#else
+#include "hardware/structs/powman.h"
+#endif
 #include "line.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
@@ -45,15 +51,97 @@ size_t craft_platform_uid(uint8_t *out, size_t max) {
     return n;
 }
 
+// ---- why the chip started (++last)
+// Every restart of the chip's own goes through the watchdog, the asked for ones too. Its scratch registers tell them
+// apart: they keep over a restart what the RAM does not, as the bootloader runs in between, and power on or the RUN pin
+// clears them. [7] says how the program ended, [5] and [6] have a fault's address and lr. The SDK has [4] (and all
+// four for a restart to an address, which nothing here does), a test build's bootloader [0] to [3].
+#define ENDED watchdog_hw->scratch[7]
+#define ENDED_RUNNING 0xc7a5711eu   // it was running: so it hung
+#define ENDED_ASKED   0xc7a5711fu   // ++rst, ++fw
+#define ENDED_FAULT   0xc7a57120u
+
+static uint32_t ended;
+static bool start_by_watchdog, reboot_called;
+
+#ifndef __riscv
+#define CRAFT_FAULT_KEPT_ELSEWHERE
+#define CRAFT_FAULT_HANDLER isr_hardfault
+#define CRAFT_RAM_LOW ((const uint32_t *)SRAM_BASE)
+#define CRAFT_RAM_HIGH ((const uint32_t *)SRAM_END)
+static inline void fault_save(uint32_t pc, uint32_t lr) {
+    watchdog_hw->scratch[5] = pc;
+    watchdog_hw->scratch[6] = lr;
+    ENDED = ENDED_FAULT;
+}
+static inline bool fault_load(uint32_t *pc, uint32_t *lr) {
+    *pc = watchdog_hw->scratch[5];
+    *lr = watchdog_hw->scratch[6];
+    return start_by_watchdog && ended == ENDED_FAULT;
+}
+#include "fault.h"
+#endif
+
+static void start_cause_read(void) {
+    ended = ENDED;
+    start_by_watchdog = watchdog_hw->reason != 0;
+    reboot_called = !watchdog_hw->scratch[4];                       // by the SDK's watchdog_reboot(); starting the watchdog sets it
+#ifndef __riscv
+    craft_fault_read();
+#endif
+    ENDED = ENDED_RUNNING;
+}
+
+static const char *start_cause(void) {
+    if (start_by_watchdog) {
+        if (ended == ENDED_RUNNING && !reboot_called) return "the watchdog (the program stopped calling craft_poll)";
+        if (ended == ENDED_RUNNING || ended == ENDED_ASKED) return "a software reset (++rst, an update, or picotool)";
+        return "a restart by another program (BOOTSEL, a debugger)";
+    }
+    if (ended) return "a debugger's reset";                         // power on and the RUN pin clear it
+#if PICO_RP2040
+    uint32_t r = vreg_and_chip_reset_hw->chip_reset;
+    if (r & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_PSM_RESTART_BITS) return "a debugger's reset";
+    if (r & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_RUN_BITS) return "the RUN pin";
+    if (r & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_POR_BITS) return "power on (or the supply dipped)";
+#else
+    uint32_t r = powman_hw->chip_reset;
+    if (r & (POWMAN_CHIP_RESET_HAD_DP_RESET_REQ_BITS | POWMAN_CHIP_RESET_HAD_RESCUE_BITS)) return "a debugger's reset";
+    if (r & POWMAN_CHIP_RESET_HAD_RUN_LOW_BITS) return "the RUN pin";
+    if (r & (POWMAN_CHIP_RESET_HAD_POR_BITS | POWMAN_CHIP_RESET_HAD_BOR_BITS)) return "power on (or the supply dipped)";
+#endif
+    return "nothing it knows";
+}
+
+// The program stops as a hung one would, for the watchdog to restart the chip
+static void hang(const char *how, bool trusted) {
+    if (!trusted) {
+        craft_reply("error: only over USB or Bluetooth\n");
+        return;
+    }
+    craft_reply("ok, hanging: the watchdog restarts the chip in 5 s\n");
+    stdio_flush();
+    sleep_ms(20);                                                   // the reply out
+    save_and_disable_interrupts();
+#ifndef __riscv
+    if (how && !strcmp(how, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+#else
+    (void)how;
+#endif
+    for (;;) tight_loop_contents();
+}
+
 // The main loop would go on feeding the watchdog, so it does not go back there; the time lets USB send what is waiting
 void craft_platform_reboot(void) {
+    ENDED = ENDED_ASKED;
     watchdog_reboot(0, 0, 10);
     for (;;) tight_loop_contents();
 }
 
 uint32_t craft_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
-const char craft_platform_help[] = "++wifi [ssid password | off]  ";
+const char craft_platform_help[] = 
+    "++wifi [ssid password | off]  ++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 #if CRAFT_RADIO
 static void wifi(const char *a, bool trusted) {
@@ -88,6 +176,19 @@ static void wifi(const char *a, bool trusted) {
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+#ifndef __riscv
+        if (!craft_fault_say())
+#endif
+            craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        hang(a, trusted);
+        return true;
+    }
     if (!craft_is_cmd(line, "wifi", &a)) return false;
 #if CRAFT_RADIO
     wifi(a, trusted);
@@ -105,6 +206,7 @@ static void usb_sink(const void *data, size_t n) {
 }
 
 void craft_init(const craft_device_t *device) {
+    start_cause_read();
     craft_set_device(device);
     stdio_init_all();
 #if CRAFT_RADIO
@@ -115,7 +217,8 @@ void craft_init(const craft_device_t *device) {
 
 void craft_poll(void) {
     static craft_input_t usb_in = { .sink = usb_sink, .trusted = true };
-    watchdog_update();
+    // Not fed once the SDK's watchdog_reboot() was called (picotool reboot, a program's own): the restart is to come
+    if (watchdog_hw->scratch[4]) watchdog_update();
 #if CRAFT_RADIO
     net_poll();
 #endif
