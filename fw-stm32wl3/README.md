@@ -12,7 +12,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The name and serial number (`++id`) from the chip's own 64-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in some four seconds.
   `++last` says what started the chip (the watchdog, a lockup, a software reset, power on, the reset pin); `++hang`
-  stops the program on purpose, for a test of the watchdog (over the serial port only).
+  stops the program on purpose, for a test of the watchdog (over the serial port only). After a fault `++last` gives
+  the address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line);
+  `++hang fault` faults on purpose.
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h).
 - The sub-GHz radio with `++radio`: 2-GFSK packets of up to 255 bytes in the radio's basic format (preamble, the sync
   word 0x88888888, a length byte, whitening, a 16-bit CRC), sent with `++radio send HEX` and received with
@@ -92,8 +94,10 @@ With `++last` and `++hang`, the suites again: `health.tc` 9 of 9, `++last` after
 `endurance.tc`, a hung program started again by the watchdog 5 times out of 5, 3.77 to 3.78 s after `++hang`, `++last`
 saying so, and the radio starting after it. The rest of `endurance.tc` passed as before: 100 restarts, the radio after
 20 of them, 5000 lines whole (slowest 169 ms) and an hour with every answer and no restart of its own. The reset pin,
-pulled low by the ST-LINK: the chip starts again and `++last` says it was the pin.
+pulled low by the ST-LINK: the chip starts again and `++last` says it was the pin. Its USB pulled out and put back:
+power on. A fault on purpose, 5 times: each time `++last` gave the address of the faulting instruction, and after the
+next hang no fault.
 
-Not tested yet: `++last` after power on and a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
+Not tested yet: `++last` after a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power
 against a meter, the low-power modes.

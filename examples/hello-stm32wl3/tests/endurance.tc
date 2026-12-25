@@ -58,6 +58,13 @@ test  After the watchdog  [nightly]
     ${l} =         dev.last
     should-contain  ${l}             a software reset
 
+# A fault is told from a hang: ++last gives the address of the instruction, in the flash, and only for the start after it.
+test  Fault  [nightly]  repeat 5
+    ${f} =         dev.hang          15    how=fault
+    should-contain  ${f.last}        after a fault at 0x1004
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        stopped calling craft_poll
+
 # Lines by the thousand come back whole.
 test  Serial lines, many  [nightly]
     ${e} =         dev.echo          5000    48

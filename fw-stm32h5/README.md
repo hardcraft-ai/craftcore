@@ -11,6 +11,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   the UART's interrupt, so a long reply sent meanwhile loses none.
 - The name and serial number (`++id`) from the chip's own 96-bit number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in four seconds.
+  `++last` says what started the chip (the watchdog, a software reset, power on, the reset pin); after a fault, the
+  address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line). `++hang` stops the
+  program on purpose, `++hang fault` in a fault (over the serial port only).
 - The pins, edges, a timer, I2C, SPI, UART, ADC and PWM of [common/hal.h](../common/hal.h), and
   [modules](../tools/mod) loaded into the running program.
 - **Install on a Nucleo** in the console writes hello and connects to it.
@@ -41,6 +44,15 @@ see NOTICE. What each pin can do (`src/pins_*.h`) is written from ST's open pin 
 With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM, to try a change without writing the flash
 ([common/ramrun.cmake](../common/ramrun.cmake); the IDE's **Run in RAM** does all of it).
 
+To write the program with OpenOCD (0.12 or later): `sh fw-stm32h5/tools/flash.sh build/hello.bin [PROBE]`, PROBE the
+ST-LINK's serial number when more than one is plugged in. OpenOCD's releases have no flash driver for the family: the
+script writes through the flash's registers ([tools/flash.tcl](tools/flash.tcl)) and reads it back; programs up to 192 kB.
+
+## Tests
+
+[examples/hello-stm32h5/tests](../examples/hello-stm32h5/tests) has the TestCraft suites for hello on the board:
+`health.tc`, `provision.tc` (a board put into use) and `endurance.tc` (nightly); see [testing](../testing/README.md).
+
 ## Tested
 
 On a NUCLEO-H563ZI, through its own ST-LINK with the console's code (**Install on a Nucleo** in Chrome, the rest of it in Node): hello written to flash (11 kB in
@@ -51,4 +63,9 @@ the chip's own DAC (within 0.5 %), a UART looped back inside the chip at 1200 to
 50 MHz and its four modes, a module loaded and taken out, the watchdog restarting a core left in a loop and one
 stopped by a fault.
 
-Not tested: I2C and SPI with a device, ADC2, the low-power modes.
+With the suites (0.1.1, through an ST-LINK on another computer reached with ssh): `health.tc` 7 of 7, the reset pin
+pulled by the ST-LINK among them; `provision.tc` 4 of 4, written and verified in 4.2 s; of `endurance.tc`, 100
+restarts, 5 faults on purpose each with its address in `++last`, a hung program started again by the watchdog 5 times
+out of 5, 3.95 to 3.96 s after `++hang`, and 5000 lines of 48 bytes back whole (slowest 190 ms).
+
+Not tested: `++last` after power on, an hour's run, I2C and SPI with a device, ADC2, the low-power modes.

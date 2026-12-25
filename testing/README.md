@@ -15,6 +15,7 @@ plugged into another computer of the bench.
 | Module | Board | Suites |
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
+| [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 
@@ -63,8 +64,8 @@ adapter with Bluetooth LE there (an older one without LE has no central role: bl
 `install` goes through `fw-pico/tools/update.py`, or the port's `flash.sh` for a board on its debugger. `value`
 takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
 `soak` counts the restarts a device made on its own, from `++up`. `hang` stops the program on purpose (`++hang`, an STM32's) and times
-the watchdog's restart, with what `++last` says after it. `reset_pin` pulls the chip's reset pin low through the ST-LINK
-(OpenOCD where the board is), for the restart a button makes. `ble` reads `++ble` (state, name, bonds), and
+the watchdog's restart, with what `++last` says after it; with `how=fault` it stops in a fault. `reset_pin` pulls the chip's reset pin low through the ST-LINK
+(OpenOCD where the board is), for the restart a button makes; not every board has that line wired (a NUCLEO-WBA55CG does not answer to it). `ble` reads `++ble` (state, name, bonds), and
 with `until=advertising` asks again until a link the central closed has ended on the device's side too.
 `ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.

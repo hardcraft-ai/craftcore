@@ -82,5 +82,11 @@
   so `++last` tells of this start alone. A watchdog's or a software reset pulls the reset pin too, so PINRSTF is set
   with them: the pin is the cause only when no other flag is. A program written by OpenOCD starts after a software
   reset (its `reset` through SYSRESETREQ).
+- Read on a NUCLEO-WBA55CG: 0x24000000 after the watchdog, 0x04000000 after the reset button, 0x14000000 (software and
+  the pin, no BORRSTF) after its USB was plugged in. Plugged in, `++last` thus says a software reset and not power on.
+  The likely reason is the board's ST-LINK (V3J13), which would reset the chip as it starts, after a first start had
+  read and cleared the power-on flag; that first start has not been seen.
+- The ST-LINK's reset line does not reach the chip on that board: held low for 4 s by OpenOCD, the program ran on. The
+  test library's `reset_pin` does not work there; OpenOCD's reset through the core does.
 - The independent watchdog runs from LSI, 32 kHz, 4000 steps of a millisecond: the chip started again some 3.98 s after
   `++hang` as the library times it (from the command sent through ssh, less `++up`), the same in every run.
