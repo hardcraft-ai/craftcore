@@ -431,11 +431,11 @@ class Device:
         kept, wrong = self._notes(self.log(0))
         return {"kept": len(kept), "wrong": wrong, "newest": bool(kept) and kept[-1] == int(first) + int(count) - 1, "seconds": seconds}
 
-    def log_cut(self, count=20000, wait=30.0):
+    def log_cut(self, count=20000, wait=30.0, by="pin"):
         """Writes events as fast as the device can and pulls the reset pin in the middle, as a power cut would
-        come. `wrong` as in log_fill, `last`: what `++last` then says, `written`: how many events the log took."""
+        come; by="core": resets the core instead (reset_core). `wrong` as in log_fill, `last`: what `++last` then says, `written`: how many events the log took."""
         before = self.log()["next"]
-        r = self.reset_pin(wait, first=f"++note 0 {int(count)}")
+        r = (self.reset_core if by == "core" else self.reset_pin)(wait, first=f"++note 0 {int(count)}")
         now = self.log(0)
         kept, wrong = self._notes(now)
         if not kept or now["next"] - before >= int(count):
@@ -524,13 +524,25 @@ class Device:
         (OpenOCD, where the board is; `OPENOCD` names another than the one on the path). The core is left alone: no
         debugger's reset, only the pin. Returns the seconds until the device answered again, OpenOCD's own among
         them, its `++up` and what `++last` said then."""
+        return self._reset("reset_pin", "the reset pin", wait, first, "reset_config srst_only; init",
+                           "adapter assert srst; sleep 50; adapter deassert srst")
+
+    def reset_core(self, wait=30.0, first=""):
+        """Resets the chip through its core's own register (AIRCR), as a debugger does: for a board whose ST-LINK
+        does not reach the reset pin. Returns what reset_pin does; `++last` says a software reset."""
+        return self._reset("reset_core", "the debugger's reset", wait, first,
+                           "swd newdap chip cpu -expected-id 0; dap create chip.dap -chain-position chip.cpu; "
+                           "target create chip.mem mem_ap -dap chip.dap -ap-num 0; init",
+                           "chip.mem mww 0xe000ed0c 0x05fa0004")
+
+    def _reset(self, name, what, wait, first, prepare, do):
         if not self.probe:
-            raise RuntimeError("reset_pin: only a board on its debugger (attach probe=DEBUGGER)")
+            raise RuntimeError(f"{name}: only a board on its debugger (attach probe=DEBUGGER)")
         cmd = [os.environ.get("OPENOCD", "openocd"), "-f", "interface/stlink-dap.cfg",
                "-c", f"adapter serial {self.probe}; adapter speed 1000",
                "-c", "if {[catch {transport select dapdirect_swd}]} {transport select swd}",
-               "-c", "reset_config srst_only; init",
-               "-c", "adapter assert srst; sleep 50; adapter deassert srst; echo {pin: released}; shutdown"]
+               "-c", prepare,
+               "-c", do + "; echo {reset: done}; shutdown"]
         if self.host:
             cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
         self.identity()             # the serial port open before the reset
@@ -539,9 +551,9 @@ class Device:
         t0 = time.time()
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         out = (r.stdout + r.stderr).strip().splitlines()
-        if "pin: released" not in out:
-            raise RuntimeError("reset_pin: " + next((l for l in out if "Error" in l), out[-1] if out else "OpenOCD said nothing"))
-        back = self._answers_again("the reset pin", t0, wait)
+        if "reset: done" not in out:
+            raise RuntimeError(f"{name}: " + next((l for l in out if "Error" in l), out[-1] if out else "OpenOCD said nothing"))
+        back = self._answers_again(what, t0, wait)
         back["last"] = self.last()
         return back
 

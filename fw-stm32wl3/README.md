@@ -15,6 +15,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   stops the program on purpose, for a test of the watchdog (over the serial port only). After a fault `++last` gives
   the address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line);
   `++hang fault` faults on purpose.
+- A log of events that outlives restarts, power cuts and a new program: `++log` ([below](#the-log-of-events)).
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h).
 - The sub-GHz radio with `++radio`: 2-GFSK packets of up to 255 bytes in the radio's basic format (preamble, the sync
   word 0x88888888, a length byte, whitening, a 16-bit CRC), sent with `++radio send HEX` and received with
@@ -31,6 +32,22 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 The core and its parts run at 64 MHz from the chip's own oscillator; the 48 MHz crystal is started, and the
 oscillator locked to it, at the first `++radio`.
 
+## The log of events
+
+`++log` lists what happened to the device, the newest 20 entries: each start with its cause, a new version of the
+program, and the device's own events (`craft_log()` in [common/log.h](../common/log.h)). `++log 40` gives everything from entry 40 on,
+`++log clear` empties it (over a trusted link only). How it works and what a listing looks like:
+[fw-stm32g0](../fw-stm32g0/README.md#the-log-of-events). Where it is (`CRAFT_LOG`):
+
+| | Keeps over | Costs |
+| --- | --- | --- |
+| `flash` | restarts, power cuts, a new program | the last 4 kB of flash (two pages, 254 entries), 3.3 kB of program |
+| `ram` | restarts, not power cuts | the newest 8 entries in 172 bytes of RAM, 2.2 kB of program |
+| `off` | | nothing: `++log` says there is none |
+
+While an entry is written, or a page erased once in 127 entries, the program waits in RAM with its interrupts off: bytes that
+come to a UART meanwhile can be lost.
+
 ## Building
 
 ```sh
@@ -43,6 +60,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_wl33cc1` | its name in `++fw`; another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | `stm32wl33cc` | the only one so far |
 | `CRAFT_LED` | `PB4-` | the LED's pin, `-` for one that lights low, empty for none |
+| `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
 | `CRAFT_UART` | `PA1,PA15` | TX and RX pins of USART1 |
 
 The build fetches Arm's CMSIS core headers and ST's device headers for the family, each checked against its SHA-256;
@@ -98,6 +116,6 @@ pulled low by the ST-LINK: the chip starts again and `++last` says it was the pi
 power on. A fault on purpose, 5 times: each time `++last` gave the address of the faulting instruction, and after the
 next hang no fault.
 
-Not tested yet: `++last` after a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
+Not tested yet: the log of events (0.1.2: built, not run on the board yet), `++last` after a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power
 against a meter, the low-power modes.

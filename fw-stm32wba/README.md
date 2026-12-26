@@ -14,6 +14,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   the program on purpose, for a test of the watchdog (over the serial port or an encrypted link only).
   After a fault `++last` gives the address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS`
   names the line); `++hang fault` faults on purpose.
+- A log of events that outlives restarts, power cuts and a new program: `++log` ([below](#the-log-of-events)).
 - The pins, edges, a timer, SPI, UART, PWM and the ADC of [common/hal.h](../common/hal.h). The ADC is ADC4, in
   millivolts against the chip's own reference: PA0, PA1, PA2, PA5, PA6, PA7 and PB9 (PA8, its eighth input, is the
   board's serial port).
@@ -37,6 +38,23 @@ The core and the buses run at 96 MHz from PLL1 on the chip's own HSI16 oscillato
 No crystal is needed, except for the radio: it starts the 32 MHz crystal and the 32.768 kHz one (or the chip's own
 LSI for its sleep timer) at the first `++radio`, or at boot with Bluetooth. TrustZone stays off.
 
+## The log of events
+
+`++log` lists what happened to the device, the newest 20 entries: each start with its cause, a new version of the
+program, and the device's own events (`craft_log()` in [common/log.h](../common/log.h)). `++log 40` gives everything from entry 40 on,
+`++log clear` empties it (over a trusted link only). How it works and what a listing looks like:
+[fw-stm32g0](../fw-stm32g0/README.md#the-log-of-events). Where it is (`CRAFT_LOG`):
+
+| | Keeps over | Costs |
+| --- | --- | --- |
+| `flash` | restarts, power cuts, a new program | 16 kB of flash (two pages, 1022 entries), 3.6 kB of program |
+| `ram` | restarts, not power cuts | the newest 8 entries in 172 bytes of RAM, 2.4 kB of program |
+| `off` | | nothing: `++log` says there is none |
+
+The two pages are the ones before the flash's last, which keeps the Bluetooth bonds, in every build: the log stays when a
+program with Bluetooth takes the place of one without. The core stands still while an entry is written and, once in 511
+entries, while a page is erased.
+
 ## Building
 
 ```sh
@@ -49,6 +67,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_wba55cg` | its name in `++fw`; another name is a board of your own |
 | `CRAFT_CHIP` | `stm32wba55cg` | the only one so far |
 | `CRAFT_LED` | `PB4-` | the LED's pin (LD1, blue, lights low), empty for none |
+| `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
 | `CRAFT_UART` | `PB12,PA8` | TX and RX pins, on one UART |
 | `CRAFT_RADIO154` | `OFF` | `++radio`, with ST's link layer library (ST's licence) |
 | `CRAFT_BLE` | `OFF` | Bluetooth LE and `++ble`, with ST's host stack and link layer libraries (ST's licence) |
@@ -115,4 +134,4 @@ Faults (the build with Bluetooth): one on purpose, 5 times, each time the addres
 `++last`, and after the next hang no fault; the watchdog again 5 times, 3.98 s after `++hang`; `ble.tc` 27 of 27. The
 reset button: `++last` says the pin. After its USB is plugged in it says a software reset, not power on (NOTES.md).
 
-Not tested: power on without the board's ST-LINK, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.
+Not tested: the log of events (0.1.2: built, not run on the board yet), writing it during a Bluetooth connection, power on without the board's ST-LINK, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.

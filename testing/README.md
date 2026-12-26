@@ -19,8 +19,8 @@ plugged into another computer of the bench.
 | [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C) | health, provision, endurance, log |
 | [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840 | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
-| [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
-| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
+| [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance, log |
+| [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance, log; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
@@ -75,7 +75,8 @@ with `until=advertising` asks again until a link the central closed has ended on
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.
 
 `log` lists the device's log of events (`++log`), `log_fill` writes hello's own events through it and checks what is
-left, `log_cut` pulls the reset pin while they are written.
+left, `log_cut` pulls the reset pin while they are written (`by=core`: resets the core, for a board whose ST-LINK does
+not reach the pin; `reset_core` alone does that too).
 
 Do not `record version` in a suite whose input is `version`: the recorded value takes the input's place, and the
 check then compares the board with itself.
