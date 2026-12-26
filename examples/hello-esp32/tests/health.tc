@@ -5,12 +5,12 @@
 #
 #   testcraft run health.tc --set probe=5C85123456 --set host=bench-pc
 #
-# probe: the serial number of the board's USB chip. host: the computer it is plugged into, empty for this one. The chip's own
+# probe: the serial number of the board's USB chip, or of an ESP32-S3 on USB itself (10:20:30:40:50:60). host: the computer it is plugged into, empty for this one. The chip's own
 # serial number, which names every result, comes from ++id.
 
 suite         hello-esp32 health
 tests         hello-esp32
-board         Cytron Maker ESP32
+board         Cytron Maker ESP32 or Adafruit ESP32-S3 Feather
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-esp32/README.md
 requirements  fw-esp32/README.md: What a device gets, Tested
@@ -52,11 +52,11 @@ test  Last start  [commit]
     should-contain  ${l}             a software reset
 
 # The reset pin, pulled low through the USB chip as the button does: the chip starts again. An ESP32 has one
-# cause for that and for power on, and says both.
+# cause for that and for power on, and says both; an ESP32-S3 on its own USB port calls it the computer's reset over USB.
 test  Reset pin  [merge]
     ${r} =         dev.reset_pin     15
     check          ${r.up_ms}        <= 3000 ms
-    should-contain  ${r.last}        power on, or the reset button
+    should-contain  ${r.last}        reset
 
 # The LED's state follows ++led.
 test  LED  [commit]
@@ -67,16 +67,16 @@ test  LED  [commit]
     ${b} =         dev.value         ++led
     check          ${b.value}        == 0
 
-# A free pin follows its pull-up and pull-down. GPIO26 must have nothing wired to it. The
-# answer to ++pin GPIO26 up is the level at once, before the pull has charged the line, so the pin is read again.
+# A free pin follows its pull-up and pull-down. GPIO14 must have nothing wired to it. The
+# answer to ++pin GPIO14 up is the level at once, before the pull has charged the line, so the pin is read again.
 test  Pin pulls  [commit]
-    dev.ask        ++pin GPIO26 up
-    ${u} =         dev.value         ++pin GPIO26
+    dev.ask        ++pin GPIO14 up
+    ${u} =         dev.value         ++pin GPIO14
     check          ${u.value}        == 1
-    dev.ask        ++pin GPIO26 down
-    ${d} =         dev.value         ++pin GPIO26
+    dev.ask        ++pin GPIO14 down
+    ${d} =         dev.value         ++pin GPIO14
     check          ${d.value}        == 0
-    dev.ask        ++pin GPIO26 in
+    dev.ask        ++pin GPIO14 in
 
 teardown
     dev.close

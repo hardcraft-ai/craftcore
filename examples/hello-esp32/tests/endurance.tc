@@ -6,11 +6,11 @@
 #
 #   testcraft run endurance.tc --stage nightly --set probe=5C85123456 --set host=bench-pc
 #
-# probe: the serial number of the board's USB chip. host: the computer it is plugged into, empty for this one.
+# probe: the serial number of the board's USB chip, or of an ESP32-S3 on USB itself (10:20:30:40:50:60). host: the computer it is plugged into, empty for this one.
 
 suite         hello-esp32 endurance
 tests         hello-esp32
-board         Cytron Maker ESP32
+board         Cytron Maker ESP32 or Adafruit ESP32-S3 Feather
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-esp32/README.md
 requirements  fw-esp32/README.md: What a device gets, Tested
@@ -33,7 +33,7 @@ test  Restart  [nightly]  repeat 100
 # A fault is told from a hang: ++last gives the address of the instruction, in the flash, and only for the start after it.
 test  Fault  [nightly]  repeat 5
     ${f} =         dev.hang          15    how=fault
-    should-contain  ${f.last}        a fault at 0x400
+    should-contain  ${f.last}        a fault at 0x4
     ${h} =         dev.hang          15
     should-contain  ${h.last}        stopped calling craft_poll
 

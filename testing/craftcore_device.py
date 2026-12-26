@@ -573,7 +573,8 @@ class Device:
             if first:               # a command to be under way when the pin goes down
                 self.ask(first)
             t0 = time.time()
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=self._tool_env(),
+                               pass_fds=[self.fd] if self.fd is not None and not self.host else [])
         finally:
             if there:
                 self._tools_away(there)
@@ -590,6 +591,13 @@ class Device:
         subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *(p for p in glob.glob(os.path.join(tools, "*")) if os.path.isfile(p)),
                         UPDATE, *files, f"{self.host}:{there}/"], check=True)
         return there
+
+    def _tool_env(self):
+        """For a platform's tool on this computer: the port, which on a Mac does not always have the serial number in its name."""
+        if self.host:
+            return os.environ
+        # Nobody else may open the port while the library has it (_open): the tool gets it open
+        return {**os.environ, "CRAFT_PORT": self.port(), **({"CRAFT_PORT_FD": str(self.fd)} if self.fd is not None else {})}
 
     def _tools_away(self, there):
         subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, f"rm -rf {shlex.quote(there)}"], capture_output=True)
@@ -1041,7 +1049,7 @@ class Device:
                 self._tools_away(there)
         else:
             r = subprocess.run(["sh", os.path.join(tools, "flash.sh"), os.path.abspath(file), self.probe],
-                               capture_output=True, text=True, cwd=tools)
+                               capture_output=True, text=True, cwd=tools, env=self._tool_env())
         out = (r.stdout + r.stderr).strip().splitlines()
         for l in out:
             print(l)

@@ -6,7 +6,7 @@
 #   testcraft run provision.tc --set probe=5C85123456 --set host=bench-pc \
 #       --set firmware=hello-esp32-0.1.1.fw --set version=0.1.1
 #
-# probe: the serial number of the board's USB chip. host: the computer it is plugged into, empty for this one. firmware:
+# probe: the serial number of the board's USB chip, or of an ESP32-S3 on USB itself (10:20:30:40:50:60). host: the computer it is plugged into, empty for this one. firmware:
 # a released hello.fw, so that a board in use runs a version that can be found again.
 #
 # The suite is still a proof of concept: its runs are kept but make no board "passed", and TestCraft refuses it
@@ -14,7 +14,7 @@
 
 suite         hello-esp32 provisioning
 tests         hello-esp32
-board         Cytron Maker ESP32
+board         Cytron Maker ESP32 or Adafruit ESP32-S3 Feather
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-esp32/README.md
 requirements  fw-esp32/README.md: What a device gets, Tested

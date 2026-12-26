@@ -43,7 +43,8 @@ runs on trial until `++fw confirm`; a restart before that, or five minutes, brin
 
 `++last` tells what started the chip: `++rst` or an update, the watchdog (five seconds without `craft_poll()`), a fault with
 the address of the instruction (`xtensa-esp32-elf-addr2line -pfe hello.elf ADDRESS`, `riscv32-esp-elf-` on a C3 or C6), a program that
-gave up (`abort`, a failed `ESP_ERROR_CHECK`), a supply that dipped. Power on and the reset button are one cause on these chips.
+gave up (`abort`, a failed `ESP_ERROR_CHECK`), a supply that dipped. Power on and the reset button are one cause on these chips; a
+reset the computer makes through an ESP32-S3's own USB port is another.
 `++hang` stops the program on purpose and `++hang fault` in a fault, to see it work. On an ESP32 ESP-IDF writes its own
 account of a fault to the serial port too.
 
@@ -93,10 +94,16 @@ A build folder made before a change of [sdkconfig.defaults](sdkconfig.defaults) 
 ## Tests
 
 [examples/hello-esp32/tests](../examples/hello-esp32/tests) has the TestCraft suites for hello on a board behind a USB
-serial chip: `health.tc`, `provision.tc`, `log.tc` and `endurance.tc`; see [testing](../testing/README.md).
-`tools/reset.sh` pulls the reset for them through that chip's control lines, `tools/flash.sh` updates the program.
+serial chip, or an ESP32-S3 on USB itself: `health.tc`, `provision.tc`, `log.tc` and `endurance.tc`; see [testing](../testing/README.md).
+`tools/reset.sh` resets the chip for them through the port's control lines, `tools/flash.sh` updates the program.
 
 On the Maker ESP32 (hello 0.1.1): `health.tc` 7 of 7, the reset pin among them. `log.tc` 13 of 13: each start with its cause,
 repeated starts counted, 1200 events round the two sectors, and the reset pulled 10 times in the middle of writing, some
 350 events in, with no false entry after it. A fault's address was the line that made it. The log in RTC memory was there after a restart, a
-fault and the watchdog. Not tested: a power cut, and `++last` and the log on an ESP32-S3, C3 and C6 (built only).
+fault and the watchdog.
+
+On the ESP32-S3 Feather (hello 0.1.1), on its own USB port: `provision.tc` 4 of 4 (0.9 MB in 18 s), `health.tc` 7 of 7, `log.tc`
+13 of 13, the same resets among them. The program built by the console's compiler instead: a fault, the watchdog and the log
+the same.
+
+Not tested: a power cut, and `++last` and the log on an ESP32-C3 and C6 (built only).
