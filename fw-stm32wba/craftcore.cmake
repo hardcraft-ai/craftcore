@@ -51,6 +51,7 @@ set(WBA_CPU -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/fetch.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -204,11 +205,7 @@ if(CRAFT_RADIO154 OR CRAFT_BLE)
             set(TO ${ST_LL}/${FILE})
         endif()
         if(NOT EXISTS ${TO})
-            file(DOWNLOAD ${FROM} ${TO} EXPECTED_HASH SHA256=${HASH} STATUS ST)
-            list(GET ST 0 CODE)
-            if(CODE)
-                message(FATAL_ERROR "fetching ${FILE}: ${ST}")
-            endif()
+            craft_fetch(${FROM} ${TO} ${HASH})
         endif()
     endforeach()
     # ST's sources, built as ST builds them; their warnings are not ours to mend

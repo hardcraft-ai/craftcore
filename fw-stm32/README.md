@@ -9,6 +9,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - `++dfu`: a restart into the chip's own USB DFU bootloader in ROM, through which the next program is installed
   (the [console](../console) does it from the browser, or `dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D x.bin`);
 - the independent watchdog (IWDG) from the start: a device that stops calling `craft_poll()` restarts within 5 s;
+- `++last`: what started the chip (the watchdog, a software reset, power on, the reset pin); after a fault, the address
+  of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line). `++hang` stops the program on
+  purpose, `++hang fault` in a fault (over USB only);
 - no crystal needed: the clock is the chip's 48 MHz oscillator, kept on the host's USB frames.
 
 ## Building a device
@@ -31,10 +34,19 @@ craft_firmware(mydevice VERSION 0.1.0)
 | `CRAFT_CHIP` | `stm32f042x6` or `stm32f072xb` |
 | `CRAFT_BOARD` | the board's name in `++fw` and `++id`; the chip's by default (`stm32f072`) |
 | `CRAFT_LED` | the LED's pin, `PA5`, or `PA5-` for one that lights when the pin is low; none by default |
+| `CRAFT_LOG` | `off`, the default, or `ram`: the log of events, below |
 
 The device writes to the chip's registers through ST's CMSIS header (`stm32f0xx.h`), and times things with
 `craft_ms()`. The C library is newlib's small one: `printf` has no floating point. [examples/hello-stm32](../examples/hello-stm32)
 is a whole device.
+
+## The log of events
+
+With `-DCRAFT_LOG=ram` the newest 8 events are kept in RAM: each start with its cause, a new version, and the device's
+own with `craft_log()` ([common/log.h](../common/log.h)). `++log` lists them. They last over a restart, not over a
+power cut, and cost 164 bytes of RAM and 2.2 kB of program. It is off by default, as it has not been tried on a board yet.
+
+`++last`, `++hang` and the log are built for both chips, not yet run on one.
 
 ## What the build fetches
 

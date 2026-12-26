@@ -166,16 +166,26 @@ jobs:
       - uses: actions/checkout@v4
       - name: toolchain
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list; for i in 1 2 3 4; do sudo timeout 60 apt-get update -q || true; if sudo timeout 240 apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build; then break; fi; done; arm-none-eabi-gcc --version
-      - uses: actions/cache@v4
+      # What the build fetches, a cache for each board: chips of one port fetch different files. A fetch cut short is kept
+      # too, so that the next run goes on from there.
+      - uses: actions/cache/restore@v4
+        id: deps
         with:
           path: deps
-          key: ${{ matrix.fw }}-deps-${{ hashFiles(format('{0}/craftcore.cmake', matrix.fw)) }}
+          key: deps-${{ matrix.board }}-${{ hashFiles(format('{0}/craftcore.cmake', matrix.fw)) }}
+          restore-keys: part-${{ matrix.board }}-${{ hashFiles(format('{0}/craftcore.cmake', matrix.fw)) }}-
       - name: build
+        id: build
         run: |
           cmake -S examples/${{ matrix.example }} -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.fw }}/toolchain.cmake -D${{ matrix.set }} -DFETCHCONTENT_BASE_DIR=$PWD/deps
           ninja -C build
           mkdir -p fw && for x in ${{ matrix.files }}; do cp build/hello.$x fw/hello-${{ matrix.board }}.$x; done
           ls -l fw
+      - uses: actions/cache/save@v4
+        if: always() && steps.deps.outputs.cache-hit != 'true' && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        with:
+          path: deps
+          key: ${{ steps.build.outcome == 'success' && 'deps' || 'part' }}-${{ matrix.board }}-${{ hashFiles(format('{0}/craftcore.cmake', matrix.fw)) }}${{ steps.build.outcome == 'failure' && format('-{0}-{1}', github.run_id, github.run_attempt) || '' }}
       - name: modules
         if: contains('max32657 cc2652 stm32f072 same51_cnano pic32cm_cnano nucleo_h563zi nucleo_g071rb', matrix.board)
         run: |
