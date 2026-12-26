@@ -10,6 +10,8 @@
 #
 #   CRAFT_BOARD   the board: nucleo_wl33cc1 (the default), or a name of your own
 #   CRAFT_LED     the LED's pin, e.g. PB4, or PB4- for one that lights when the pin is low; empty for none
+#   CRAFT_LOG     where the log of events is (++log): flash (the last 4 kB of it, the default), ram (the newest 8, over a
+#                 restart but not a power cut) or off
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PA1,PA15 (any the chip has on USART1)
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers and ST's device headers for
@@ -20,15 +22,28 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "nucleo_wl33cc1" CACHE STRING "nucleo_wl33cc1, or a name of your own")
 set(CRAFT_CHIP "stm32wl33cc" CACHE STRING "stm32wl33cc")
 set(CRAFT_LED "PB4-" CACHE STRING "LED pin (PB4, or PB4- when it lights low); empty for none")
+set(CRAFT_LOG "flash" CACHE STRING "The log of events: flash, ram or off")
 set(CRAFT_UART "PA1,PA15" CACHE STRING "UART TX,RX pins")
 
 if(CRAFT_CHIP STREQUAL "stm32wl33cc")
-    set(CHIP_FLASH 256K)
+    set(CHIP_FLASH_KB 256)
     set(CHIP_RAM 32K)
     set(CHIP_DEFINE STM32WL3XX)
 else()
     message(FATAL_ERROR "CRAFT_CHIP '${CRAFT_CHIP}': stm32wl33cc")
 endif()
+if(CRAFT_LOG STREQUAL "flash")
+    math(EXPR CHIP_FLASH_KB "${CHIP_FLASH_KB} - 4")
+    math(EXPR LOG_AT "${CHIP_FLASH_KB} * 1024")
+    set(LOG_DEFS CRAFT_LOG=2 CRAFT_LOG_AT=${LOG_AT}u)
+elseif(CRAFT_LOG STREQUAL "ram")
+    set(LOG_DEFS CRAFT_LOG=1)
+elseif(CRAFT_LOG STREQUAL "off")
+    set(LOG_DEFS "")
+else()
+    message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': flash, ram or off")
+endif()
+set(CHIP_FLASH ${CHIP_FLASH_KB}K)
 set(WL3_CPU -mcpu=cortex-m0plus -mthumb)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
@@ -80,13 +95,14 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_STM32WL3}/src/log.c
         ${CRAFTCORE_STM32WL3}/src/startup.c ${CRAFTCORE_STM32WL3}/src/stm32wl3.c ${CRAFTCORE_STM32WL3}/src/pins.c
         ${CRAFTCORE_STM32WL3}/src/uart.c ${CRAFTCORE_STM32WL3}/src/periph.c ${CRAFTCORE_STM32WL3}/src/radio.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_STM32WL3}/src)
     target_include_directories(${TARGET} SYSTEM PRIVATE ${cmsis_wl3_SOURCE_DIR}/Include ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-stm32wl3" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0 CRAFT_UARTS=1
-        CRAFT_PINS=32 ${CHIP_DEFINE} CRAFT_CHIP_PINS="pins_${CRAFT_CHIP}.h" ${PIN_DEFS})
+        CRAFT_PINS=32 ${CHIP_DEFINE} CRAFT_CHIP_PINS="pins_${CRAFT_CHIP}.h" ${PIN_DEFS} ${LOG_DEFS})
     target_compile_options(${TARGET} PRIVATE ${WL3_CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${WL3_CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage

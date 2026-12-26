@@ -10,6 +10,8 @@
 #
 #   CRAFT_BOARD   the board: nucleo_wba55cg (the default), or a name of your own
 #   CRAFT_LED     the LED's pin, e.g. PB4, or PB4- for one that lights when the pin is low; empty for none
+#   CRAFT_LOG     where the log of events is (++log): flash (16 kB near its end, the default), ram (the newest 8, over a
+#                 restart but not a power cut) or off
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PB12,PA8 (any the chip has on one UART)
 #   CRAFT_RADIO154  ++radio, IEEE 802.15.4 (Thread, Zigbee), with ST's link layer library, fetched by the build under
 #                 ST's licence; off by default
@@ -22,15 +24,29 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "nucleo_wba55cg" CACHE STRING "nucleo_wba55cg, or a name of your own")
 set(CRAFT_CHIP "stm32wba55cg" CACHE STRING "stm32wba55cg")
 set(CRAFT_LED "PB4-" CACHE STRING "LED pin (PB4, or PB4- when it lights low); empty for none")
+set(CRAFT_LOG "flash" CACHE STRING "The log of events: flash, ram or off")
 set(CRAFT_UART "PB12,PA8" CACHE STRING "UART TX,RX pins")
 
 if(CRAFT_CHIP STREQUAL "stm32wba55cg")
-    set(CHIP_FLASH 1M)
+    set(CHIP_FLASH_KB 1016)              # of 1024: the last 8 kB page keeps Bluetooth's bonds (ble_glue.c)
     set(CHIP_RAM 128K)
     set(CHIP_DEFINE STM32WBA55xx)
 else()
     message(FATAL_ERROR "CRAFT_CHIP '${CRAFT_CHIP}': stm32wba55cg")
 endif()
+# The log's place is the same with and without Bluetooth, so that it is still there after a change of program
+if(CRAFT_LOG STREQUAL "flash")
+    math(EXPR CHIP_FLASH_KB "${CHIP_FLASH_KB} - 16")
+    math(EXPR LOG_AT "${CHIP_FLASH_KB} * 1024")
+    set(LOG_DEFS CRAFT_LOG=2 CRAFT_LOG_AT=${LOG_AT}u)
+elseif(CRAFT_LOG STREQUAL "ram")
+    set(LOG_DEFS CRAFT_LOG=1)
+elseif(CRAFT_LOG STREQUAL "off")
+    set(LOG_DEFS "")
+else()
+    message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': flash, ram or off")
+endif()
+set(CHIP_FLASH ${CHIP_FLASH_KB}K)
 set(WBA_CPU -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
@@ -173,7 +189,6 @@ if(CRAFT_RADIO154 OR CRAFT_BLE)
         )
         # BLE, BLE_LL: the Bluetooth half of ll_sys and of the link layer's headers, as ST builds its Bluetooth examples
         set(ST_DEFINES BLE BLE_LL)
-        set(CHIP_FLASH 1016K)            # the last 8 kB page keeps the bonds (ble_glue.c)
     endif()
     list(LENGTH ST_FILES N)
     math(EXPR LAST "${N} - 1")
@@ -255,13 +270,14 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_STM32WBA}/src/log.c
         ${CRAFTCORE_STM32WBA}/src/startup.c ${CRAFTCORE_STM32WBA}/src/stm32wba.c ${CRAFTCORE_STM32WBA}/src/pins.c
         ${CRAFTCORE_STM32WBA}/src/uart.c ${CRAFTCORE_STM32WBA}/src/periph.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_STM32WBA}/src)
     target_include_directories(${TARGET} SYSTEM PRIVATE ${cmsis_wba_SOURCE_DIR}/Include ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-stm32wba" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0 CRAFT_UARTS=2
-        CRAFT_PINS=128 ${CHIP_DEFINE} CRAFT_CHIP_PINS="pins_${CRAFT_CHIP}.h" ${PIN_DEFS})
+        CRAFT_PINS=128 ${CHIP_DEFINE} CRAFT_CHIP_PINS="pins_${CRAFT_CHIP}.h" ${PIN_DEFS} ${LOG_DEFS})
     target_compile_options(${TARGET} PRIVATE ${WBA_CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     if(CRAFT_RADIO154)
         target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/ieee154.c ${CRAFTCORE_STM32WBA}/src/radio154.c

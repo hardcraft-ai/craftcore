@@ -22,4 +22,5 @@ On a Seeed XIAO nRF52840 Sense (0.1.1), with the suites in [tests](tests): `prov
 bootloader's drive), `health.tc`, `log.tc`, and of `endurance.tc` 20 restarts, 5 faults on purpose each with the address of its
 instruction in `++last`, 5 hung programs started again, 5000 lines of 48 bytes back whole, and an hour asked every
 ten seconds without a missing answer or a restart. `++last`, `++hang` and the log are only built
-for Nordic's two DKs. Not yet seen: `++last` after power on and the reset button.
+for Nordic's two DKs. The reset button and the USB cable
+pulled and put back were tried by hand: `++last` names each, and the log stays over the button and starts empty after the cable.
