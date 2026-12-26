@@ -517,7 +517,8 @@ class Device:
         while True:
             try:
                 ident = self.ask("++id", wait=0.5, until="\n").splitlines()[-1]
-                if ", serial " in ident:            # not the command's own reply ("ok, hanging ...")
+                # the whole line, not the command's own reply ("ok, hanging ...") nor one cut short by a boot ROM's messages
+                if re.search(r", serial \S+, \S+ \d+\.\d+\.\d+", ident):
                     break
                 e = f"answered {ident!r}"
             except (OSError, TimeoutError) as err:
@@ -560,22 +561,38 @@ class Device:
                "-c", "if {[catch {transport select dapdirect_swd}]} {transport select swd}",
                "-c", prepare,
                "-c", do + "; echo {reset: done}; shutdown"]
+        there = None
         if own:
             if self.host:
-                raise RuntimeError(f"{name}: {tool} works on the board's own computer only")
+                there = self._tools_there(os.path.dirname(tool))
+                tool = there + "/reset.sh"
             cmd = ["sh", tool, self.probe, "pin" if name == "reset_pin" else "core"]
-        elif self.host:
+        if self.host:
             cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
-        if first:                   # a command to be under way when the pin goes down
-            self.ask(first)
-        t0 = time.time()
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        try:
+            if first:               # a command to be under way when the pin goes down
+                self.ask(first)
+            t0 = time.time()
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        finally:
+            if there:
+                self._tools_away(there)
         out = (r.stdout + r.stderr).strip().splitlines()
         if r.returncode != 0 if own else "reset: done" not in out:
             raise RuntimeError(f"{name}: " + next((l for l in out if "Error" in l), out[-1] if out else "the debugger's tool said nothing"))
         back = self._answers_again(what, t0, wait)
         back["last"] = self.last()
         return back
+
+    def _tools_there(self, tools, *files):
+        """A platform's tools, the updater over ++fw and `files`, copied to a new folder on the bench computer."""
+        there = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, "mktemp -d"], capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *(p for p in glob.glob(os.path.join(tools, "*")) if os.path.isfile(p)),
+                        UPDATE, *files, f"{self.host}:{there}/"], check=True)
+        return there
+
+    def _tools_away(self, there):
+        subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, f"rm -rf {shlex.quote(there)}"], capture_output=True)
 
     def _write(self, data):
         fd = self.wfd if self.wfd is not None else self.fd
@@ -1016,15 +1033,12 @@ class Device:
         t0 = time.time()
         if self.host:
             # the tool and the program to a folder of their own there, run, and the folder taken away
-            ssh = ["ssh", "-o", "BatchMode=yes", self.host]
-            there = subprocess.run(ssh + ["mktemp -d"], capture_output=True, text=True, check=True).stdout.strip()
+            there = self._tools_there(tools, file)
             try:
-                subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *glob.glob(os.path.join(tools, "*")), file,
-                                f"{self.host}:{there}/"], check=True)
                 cmd = f"cd {there} && sh flash.sh {shlex.quote(os.path.basename(file))} {shlex.quote(self.probe)}"
-                r = subprocess.run(ssh + [cmd], capture_output=True, text=True)
+                r = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, cmd], capture_output=True, text=True)
             finally:
-                subprocess.run(ssh + [f"rm -rf {there}"], capture_output=True)
+                self._tools_away(there)
         else:
             r = subprocess.run(["sh", os.path.join(tools, "flash.sh"), os.path.abspath(file), self.probe],
                                capture_output=True, text=True, cwd=tools)

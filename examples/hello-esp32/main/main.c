@@ -8,6 +8,8 @@
 //   ++pin GPIO5 [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
 //   ++watch [ms]        a line with the temperature every ms milliseconds, until ++watch 0
 //
+//   ++note [N [COUNT]]  events of its own into the log (++log): N, N + 1 …
+//
 // Any other line is answered with "hello, " and the line.
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +17,7 @@
 
 #include "craft.h"
 #include "hal.h"
+#include "log.h"
 #include "soc/soc_caps.h"
 #if SOC_TEMP_SENSOR_SUPPORTED
 #include "driver/temperature_sensor.h"
@@ -57,6 +60,21 @@ static int named(const char *a, const char **rest) {
     return -1;
 }
 
+#if CRAFT_LOG
+// ++note: events of hello's own, one a turn of the main loop
+static const char *const events[] = { "note", NULL };
+static uint32_t note_at, note_left;
+static void note_poll(void) {
+    if (!note_left) return;
+    note_left--;
+    craft_log(CRAFT_LOG_OWN, note_at, ~note_at);
+    note_at++;
+}
+#define NOTE_HELP "  ++note [N [COUNT]]"
+#else
+#define NOTE_HELP ""
+#endif
+
 static bool command(const char *line) {
     const char *a, *what;
     char b[48];
@@ -90,6 +108,14 @@ static bool command(const char *line) {
         watch_link = craft_link();
         watch_at = craft_ms();
         craft_reply_int((int)watch_ms);
+#if CRAFT_LOG
+    } else if (craft_is_cmd(line, "note", &a)) {
+        char *end = NULL;
+        if (!craft_trusted()) { craft_reply("error: only over USB or Bluetooth\n"); return true; }
+        note_at = a ? (uint32_t)strtoul(a, &end, 10) : 0;
+        note_left = a && *end ? (uint32_t)strtoul(end, NULL, 10) : 1;
+        craft_reply_int((int)note_left);
+#endif
     } else {
         return false;
     }
@@ -106,11 +132,17 @@ void app_main(void) {
     static const craft_device_t device = {
         .name = "hello", .title = "Hello", .what = "Hardcraft hello, an ESP32 to try",
         .command = command, .line = line,
-        .help = "++blink [ms]  ++temp  ++adc GPIO5  ++pin GPIO5 [0|1|in|up|down]  ++watch [ms]\n",
+        .help = "++blink [ms]  ++temp  ++adc GPIO5  ++pin GPIO5 [0|1|in|up|down]  ++watch [ms]" NOTE_HELP "\n",
     };
+#if CRAFT_LOG
+    craft_log_names(events);
+#endif
     craft_init(&device);
     for (;;) {
         craft_poll();
+#if CRAFT_LOG
+        note_poll();
+#endif
         uint32_t now = craft_ms();
         if (blink_ms && (int32_t)(now - blink_at) >= 0) {
             craft_led(!craft_led_state());
