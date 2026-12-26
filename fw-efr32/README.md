@@ -152,7 +152,7 @@ restart of its own. With the kit unplugged and plugged in again the log was whol
 
 On an xG24 Pro Kit (EFR32MG24B220, 0.1.1), the same suites: `provision.tc` 4 of 4, `health.tc` 8 of 8, `log.tc` 14 of 14,
 `endurance.tc` 112 of 112: 5000 lines back whole (the slowest 33.9 ms) and an hour of commands, 349 rounds, with no
-restart of its own.
+restart of its own. Its log too was whole after the kit was unplugged and plugged in again, the new start in it as "power on".
 
-Not tested: a power cut in the middle of writing the log, the log and `++last` on an EFR32MG22 (built only), the log of an EFR32MG24 over a
-power cut, the tools on Linux.
+Not tested: a power cut in the middle of writing the log, the log and `++last` on an EFR32MG22 (built only),
+the tools on Linux.
