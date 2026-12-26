@@ -27,6 +27,7 @@ set(CHIP_RAM 80K)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/fetch.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -110,13 +111,9 @@ foreach(I RANGE 0 ${LAST} 2)
     list(GET TI_FILES ${I} FILE)
     list(GET TI_FILES ${J} HASH)
     if(NOT EXISTS ${TI_DIR}/${FILE})
-        file(DOWNLOAD
+        craft_fetch(
             https://raw.githubusercontent.com/zephyrproject-rtos/hal_ti/${TI_COMMIT}/simplelink/source/ti/devices/cc13x2_cc26x2/${FILE}
-            ${TI_DIR}/${FILE} EXPECTED_HASH SHA256=${HASH} STATUS ST)
-        list(GET ST 0 CODE)
-        if(CODE)
-            message(FATAL_ERROR "fetching ${FILE}: ${ST}")
-        endif()
+            ${TI_DIR}/${FILE} ${HASH})
     endif()
 endforeach()
 

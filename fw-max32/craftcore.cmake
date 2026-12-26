@@ -24,6 +24,7 @@ set(CRAFT_UART "P0.9,P0.5" CACHE STRING "UART TX,RX pins")
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/fetch.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -74,13 +75,9 @@ foreach(I RANGE 0 ${LAST} 2)
     list(GET ADI_FILES ${I} FILE)
     list(GET ADI_FILES ${J} HASH)
     if(NOT EXISTS ${ADI_DIR}/${FILE})
-        file(DOWNLOAD
+        craft_fetch(
             https://raw.githubusercontent.com/zephyrproject-rtos/hal_adi/${ADI_COMMIT}/MAX/Libraries/CMSIS/Device/Maxim/MAX32657/Include/${FILE}
-            ${ADI_DIR}/${FILE} EXPECTED_HASH SHA256=${HASH} STATUS ST)
-        list(GET ST 0 CODE)
-        if(CODE)
-            message(FATAL_ERROR "fetching ${FILE}: ${ST}")
-        endif()
+            ${ADI_DIR}/${FILE} ${HASH})
     endif()
 endforeach()
 
