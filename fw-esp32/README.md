@@ -100,10 +100,12 @@ serial chip, or an ESP32-S3 on USB itself: `health.tc`, `provision.tc`, `log.tc`
 On the Maker ESP32 (hello 0.1.1): `health.tc` 7 of 7, the reset pin among them. `log.tc` 13 of 13: each start with its cause,
 repeated starts counted, 1200 events round the two sectors, and the reset pulled 10 times in the middle of writing, some
 350 events in, with no false entry after it. A fault's address was the line that made it. The log in RTC memory was there after a restart, a
-fault and the watchdog.
+fault and the watchdog. `provision.tc` 4 of 4 (0.9 MB in 131 s at 115200 baud). `endurance.tc` 112 of 112: 100 restarts, 5 faults, 10
+hangs, 5000 lines back whole and an hour of commands, 349 rounds, with no restart of its own.
 
 On the ESP32-S3 Feather (hello 0.1.1), on its own USB port: `provision.tc` 4 of 4 (0.9 MB in 18 s), `health.tc` 7 of 7, `log.tc`
-13 of 13, the same resets among them. The program built by the console's compiler instead: a fault, the watchdog and the log
+13 of 13, the same resets among them, `endurance.tc` 112 of 112 (the slowest line 2.2 ms, the hour 349 rounds, no restart of
+its own). The program built by the console's compiler instead: a fault, the watchdog and the log
 the same.
 
 Not tested: a power cut, and `++last` and the log on an ESP32-C3 and C6 (built only).
