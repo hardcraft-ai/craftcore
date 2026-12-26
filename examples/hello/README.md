@@ -51,13 +51,11 @@ To make it your own device, copy `main.c` and `CMakeLists.txt`, give the device 
 
 On a Raspberry Pi Pico W (0.1.0), with the suites in [tests](tests): `provision.tc` (installed over `++fw`), `health.tc`,
 and of `endurance.tc` 20 restarts (back in 1.4 s), 5 faults on purpose each with the address of its instruction in
-<<<<<<< HEAD
-`++last`, 5 hung programs started again (5.2 s after `++hang`), and 5000 lines of 48 bytes back whole. `picotool reboot -f`
-restarts the running program. With the log (0.1.1): the same suites but for the hour, and `log.tc` (a restart,
-the watchdog, a fault, repeated starts, 1200 events through its two sectors); the USB cable pulled and put back: the log was all there, with `power on` after it. `++last` and the log built for a Pico 2, not run there; on the Pico W not yet seen: the RUN pin. On a Raspberry Pi Pico
-(0.1.1) the same suites but for the hour and the power cut.
-=======
 `++last`, 5 hung programs started again (5.2 s after `++hang`), 5000 lines of 48 bytes back whole, and an
-hour asked every ten seconds without a missing answer or a restart. `picotool reboot -f`
-restarts the running program. `++last` built for a Pico 2, not run there; on the Pico W not yet seen: power on, the RUN pin.
->>>>>>> origin/main
+hour asked every ten seconds without a missing answer or a restart. `picotool reboot -f` restarts the running program.
+
+With the log (0.1.1), on a Pico W and on a Pico: the same suites but for the hour, and `log.tc` (a restart, the
+watchdog, a fault, repeated starts, 1200 events through its two sectors). On the Pico W the USB cable was pulled and
+put back: the log was all there, with `power on` after it.
+
+`++last` and the log are built for a Pico 2, not run there. Not yet seen: the RUN pin.
