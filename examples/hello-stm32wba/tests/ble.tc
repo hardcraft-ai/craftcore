@@ -89,6 +89,17 @@ test  Lines many  [nightly]
     record         median_ms    ${e.median_ms}
     record         slowest_ms    ${e.slowest_ms}
 
+# The log of events is written as fast as the chip can while lines go over the air: the core waits for its flash, the
+# connection stays and nothing is lost on either side. Once a run: it erases each of the log's pages some 40 times.
+test  Lines while the log is written  [nightly]
+    ${e} =         dev.ble_log       40000    50    48    at=${central}
+    check          ${e.wrong}        == 0
+    check          ${e.log_wrong}    == 0
+    check          ${e.newest}       == true
+    record         during       ${e.during}
+    record         median_ms    ${e.median_ms}
+    record         slowest_ms   ${e.slowest_ms}
+
 # After the watchdog has restarted a hung program, Bluetooth starts again and the bond is still there.
 test  After the watchdog  [nightly]
     ${h} =         dev.hang          15

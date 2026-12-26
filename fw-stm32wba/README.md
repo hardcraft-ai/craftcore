@@ -134,4 +134,11 @@ Faults (the build with Bluetooth): one on purpose, 5 times, each time the addres
 `++last`, and after the next hang no fault; the watchdog again 5 times, 3.98 s after `++hang`; `ble.tc` 27 of 27. The
 reset button: `++last` says the pin. After its USB is plugged in it says a software reset, not power on (NOTES.md).
 
-Not tested: the log of events (0.1.2: built, not run on the board yet), writing it during a Bluetooth connection, power on without the board's ST-LINK, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.
+The log of events (0.1.2): `log.tc` 13 of 13: each start with its cause, repeated starts counted, 1500 events written
+round the two pages with the newest 998 whole, and the core reset 10 times in the middle of writing, some 3300 events
+in, with no false entry after it. The log and the Bluetooth bond stayed when the program with Bluetooth took the place
+of the one without. During a Bluetooth connection `ble.tc` (28 of 28) wrote 26 000 events while 50 lines of 48 bytes
+went over the air and back whole, no slower than without (median 60 ms, slowest 91 ms). In RAM (`CRAFT_LOG=ram`),
+with and without Bluetooth: kept over `++rst`, the watchdog, a fault and the core's reset.
+
+Not tested: the log over a power cut, power on without the board's ST-LINK, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.

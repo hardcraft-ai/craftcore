@@ -73,7 +73,7 @@ test  Round and round  [merge]
 # The chip is reset while events are written, which cuts a write or an erase short as a power cut does: the program
 # starts, no entry is false, and the log goes on. Through the core: this board's ST-LINK does not reach the reset pin.
 test  Cut short  [nightly]  repeat 10
-    ${c} =         dev.log_cut       20000    by=core
+    ${c} =         dev.log_cut       20000    by=core    ap=1
     check          ${c.wrong}       == 0
     should-contain  ${c.last}        a software reset
     ${r} =         dev.log_fill      10

@@ -76,7 +76,8 @@ service (the first write from a computer with no bond pairs them), `ble_echo` is
 
 `log` lists the device's log of events (`++log`), `log_fill` writes hello's own events through it and checks what is
 left, `log_cut` pulls the reset pin while they are written (`by=core`: resets the core, for a board whose ST-LINK does
-not reach the pin; `reset_core` alone does that too).
+not reach the pin; `reset_core` alone does that too; `ap=1` where the core is behind the chip's access port 1, as on
+the STM32WBA). `ble_log` is `ble_echo` while the device writes its log as fast as it can.
 
 Do not `record version` in a suite whose input is `version`: the recorded value takes the input's place, and the
 check then compares the board with itself.
