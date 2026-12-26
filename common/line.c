@@ -9,6 +9,7 @@
 
 #include "craft.h"
 #include "id.h"
+#include "log.h"
 #include "platform.h"
 
 static const craft_device_t *dev;
@@ -57,13 +58,23 @@ static void command(const char *line) {
         craft_platform_reboot();
     } else if (craft_is_cmd(line, "led", &a)) {
         if (a) craft_led(atoi(a) != 0); else craft_reply_int(craft_led_state());
+#if CRAFT_LOG
+    } else if (craft_is_cmd(line, "log", &a)) {
+        craft_log_command(a, trusted);
+#endif
     } else if (craft_is_cmd(line, "help", &a)) {
         craft_reply("++id (name on the network, serial number)  ++ver  ++fw (firmware update state)  ");
         craft_reply(craft_platform_help);
+#if CRAFT_LOG
+        craft_reply("++log [from | clear] (what happened, over restarts)  ");
+#endif
         craft_reply("++led [0|1]  ++up (ms since the start)  ++rst  ++help\n");
         if (dev->help) craft_reply(dev->help);
     } else if (craft_platform_command(line, trusted)) {
-    } else if (!dev->command || !dev->command(line)) {
+    } else if (dev->command && dev->command(line)) {
+    } else if (craft_is_cmd(line, "log", &a)) {
+        craft_reply("no log on this board\n");
+    } else {
         craft_reply("error: unknown command, ++help lists them\n");
     }
 }

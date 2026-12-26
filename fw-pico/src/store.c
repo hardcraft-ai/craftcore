@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The flash where modules are kept (common/store.h): in the settings area, which an update leaves alone, below the Wi-Fi
-// settings and Bluetooth bonds at its end; on a board with more than 2 MB, the 256 kB after the first 2 MB.
+// The flash where modules are kept (common/store.h): in the settings area, which an update leaves alone, below the log
+// of events, the Wi-Fi settings and the Bluetooth bonds; on a board with more than 2 MB, the 256 kB after the first 2 MB.
 #include "store.h"
 
 #include <string.h>
@@ -14,7 +14,7 @@
 #define SIZE 0x40000u
 #else
 #define AT   SETTINGS
-#define SIZE 0xC000u        // 48 kB
+#define SIZE LOG_AT_IN_SETTINGS     // 44 kB: the log of events follows (layout.h)
 #endif
 
 const uint8_t *const craft_flash = (const uint8_t *)(XIP_BASE + AT);

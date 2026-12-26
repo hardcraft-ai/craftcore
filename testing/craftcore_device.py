@@ -164,6 +164,7 @@ class Device:
         self.wfd = None
         self.bridge = None
         self.address = None
+        self.others_s = 0.0     # waited for another program to leave the port
         self.wired = None       # the network is on a cable (++net), not Wi-Fi
 
     # ---- the serial port
@@ -228,11 +229,31 @@ class Device:
                 time.sleep(0.2)
         # Nobody else opens it meanwhile: a program that looks at every port that comes would take some of the bytes
         fcntl.ioctl(self.fd, termios.TIOCEXCL)
+        self._alone(self.path)
         a = termios.tcgetattr(self.fd)
         a[0] = a[1] = 0
         a[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
         a[4] = a[5] = termios.B115200
         termios.tcsetattr(self.fd, termios.TCSANOW, a)
+
+    def _alone(self, path, wait=30.0):
+        """Waits until no other program has the port: one that had opened it before still reads, and takes bytes of the
+        replies. Without lsof nothing is known of them. The wait is kept apart (`others_s`): it is not the device's."""
+        t0 = time.time()
+        try:
+            while True:
+                r = subprocess.run(["lsof", "-t", path], capture_output=True, text=True, timeout=10)
+                others = [p for p in r.stdout.split() if p != str(os.getpid())]
+                if not others:
+                    return
+                if time.time() > t0 + wait:
+                    self.close()
+                    raise RuntimeError(f"{path} is open in another program too (process {', '.join(others)})")
+                time.sleep(0.2)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        finally:
+            self.others_s += time.time() - t0
 
     def _open_bridge(self, wait):
         pattern = f"/dev/serial/by-id/*{self.probe or self.serial}*"
@@ -371,6 +392,56 @@ class Device:
         reset, the reset pin, power on), or in Rust on a Pico whether it went to BOOTSEL and why."""
         return self.ask("++last").splitlines()[-1]
 
+    # ---- the log of events (++log)
+
+    def log(self, start=None):
+        """`++log`: where it is (`place`), the number of the next entry (`next`), the lines listed (`lines`) and all of
+        their text (`text`), the last of them (`last`). `start` lists from that entry on, without it the newest 20."""
+        head, *rest = self.ask("++log" + ("" if start is None else f" {int(start)}"), wait=10.0).splitlines()
+        m = re.fullmatch(r"log: in (\w+), next (\d+), (\d+) lines", head)
+        if not m:
+            raise RuntimeError(f"++log answered {head!r}")
+        if len(rest) != int(m[3]):
+            raise RuntimeError(f"++log said {m[3]} lines, {len(rest)} came")
+        return {"place": m[1], "next": int(m[2]), "lines": len(rest), "text": "\n".join(rest), "last": rest[-1] if rest else ""}
+
+    def log_clear(self):
+        """`++log clear`."""
+        if self.ask("++log clear", wait=5.0) != "ok":
+            raise RuntimeError("++log clear was refused")
+        return self.log()
+
+    def _notes(self, listed):
+        """The numbers of hello's notes in a listing, and how many of them are not whole or not one after another."""
+        found = [(int(a), int(b)) for a, b in re.findall(r"  note (\d+) (\d+)$", listed["text"], re.M)]
+        wrong = sum(b != a ^ 0xffffffff for a, b in found)
+        wrong += sum(y[0] != x[0] + 1 for x, y in zip(found, found[1:]))
+        return [a for a, _ in found], wrong
+
+    def log_fill(self, count=1000, first=0, wait=60.0):
+        """hello's `++note`: `count` events, one after another, and then the whole log read back. `kept`: how many of them it still has, `wrong`: how many of those are not what was
+        written or not in their order, `newest`: whether the last one is there. `seconds`: how long the writing took."""
+        t0 = time.time()
+        before = self.log()["next"]
+        self.ask(f"++note {int(first)} {int(count)}")
+        while self.log()["next"] < before + int(count):
+            if time.time() > t0 + wait:
+                raise TimeoutError(f"{self.log()['next'] - before} of {count} events in {wait} s")
+        seconds = round(time.time() - t0, 2)
+        kept, wrong = self._notes(self.log(0))
+        return {"kept": len(kept), "wrong": wrong, "newest": bool(kept) and kept[-1] == int(first) + int(count) - 1, "seconds": seconds}
+
+    def log_cut(self, count=20000, wait=30.0):
+        """Writes events as fast as the device can and pulls the reset pin in the middle, as a power cut would
+        come. `wrong` as in log_fill, `last`: what `++last` then says, `written`: how many events the log took."""
+        before = self.log()["next"]
+        r = self.reset_pin(wait, first=f"++note 0 {int(count)}")
+        now = self.log(0)
+        kept, wrong = self._notes(now)
+        if not kept or now["next"] - before >= int(count):
+            raise RuntimeError(f"the reset did not come while events were written ({now['next'] - before} of {count})")
+        return {"kept": len(kept), "wrong": wrong, "written": now["next"] - before, "last": r["last"]}
+
     # ---- restarts
 
     def restart(self, wait=30.0):
@@ -399,6 +470,7 @@ class Device:
     def _gone_and_back(self, command, wait):
         if self.probe:
             return self._restarted(command, wait)
+        self.others_s = 0.0
         t0 = time.time()           # before the port is closed: a hung device's stays shut for as long as it hangs
         self._send(command)
         path = self.path or self.port()
@@ -418,7 +490,7 @@ class Device:
         except (OSError, RuntimeError, TimeoutError) as e:
             self.close()
             raise RuntimeError(self._lost(f"not back in {wait:.0f} s after {command} ({e})"))
-        return {"seconds": round(time.time() - t0, 1), "identity": ident["line"]}
+        return {"seconds": round(time.time() - t0 - self.others_s, 1), "identity": ident["line"]}
 
     def _restarted(self, command, wait):
         """A board on its debugger's serial port: the port stays through the restart. The device answers again,
@@ -447,7 +519,7 @@ class Device:
         # quick: the seconds to the hundredth
         return {"seconds": round(seconds, 2), "identity": ident, "up_ms": up}
 
-    def reset_pin(self, wait=30.0):
+    def reset_pin(self, wait=30.0, first=""):
         """Pulls the chip's reset pin low for a moment, as its button does, with the ST-LINK it is plugged into
         (OpenOCD, where the board is; `OPENOCD` names another than the one on the path). The core is left alone: no
         debugger's reset, only the pin. Returns the seconds until the device answered again, OpenOCD's own among
@@ -462,6 +534,8 @@ class Device:
         if self.host:
             cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
         self.identity()             # the serial port open before the reset
+        if first:                   # a command to be under way when the pin goes down
+            self.ask(first)
         t0 = time.time()
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         out = (r.stdout + r.stderr).strip().splitlines()

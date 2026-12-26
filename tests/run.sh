@@ -7,6 +7,10 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 ${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_STORE=1 -Icommon tests/store.c common/store.c -o "$OUT/store"
 "$OUT/store"
+for WHERE in 1 2; do            # the log of events: in RAM, in flash
+    ${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_LOG=$WHERE -Icommon tests/log.c -o "$OUT/log$WHERE"
+    "$OUT/log$WHERE"
+done
 
 # The line protocol: the C craftcore and the Rust one (rust/craftcore) answer the same bytes the same way
 ${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_FW='"fw-test"' -DCRAFT_VERSION='"1.2.3"' \

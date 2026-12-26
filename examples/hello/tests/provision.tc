@@ -23,7 +23,7 @@ setup
     dev.attach     ${serial}
     unit           ${serial}
     ${id} =        dev.identity
-    record         version    ${id.version}
+    record         before     ${id.version}    # not "version": it would take the input's place
 
 # The released firmware goes on and is confirmed; the board then runs exactly that version.
 test  Firmware

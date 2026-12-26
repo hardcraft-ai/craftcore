@@ -20,6 +20,9 @@
 #define SCRATCH           (JOURNAL + SECTOR)
 #define SCRATCH_SECTORS   8u
 #define SETTINGS          0x1F0000u
+// Within the settings, on a board with 2 MB: modules from their start, then the log of events (two sectors, common/log.h),
+// the Wi-Fi settings (0xD000) and the Bluetooth bonds (0xE000)
+#define LOG_AT_IN_SETTINGS 0xB000u
 #define MANIFEST_OFFSET   (SLOT_SIZE - SECTOR)       // within a slot
 #define IMAGE_MAX         MANIFEST_OFFSET
 #define BOOT_VERSION_AT   (BOOT_SIZE - 16u)          // 16 characters, zero padded

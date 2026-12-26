@@ -288,7 +288,10 @@ impl<P: Platform, D: Device> Craft<P, D> {
             reply.text("++led [0|1]  ++up (ms since the start)  ++rst  ++help\n");
             reply.text(self.device.help());
         } else if self.platform.command(line, reply).await {
-        } else if !self.device.command(line, reply).await {
+        } else if self.device.command(line, reply).await {
+        } else if is_cmd(line, "log").is_some() {
+            reply.text("no log on this board\n");
+        } else {
             reply.text(UNKNOWN);
         }
     }

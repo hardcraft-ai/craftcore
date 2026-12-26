@@ -21,6 +21,9 @@
 ++num   +15
 ++num x++num 99999999999
 ++nope
+++log
+++log 3
+++logs
 ++++ 
 +
 +id ++id

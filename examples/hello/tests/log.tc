@@ -1,0 +1,75 @@
+# hello's log of events (++log): is what happened to the board there afterwards?
+#
+# The log is in two 4 kB sectors of the flash, 255 entries each. It is cleared first, and its flash is written
+# through some ten times in a run: not for every night.
+#
+#   testcraft run log.tc --set serial=E66428C51F256422
+#
+# serial: the board's USB serial number, which is its flash chip's unique id and the name in ++id.
+
+suite         hello log
+tests         hello
+board         Raspberry Pi Pico W
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and README
+requirements  examples/hello/README.md; common/log.h
+
+input         serial
+library       dev       testcraft py dev:Device
+
+setup
+    dev.attach     ${serial}
+    unit           ${serial}
+    ${id} =        dev.identity
+    record         version    ${id.version}
+
+# Each start is an entry with its cause; the first after a clearing is the clearing.
+test  Starts  [merge]
+    ${c} =         dev.log_clear
+    check          ${c.place}       == flash
+    should-contain  ${c.text}       the log was cleared
+    dev.restart    15
+    ${a} =         dev.log           ${c.next}
+    should-contain  ${a.text}       start: asked for
+    dev.hang       20
+    ${w} =         dev.log           ${a.next}
+    should-contain  ${w.text}       start: the watchdog
+    dev.hang       20    how=fault
+    ${f} =         dev.log           ${w.next}
+    should-contain  ${f.text}       start: a fault at 0x1000
+
+# A start that repeats is counted, not written each time: ten more of them take four entries (at 1, 2, 4 and 8).
+test  Repeated starts  [merge]
+    dev.log_clear
+    dev.restart    15
+    dev.restart    15
+    ${a} =         dev.log
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    ${b} =         dev.log
+    check          ${b.lines}       == ${a.lines}
+    should-contain  ${b.last}       the same start 8 more times
+    dev.ask        ++note 1
+    ${n} =         dev.log
+    should-contain  ${n.text}       the same start 9 more times
+
+# Past the end of its flash several times: the newest entries are there, whole and in order.
+test  Round and round  [merge]
+    ${r} =         dev.log_fill      1200
+    check          ${r.wrong}       == 0
+    check          ${r.newest}      == true
+    check          ${r.kept}        >= 255
+    dev.restart    15
+    ${l} =         dev.log
+    should-contain  ${l.text}       note 1199
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
