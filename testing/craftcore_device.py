@@ -164,6 +164,7 @@ class Device:
         self.wfd = None
         self.bridge = None
         self.address = None
+        self.others_s = 0.0     # waited for another program to leave the port
         self.wired = None       # the network is on a cable (++net), not Wi-Fi
 
     # ---- the serial port
@@ -228,11 +229,31 @@ class Device:
                 time.sleep(0.2)
         # Nobody else opens it meanwhile: a program that looks at every port that comes would take some of the bytes
         fcntl.ioctl(self.fd, termios.TIOCEXCL)
+        self._alone(self.path)
         a = termios.tcgetattr(self.fd)
         a[0] = a[1] = 0
         a[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
         a[4] = a[5] = termios.B115200
         termios.tcsetattr(self.fd, termios.TCSANOW, a)
+
+    def _alone(self, path, wait=30.0):
+        """Waits until no other program has the port: one that had opened it before still reads, and takes bytes of the
+        replies. Without lsof nothing is known of them. The wait is kept apart (`others_s`): it is not the device's."""
+        t0 = time.time()
+        try:
+            while True:
+                r = subprocess.run(["lsof", "-t", path], capture_output=True, text=True, timeout=10)
+                others = [p for p in r.stdout.split() if p != str(os.getpid())]
+                if not others:
+                    return
+                if time.time() > t0 + wait:
+                    self.close()
+                    raise RuntimeError(f"{path} is open in another program too (process {', '.join(others)})")
+                time.sleep(0.2)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        finally:
+            self.others_s += time.time() - t0
 
     def _open_bridge(self, wait):
         pattern = f"/dev/serial/by-id/*{self.probe or self.serial}*"
@@ -449,6 +470,7 @@ class Device:
     def _gone_and_back(self, command, wait):
         if self.probe:
             return self._restarted(command, wait)
+        self.others_s = 0.0
         t0 = time.time()           # before the port is closed: a hung device's stays shut for as long as it hangs
         self._send(command)
         path = self.path or self.port()
@@ -468,7 +490,7 @@ class Device:
         except (OSError, RuntimeError, TimeoutError) as e:
             self.close()
             raise RuntimeError(self._lost(f"not back in {wait:.0f} s after {command} ({e})"))
-        return {"seconds": round(time.time() - t0, 1), "identity": ident["line"]}
+        return {"seconds": round(time.time() - t0 - self.others_s, 1), "identity": ident["line"]}
 
     def _restarted(self, command, wait):
         """A board on its debugger's serial port: the port stays through the restart. The device answers again,

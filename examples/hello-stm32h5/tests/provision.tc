@@ -36,7 +36,7 @@ test  Firmware
     ${id} =        dev.identity
     check          ${id.firmware}    == fw-stm32h5
     should-contain  ${id.name}       hello-
-    record         version    ${id.version}
+    record         before     ${id.version}    # not "version": it would take the input\'s place
     ${u} =         dev.up
     check          ${u.ms}           <= 5000 ms          # it was started by the flash tool, a moment ago
 

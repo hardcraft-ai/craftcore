@@ -15,8 +15,8 @@ plugged into another computer of the bench.
 | Module | Board | Suites |
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
-| [examples/hello-stm32g0](../examples/hello-stm32g0/tests) | ST NUCLEO-G071RB | health, provision, endurance |
-| [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C) | health, provision, endurance |
+| [examples/hello-stm32g0](../examples/hello-stm32g0/tests) | ST NUCLEO-G071RB | health, provision, endurance, log |
+| [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C) | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
@@ -34,7 +34,8 @@ testcraft run endurance.tc --stage nightly --set serial=E66428C51F256422 --set b
 `serial` is the board's USB serial number, which is also the name in its `++id` and the key of its history.
 `bootrom` is the USB serial number of the RP2040's boot ROM drive (BOOTSEL), which differs from the board's own:
 with it, a board that ended in BOOTSEL is brought back (`picotool reboot`) and the test says why it went there, as
-the board's `++last` tells. A suite needs the board to itself: close the console and anything else holding its port.
+the board's `++last` tells. A suite needs the board to itself: close the console and anything else holding its port (the library waits
+30 s for another program to leave it, and then names the process).
 
 A board on its debugger's serial port, here on another computer of the bench:
 
@@ -71,6 +72,12 @@ the watchdog's restart, with what `++last` says after it; with `how=fault` it st
 with `until=advertising` asks again until a link the central closed has ended on the device's side too.
 `ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.
+
+`log` lists the device's log of events (`++log`), `log_fill` writes hello's own events through it and checks what is
+left, `log_cut` pulls the reset pin while they are written.
+
+Do not `record version` in a suite whose input is `version`: the recorded value takes the input's place, and the
+check then compares the board with itself.
 
 ## What is not here yet
 

@@ -14,6 +14,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   `++last` says what started the chip (the watchdog, a software reset, power on, the reset pin); after a fault, the
   address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line). `++hang` stops the
   program on purpose, `++hang fault` in a fault (over the serial port only).
+- A log of events that outlives restarts, power cuts and a new program: `++log` ([below](#the-log-of-events)).
 - The pins, edges, a timer, I2C, SPI, UART, ADC and PWM of [common/hal.h](../common/hal.h), and
   [modules](../tools/mod) loaded into the running program.
 - **Install on a Nucleo** in the console writes hello and connects to it.
@@ -22,6 +23,37 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   (`NODE_G071RB`) takes the `.bin` too.
 
 The core and its parts run at 64 MHz from a PLL on the chip's own oscillator; no crystal is needed.
+
+## The log of events
+
+`++log` lists what happened to the device, the newest 20 entries; `++log 40` everything from entry 40 on, `++log clear`
+empties it (over the serial port only):
+
+```
+log: in flash, next 45, 4 lines
+41  up 0 s  start: the watchdog
+42  up 0 s  start: a fault at 0x08000b54, lr 0x08000a31
+43  up 0 s  the same start 12 more times
+44  up 3712 s  wifi lost 0 0
+```
+
+Every start is an entry with its cause, a new version of the program is one, and a device adds its own with
+`craft_log()` ([common/log.h](../common/log.h)): events and up to two numbers, never what a user typed. Call it
+from the main loop, not from an interrupt. A start like the one before it is only counted, so that a device that keeps restarting neither wears the
+flash nor pushes the rest out; the count can be short by up to half after a power cut.
+
+Where the log is (`CRAFT_LOG`):
+
+| | Keeps over | Costs |
+| --- | --- | --- |
+| `flash` | restarts, power cuts, a new program | the last 4 kB of flash (two pages, 254 entries), 3.4 kB of program |
+| `ram` | restarts, not power cuts | the newest 8 entries in 164 bytes of RAM, 2.2 kB of program |
+| `off` | | nothing: `++log` says there is none |
+
+For `ram` the chip's RAM must keep its contents over a reset. Some STM32s clear a part of it, as their option bytes
+say, so a board of another chip gets no log until that has been seen on it. Writing an entry holds the core for
+some 0.2 ms, and starting a new page, once in 127 entries, for 22 ms: bytes that come to a UART meanwhile can be lost.
+A programmer that erases the whole chip takes the log too.
 
 ## Building
 
@@ -35,6 +67,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_g071rb` | its name in `++fw`; another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | `stm32g071rb` | the only one so far |
 | `CRAFT_LED` | `PA5` | the LED's pin, `PA5-` for one that lights low, empty for none |
+| `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
 | `CRAFT_UART` | `PA2,PA3` | TX and RX pins, on one UART |
 
 The build fetches Arm's CMSIS core headers and ST's device headers for the family, each checked against its SHA-256;
