@@ -11,7 +11,9 @@
 #include <string.h>
 
 #include "craft.h"
+#include "fault.h"
 #include "line.h"
+#include "log.h"
 #include "nrf52.h"
 #include "platform.h"
 #if CRAFT_BLE
@@ -36,6 +38,50 @@ static void clock_init(void) {
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
     NVIC_SetPriority(SysTick_IRQn, 6);  // below the SoftDevice's own priorities
+}
+
+// ---- why the chip started (++last): the reset reasons, read once and cleared for the next start. No reason is power on.
+// The UF2 bootloader leaves them as they are; Nordic's SystemInit() clears the pin's one on some chips (erratum 136).
+
+#ifdef NRF5340_XXAA_APPLICATION
+#define REASONS NRF_RESET->RESETREAS
+#define REASON_PIN RESET_RESETREAS_RESETPIN_Msk
+#define REASON_WDT (RESET_RESETREAS_DOG0_Msk | RESET_RESETREAS_DOG1_Msk)
+#define REASON_SOFT RESET_RESETREAS_SREQ_Msk
+#define REASON_LOCKUP RESET_RESETREAS_LOCKUP_Msk
+#else
+#define REASONS NRF_POWER->RESETREAS
+#define REASON_PIN POWER_RESETREAS_RESETPIN_Msk
+#define REASON_WDT POWER_RESETREAS_DOG_Msk
+#define REASON_SOFT POWER_RESETREAS_SREQ_Msk
+#define REASON_LOCKUP POWER_RESETREAS_LOCKUP_Msk
+#endif
+
+static uint32_t start_flags;
+
+static void start_cause_read(void) {
+    craft_fault_read();
+    start_flags = REASONS;
+    REASONS = start_flags;                                          // written as 1 to clear
+#if CRAFT_LOG
+    if (start_flags & REASON_WDT) {
+        if (fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, false);
+        else craft_log_start(CRAFT_START_WATCHDOG, 0, 0, false);
+    } else if (start_flags & REASON_LOCKUP) craft_log_start(CRAFT_START_OTHER, start_flags, 0, false);
+    else if (start_flags & REASON_SOFT) craft_log_start(CRAFT_START_ASKED, 0, 0, false);
+    else if (start_flags & REASON_PIN) craft_log_start(CRAFT_START_PIN, 0, 0, false);
+    else if (start_flags) craft_log_start(CRAFT_START_OTHER, start_flags, 0, false);
+    else craft_log_start(CRAFT_START_POWER, 0, 0, true);
+#endif
+}
+
+static const char *start_cause(void) {
+    if (start_flags & REASON_WDT) return "the watchdog (the program stopped calling craft_poll)";
+    if (start_flags & REASON_LOCKUP) return "a lockup (a fault inside a fault)";
+    if (start_flags & REASON_SOFT) return "a software reset (++rst, the bootloader, or a debugger)";
+    if (start_flags & REASON_PIN) return "the reset pin (the button)";
+    if (start_flags) return "a wake from system off, or a debugger";
+    return "power on (or the supply dipped)";
 }
 
 // The watchdog counts on the 32.768 kHz clock, which it starts by itself. It keeps running while the core sleeps and
@@ -114,6 +160,7 @@ static void __attribute__((noreturn)) to_bootloader(void) {
 #endif
 
 const char craft_platform_help[] =
+                                   "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  "
 #if CRAFT_UF2
                                    "++uf2 (restart into the bootloader: its drive takes a .uf2)  "
 #endif
@@ -127,6 +174,26 @@ const char craft_platform_help[] =
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (!(start_flags & REASON_WDT) || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in 5 s
+        if (!trusted) { craft_reply("error: only over USB or an encrypted link\n"); return true; }
+        craft_reply("ok, hanging: the watchdog restarts the chip in 5 s\n");
+        uint32_t t = ms;
+#if !CRAFT_UART
+        while (ms - t < 50) usb_poll();                             // the reply out
+#else
+        while (ms - t < 50) {}
+#endif
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        __disable_irq();
+        for (;;) {}
+    }
 #if CRAFT_UF2
     if (craft_is_cmd(line, "uf2", &a)) {
         if (!trusted) { craft_reply("error: over USB only\n"); return true; }
@@ -177,6 +244,7 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, (uint32_t)n); }
 
 void craft_init(const craft_device_t *device) {
+    start_cause_read();
     craft_set_device(device);
     NRF_CLOCK->EVENTS_HFCLKSTARTED = 0;  // the crystal: the UART's baud rate is only as good as its clock
     NRF_CLOCK->TASKS_HFCLKSTART = 1;
@@ -202,6 +270,7 @@ void craft_poll(void) {
 static void usb_sink(const void *data, size_t n) { usb_write(data, (uint32_t)n); }
 
 void craft_init(const craft_device_t *device) {
+    start_cause_read();
     craft_set_device(device);
     clock_init();
     watchdog_init();

@@ -17,7 +17,11 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   when it installs a program; `++ble forget` (over USB or an encrypted link) forgets them. A computer that keeps
   its own key then refuses the device ("peer removed pairing information"): remove the device in the computer's
   Bluetooth settings too, and it pairs again;
-- the watchdog from the start: a device that stops calling `craft_poll()` restarts within 5 s.
+- the watchdog from the start: a device that stops calling `craft_poll()` restarts within 5 s. `++last` says what
+  started the chip (the watchdog, a software reset, the reset pin, power on); after a fault, the address of the
+  instruction too. `++hang [fault]` stops the program on purpose (over USB or an encrypted link);
+- a log of events over its restarts: `++log`, the newest 16, in RAM that neither a start nor the UF2 bootloader
+  clears; power off empties it ([how it works](../fw-stm32g0/README.md#the-log-of-events)).
 
 The bootloader keeps Nordic's SoftDevice (S140 7.3) in flash up to 0x27000, and the program starts there. With
 Bluetooth on (the default) the program enables the SoftDevice: it keeps RAM below 0x20006000, the radio, RTC0,
@@ -91,6 +95,7 @@ craft_firmware(mydevice VERSION 0.1.0)
 |---|---|
 | `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26), `nrf52840` (no LED), `nrf52dk` or `nrf5340dk` (Nordic's DKs, above) |
 | `CRAFT_LED` | another LED pin: `P0.26`, or `P0.26-` for one that lights when the pin is low |
+| `CRAFT_LOG` | `ON` (the default) for the log of events in RAM, `OFF` for none |
 | `CRAFT_BLE` | `ON` (the default) for Bluetooth LE through the SoftDevice, `OFF` for a device without it |
 
 The device writes to the chip's registers through Nordic's headers (`nrf.h`), and times things with `craft_ms()`.

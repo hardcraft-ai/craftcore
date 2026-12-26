@@ -9,6 +9,7 @@
 //   ++vdd               the supply voltage, measured against the chip's own reference
 //   ++pin P0.13 [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
 //   ++watch [ms]        a line with the temperature every ms milliseconds, until ++watch 0
+//   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N
 //
 // Any other line is answered with "hello, " and the line.
 #include <stdio.h>
@@ -16,6 +17,7 @@
 #include <string.h>
 
 #include "craft.h"
+#include "log.h"
 #include "nrf.h"
 #ifdef NRF5340_XXAA_APPLICATION
 #include "nrfx_config.h"                // the plain peripheral names for the secure ones
@@ -124,6 +126,24 @@ static bool pin(const char *a) {
     return true;
 }
 
+#if CRAFT_LOG
+// ++note: events of hello's own, one a turn of the main loop
+static const char *const events[] = { "note", NULL };
+static uint32_t note_at, note_left;
+static void note_poll(void) {
+    if (!note_left) return;
+    note_left--;
+    craft_log(CRAFT_LOG_OWN, note_at, ~note_at);
+    note_at++;
+}
+#endif
+
+#if CRAFT_LOG
+#define NOTE_HELP "  ++note [N [COUNT]]"
+#else
+#define NOTE_HELP ""
+#endif
+
 static bool command(const char *line) {
     const char *a;
     if (craft_is_cmd(line, "blink", &a)) {
@@ -150,6 +170,14 @@ static bool command(const char *line) {
         watch_link = craft_link();
         watch_at = craft_ms();
         craft_reply_int((int)watch_ms);
+#if CRAFT_LOG
+    } else if (craft_is_cmd(line, "note", &a)) {
+        char *end = NULL;
+        if (!craft_trusted()) { craft_reply("error: only over USB or a cable\n"); return true; }
+        note_at = a ? (uint32_t)strtoul(a, &end, 10) : 0;
+        note_left = a && *end ? (uint32_t)strtoul(end, NULL, 10) : 1;
+        craft_reply_int((int)note_left);
+#endif
     } else {
         return false;
     }
@@ -166,11 +194,17 @@ int main(void) {
     static const craft_device_t device = {
         .name = "hello", .title = "Hello", .what = "Hardcraft hello, an nRF52 to try",
         .command = command, .line = line,
-        .help = "++blink [ms]  ++temp  ++vdd  ++pin P0.13 [0|1|in|up|down]  ++watch [ms]\n",
+        .help = "++blink [ms]  ++temp  ++vdd  ++pin P0.13 [0|1|in|up|down]  ++watch [ms]" NOTE_HELP "\n",
     };
+#if CRAFT_LOG
+    craft_log_names(events);
+#endif
     craft_init(&device);
     for (;;) {
         craft_poll();
+#if CRAFT_LOG
+        note_poll();
+#endif
         uint32_t now = craft_ms();
         if (blink_ms && now - blink_at >= blink_ms) {
             craft_led(!craft_led_state());
