@@ -24,6 +24,7 @@ plugged into another computer of the bench.
 | [examples/hello-esp32](../examples/hello-esp32/tests) | Cytron Maker ESP32, Adafruit ESP32-S3 Feather | health, provision, endurance, log |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance, log; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 | [examples/hello-cc26x2](../examples/hello-cc26x2/tests) | Texas Instruments CC26x2R LaunchPad | health, provision, endurance, log |
+| [examples/hello-sam](../examples/hello-sam/tests) | Microchip PIC32CM MC00 and SAM E51 Curiosity Nano | health, provision, endurance; log (a build with `CRAFT_LOG=ram`) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
@@ -53,7 +54,8 @@ testcraft run health.tc --set probe=0026003A3433511037363934 --set host=bench-pc
 `++id`. `host` is the computer the board is plugged into, empty for this one: the library runs a few lines of
 Python there through ssh (key login, Python 3 with pyserial), which carry the port's bytes over ssh's own streams.
 Nothing listens on the network. A platform whose debugger is no ST-LINK brings a
-`tools/reset.sh` of its own beside `flash.sh`: fw-efr32 for a kit's J-Link and fw-cc26x2 for a LaunchPad's XDS110 (both on this computer only), fw-esp32 for a board
+`tools/reset.sh` of its own beside `flash.sh`: fw-efr32 for a kit's J-Link and fw-cc26x2 for a LaunchPad's XDS110 (both on this computer only), fw-sam for a Curiosity Nano's nEDBG (its
+tools run here and reach the board's computer themselves, which `CRAFT_HOST` in a script says to the library), fw-esp32 for a board
 behind a USB serial chip, or an ESP32-S3 on USB itself, which is the `probe` then. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
 the start) for its proof that the chip started again; `flash` writes a program with the port's own tool,
 `fw-PLATFORM/tools/flash.sh`, copied to that computer for the run.
@@ -78,7 +80,8 @@ adapter with Bluetooth LE there (an older one without LE has no central role: bl
 takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
 `soak` counts the restarts a device made on its own, from `++up`. `hang` stops the program on purpose (`++hang`, in C on an STM32 or a Pico) and times
 the watchdog's restart, with what `++last` says after it; with `how=fault` it stops in a fault. `reset_pin` pulls the chip's reset pin low through the ST-LINK
-(OpenOCD where the board is), for the restart a button makes; not every board has that line wired (a NUCLEO-WBA55CG does not answer to it). `ble` reads `++ble` (state, name, bonds), and
+(OpenOCD where the board is), for the restart a button makes; not every board has that line wired (a NUCLEO-WBA55CG does not answer to it). `power_cut` cuts the chip's
+supply for some seconds where the debugger can (`tools/power.sh`: a Curiosity Nano). `ble` reads `++ble` (state, name, bonds), and
 with `until=advertising` asks again until a link the central closed has ended on the device's side too.
 `ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.

@@ -1,0 +1,88 @@
+# hello's log of events (++log): is what happened to the board there afterwards?
+#
+# For a hello built with -DCRAFT_LOG=ram: the newest 8 entries, in RAM, which a restart leaves and a power cut does
+# not. It is cleared first.
+#
+#   testcraft run log.tc --set probe=MC020123456ABC000001 --set host=bench-pc
+#
+# probe: the serial number of its nEDBG. host: the Linux computer it is plugged into.
+
+suite         hello-sam log
+tests         hello-sam
+board         Microchip SAM E51 or PIC32CM MC00 Curiosity Nano
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-sam/README.md
+requirements  fw-sam/README.md: The log of events
+
+input         probe  host
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# Each start is an entry with its cause; the first after a clearing is the clearing.
+test  Starts  [merge]
+    ${c} =         dev.log_clear
+    check          ${c.place}       == RAM
+    should-contain  ${c.text}       the log was cleared
+    dev.restart    15
+    ${a} =         dev.log           ${c.next}
+    should-contain  ${a.text}       start: asked for
+    dev.hang       20
+    ${w} =         dev.log           ${a.next}
+    should-contain  ${w.text}       start: the watchdog
+    dev.hang       20    how=fault
+    ${f} =         dev.log           ${w.next}
+    should-contain  ${f.text}       start: a fault at 0x
+    dev.reset_pin  15
+    ${p} =         dev.log           ${f.next}
+    should-contain  ${p.text}       start: the reset pin
+
+# A start that repeats is counted, in one entry.
+test  Repeated starts  [merge]
+    dev.log_clear
+    dev.restart    15
+    dev.restart    15
+    ${a} =         dev.log
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    ${b} =         dev.log
+    check          ${b.lines}       == ${a.lines}
+    should-contain  ${b.last}       the same start 9 more times
+    dev.ask        ++note 1
+    ${n} =         dev.log
+    should-contain  ${n.text}       the same start 9 more times
+
+# Past its end many times: the newest entries are there, whole and in order.
+test  Round and round  [merge]
+    ${r} =         dev.log_fill      1500
+    check          ${r.wrong}       == 0
+    check          ${r.newest}      == true
+    check          ${r.kept}        == 8
+    dev.restart    15
+    ${l} =         dev.log
+    should-contain  ${l.text}       note 1499
+
+# A power cut takes it: the log begins again, with that start and the program's version, and nothing broken in it.
+test  Power cut  [merge]
+    dev.ask        ++note 7 3
+    dev.power_cut  3
+    ${l} =         dev.log
+    check          ${l.lines}       == 2
+    should-contain  ${l.text}       start: power on
+    should-contain  ${l.last}       version
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
