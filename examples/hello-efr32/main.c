@@ -6,7 +6,7 @@
 //   ++temp              the chip's own temperature, in degrees Celsius
 //   ++pin PA4 [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
 //   ++watch [ms]        a line with the temperature every ms milliseconds, until ++watch 0
-//   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N (a SiMG301)
+//   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N (a SiMG301, an EFR32MG24)
 //
 // Any other line is answered with "hello, " and the line.
 #include <stdio.h>

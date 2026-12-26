@@ -20,7 +20,7 @@ plugged into another computer of the bench.
 | [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840 | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance, log |
-| [examples/hello-efr32](../examples/hello-efr32/tests) | Silicon Labs SixG301 Explorer Kit | health, provision, endurance, log, radio154 |
+| [examples/hello-efr32](../examples/hello-efr32/tests) | Silicon Labs SixG301 Explorer Kit, xG24 Pro Kit | health, provision, endurance, log; radio154 (SixG301) |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance, log; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).

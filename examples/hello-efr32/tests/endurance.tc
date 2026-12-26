@@ -30,10 +30,11 @@ test  Restart  [nightly]  repeat 100
     check          ${r.up_ms}        <= 1000 ms
     check          ${r.seconds}      <= 2 s
 
-# A fault is told from a hang: ++last gives the address of the instruction, in RAM, where the program runs, and only for the start after it.
+# A fault is told from a hang: ++last gives the address of the instruction (in RAM on a SiMG301, whose program runs there, in
+# the flash on the others), and only for the start after it.
 test  Fault  [nightly]  repeat 5
     ${f} =         dev.hang          15    how=fault
-    should-contain  ${f.last}        after a fault at 0x2000
+    should-contain  ${f.last}        after a fault at 0x
     ${h} =         dev.hang          15
     should-contain  ${h.last}        stopped calling craft_poll
 

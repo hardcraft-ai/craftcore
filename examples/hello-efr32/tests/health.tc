@@ -10,7 +10,7 @@
 
 suite         hello-efr32 health
 tests         hello-efr32
-board         Silicon Labs SixG301 Explorer Kit
+board         Silicon Labs SixG301 Explorer Kit or xG24 Pro Kit
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
 requirements  fw-efr32/README.md: What a device gets, Tested
@@ -44,6 +44,13 @@ test  Restart  [commit]
     ${r} =         dev.restart       5
     check          ${r.up_ms}        <= 1000 ms
     check          ${r.seconds}      <= 2 s
+
+# The same when ++rst is the first line after a start: the program has sent nothing yet, and must not wait for that to
+# have gone out.
+test  Restart as the first line  [commit]
+    ${r} =         dev.restart_first
+    should-contain  ${r.last}        a software reset
+    check          ${r.up_ms}        <= 3000 ms
 
 # The chip says why it started: after ++rst, a software reset (read from the reset flags, cleared at each start).
 test  Last start  [commit]
