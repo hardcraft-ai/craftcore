@@ -120,8 +120,9 @@ The log of events (0.1.2): `log.tc` 13 of 13: each start with its cause, repeate
 the two pages with the newest 228 whole, and the reset pin pulled 10 times in the middle of writing, some 1400 events
 in, with no false entry after it. The log stayed while another build was written over the program and back. In RAM
 (`CRAFT_LOG=ram`): kept over `++rst`, the watchdog, a fault, the core's reset and the reset pin. `endurance.tc` with the
-log in flash passed as before, an hour with no restart of its own among it.
+log in flash passed as before, an hour with no restart of its own among it. With the board unplugged and plugged in
+again the log in flash was whole, and the new start in it as "power on".
 
-Not tested yet: a power cut while the log is written, `++last` after a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
+Not tested yet: a power cut in the middle of writing the log, `++last` after a lockup, the LED seen lit, SPI and I2C with a device, the ADC against a meter, a UART other than the
 console's, a module, a packet received (that wants a second sender of the same format), the radio's power
 against a meter, the low-power modes.
