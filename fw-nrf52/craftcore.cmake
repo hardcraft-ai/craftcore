@@ -17,6 +17,7 @@
 #                 DK (PCA10095), the program on the application core with the line protocol on the chip's own USB
 #                 (the nRF5340 USB connector of the board), from address 0, written through the debug port as on the
 #                 nRF52 DK. The network core, which has the radio, is left in reset
+#   CRAFT_LOG     ON (the default) for the log of events (++log) in RAM: the newest 16, over a restart but not a power cut
 #   CRAFT_LED     the LED's pin, e.g. P0.26, or P0.26- for one that lights when the pin is low; the board's by default
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, Nordic's nrfx (the
@@ -26,6 +27,7 @@ set(CRAFTCORE_NRF52 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "xiao_nrf52840" CACHE STRING "xiao_nrf52840, nrf52840, nrf52dk or nrf5340dk")
 set(CRAFT_LED "" CACHE STRING "LED pin (P0.26, or P0.26- when it lights low); empty: the board's")
+option(CRAFT_LOG "The log of events in RAM (++log)" ON)
 option(CRAFT_BLE "Bluetooth LE through the SoftDevice" ON)
 
 # The flash after the SoftDevice up to the room kept for data; RAM above what the SoftDevice will want
@@ -117,7 +119,7 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_NRF52}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_COMMON}/log.c
         ${CRAFTCORE_NRF52}/src/nrf52.c ${CRAFTCORE_NRF52}/src/hal.c ${CRAFTCORE_NRF52}/src/periph.c)
     set(USB_SRC ${CRAFTCORE_NRF52}/src/usb.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
@@ -157,7 +159,7 @@ function(craft_firmware TARGET)
         ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include ${NRFX} ${NRFX}/mdk ${NRFX}/hal ${NRFX}/templates
         ${NRFX}/drivers/include ${NRFX}/drivers/src)
     target_compile_definitions(${TARGET} PRIVATE
-        CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
+        CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-nrf52" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0 CRAFT_LOG=$<BOOL:${CRAFT_LOG}> CRAFT_LOG_ENTRIES=16
         ${CHIP_DEFS} CRAFT_UF2=$<BOOL:${CRAFT_UF2}> CRAFT_APP=${CHIP_APP} CRAFT_RAM=${CHIP_RAM} CRAFT_DATA=${CHIP_APP_END} ${LED_DEFS} ${BLE_DEFS})
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

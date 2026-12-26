@@ -17,6 +17,7 @@ plugged into another computer of the bench.
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32g0](../examples/hello-stm32g0/tests) | ST NUCLEO-G071RB | health, provision, endurance, log |
 | [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C) | health, provision, endurance, log |
+| [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840 | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
@@ -64,7 +65,7 @@ Only Python's standard library is used; macOS and Linux (and pyserial on a bench
 Bluetooth keywords are the exception: their central, `craftcore_ble.py`, needs bleak (`pip install bleak`) where it
 runs, on this computer (in the Python of `CRAFT_BLE_PYTHON` when that is set) or on another given as `at`, and an
 adapter with Bluetooth LE there (an older one without LE has no central role: bleak says so).
-`install` goes through `fw-pico/tools/update.py`, or the port's `flash.sh` for a board on its debugger. `value`
+`install` goes through `fw-pico/tools/update.py`, for a `.uf2` through `++uf2` and the bootloader's drive, or the port's `flash.sh` for a board on its debugger. `value`
 takes the number a command answers (`++radio rssi`) for a check; `tell` sends a command that may answer nothing; `collect` sends one and keeps what comes for some seconds (frames a radio hears);
 `soak` counts the restarts a device made on its own, from `++up`. `hang` stops the program on purpose (`++hang`, in C on an STM32 or a Pico) and times
 the watchdog's restart, with what `++last` says after it; with `how=fault` it stops in a fault. `reset_pin` pulls the chip's reset pin low through the ST-LINK

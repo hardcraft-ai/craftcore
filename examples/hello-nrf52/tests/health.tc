@@ -1,0 +1,55 @@
+# hello on a Seeed XIAO nRF52840, in C: does a board that runs it do what it says it does? Everything over USB, once; quick enough for
+# every push on a bench with the board plugged in.
+#
+#   testcraft run health.tc --set serial=0123456789ABCDEF
+#
+# serial: the board's USB serial number, which is the chip's own unique id and the name in ++id.
+
+suite         hello-nrf52 health
+tests         hello-nrf52
+board         Seeed XIAO nRF52840
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and README
+requirements  examples/hello-nrf52/README.md: the commands and what the board answers
+
+input         serial
+library       dev       testcraft py dev:Device
+
+setup
+    dev.attach     ${serial}
+    unit           ${serial}
+    ${id} =        dev.identity
+    record         version    ${id.version}
+
+# The board names itself with the id the USB serial number has, and runs this firmware.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.serial}      == ${serial}
+    check          ${id.firmware}    == fw-nrf52
+
+# Lines over USB come back whole. A changed line points to the USB stack or the line protocol.
+test  USB lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms
+
+# The board restarts by itself and says that it was asked to.
+test  Restart  [commit]
+    ${r} =         dev.restart       20
+    check          ${r.seconds}      <= 5 s
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# The LED's driver answers (that it lights is for eyes).
+test  LED  [commit]
+    dev.tell       ++led 1
+    ${on} =        dev.value         ++led
+    check          ${on.value}            == 1
+    dev.tell       ++led 0
+    ${off} =       dev.value         ++led
+    check          ${off.value}           == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

@@ -19,6 +19,8 @@ SECTIONS
         . = ALIGN(4);
     } > FLASH
     .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > FLASH
+    /* First in RAM: the UF2 bootloader, which runs at every start, uses RAM from 0x20007F7C up */
+    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > RAM
     _sidata = LOADADDR(.data);
     .data : {
         _sdata = .;
@@ -27,7 +29,6 @@ SECTIONS
         . = ALIGN(4);
         _edata = .;
     } > RAM AT > FLASH
-    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > RAM
     .bss (NOLOAD) : {
         _sbss = .;
         *(.bss .bss.*)

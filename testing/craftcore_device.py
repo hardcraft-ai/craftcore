@@ -912,10 +912,13 @@ class Device:
     # ---- firmware
 
     def install(self, file):
-        """Installs a .fw file through the update bootloader (fw-pico/tools/update.py) and confirms it. Returns
+        """Installs a .fw file through the update bootloader (fw-pico/tools/update.py) and confirms it, or a .uf2
+        through the board's own bootloader (`++uf2`) and its drive. Returns
         the version it runs then and the seconds the whole took. A board on its debugger: `flash`."""
         if self.probe:
             return self.flash(file)
+        if str(file).endswith(".uf2"):
+            return self._install_uf2(file)
         self.close()
         t0 = time.time()
         r = subprocess.run([sys.executable, UPDATE, self.port(wait=10), file], capture_output=True, text=True)
@@ -924,6 +927,30 @@ class Device:
             print(l)
         if r.returncode != 0 or not any(l.startswith("ok confirmed") for l in out):
             raise RuntimeError(out[-1] if out else f"update.py ended with {r.returncode}")
+        return {"version": self.identity()["version"], "seconds": round(time.time() - t0, 1)}
+
+    def _install_uf2(self, file):
+        def drives():
+            return {os.path.dirname(p) for at in ("/Volumes/*", "/media/*/*", "/run/media/*/*") for p in glob.glob(at + "/INFO_UF2.TXT")}
+        with open(file, "rb") as f:
+            image = f.read()
+        before, t0 = drives(), time.time()
+        self._send("++uf2")
+        self.close()
+        while not (new := drives() - before):
+            if time.time() > t0 + 30:
+                raise RuntimeError("++uf2: no new drive in 30 s")
+            time.sleep(0.2)
+        if len(new) > 1:
+            raise RuntimeError(f"++uf2: more than one new drive ({', '.join(sorted(new))})")
+        try:
+            with open(os.path.join(new.pop(), "new.uf2"), "wb") as f:
+                f.write(image)
+                f.flush()
+                os.fsync(f.fileno())
+        except OSError:
+            pass            # the board restarts as soon as it has the last block: what runs then says how it went
+        self._open(wait=30.0)
         return {"version": self.identity()["version"], "seconds": round(time.time() - t0, 1)}
 
     def flash(self, file):
