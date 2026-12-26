@@ -35,7 +35,8 @@ UPDATE = os.path.join(REPO, "fw-pico", "tools", "update.py")
 RP2_BOOT = ("2e8a", "0003")         # the RP2040's boot ROM drive (BOOTSEL)
 
 # Run on the bench computer the board is plugged into: its serial port's bytes to and from ssh's standard streams.
-# The first line out names the port, so that the caller knows the port is open before it sends anything.
+# The first line out names the port, so that the caller knows the port is open before it sends anything, and before it
+# the seconds waited for another program to let go of the port (as `_alone` does for a port of this computer).
 #
 # PIECES: the serial port of an ST-LINK/V2-1 stops for good at a multiple of 16 bytes sent at once, and at some 300 or
 # more (fw-stm32g0/NOTES.md). A board on its debugger gets its lines in pieces that are neither, wherever it is.
@@ -54,13 +55,26 @@ def pieces(data, write):
 exec(PIECES)
 
 BRIDGE = PIECES + r"""
-import glob, os, select, sys, serial
+import fcntl, glob, os, select, subprocess, sys, termios, time, serial
 ports = sorted(glob.glob(sys.argv[1]))
 if not ports:
     sys.exit("no serial port " + sys.argv[1])
 s = serial.Serial(ports[0], 115200, timeout=0)
+fcntl.ioctl(s.fileno(), termios.TIOCEXCL)
+t0 = time.time()
+while True:
+    try:
+        r = subprocess.run(["lsof", "-t", ports[0]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        break
+    others = [p for p in r.stdout.decode().split() if p != str(os.getpid())]
+    if not others:
+        break
+    if time.time() > t0 + 30:
+        sys.exit(ports[0] + " is open in another program too (process " + ", ".join(others) + ")")
+    time.sleep(0.2)
 s.reset_input_buffer()
-os.write(1, ("craft-bridge " + ports[0] + "\n").encode())
+os.write(1, ("craft-bridge %.2f %s\n" % (time.time() - t0, ports[0])).encode())
 while True:
     r, _, _ = select.select([0, s.fileno()], [], [])
     if 0 in r:
@@ -262,16 +276,23 @@ class Device:
              f"python3 -u -c {shlex.quote(BRIDGE)} {shlex.quote(pattern)}"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         self.fd, self.wfd = self.bridge.stdout.fileno(), self.bridge.stdin.fileno()
-        first, end = b"", time.time() + max(wait, 15.0)
+        first, end = b"", time.time() + max(wait, 15.0) + 30.0          # 30 s: another program's turn
         while b"\n" not in first:
             r, _, _ = select.select([self.fd], [], [], max(0.0, end - time.time()))
             data = os.read(self.fd, 1) if r else b""
             if not data:
-                err = self.bridge.stderr.read().decode(errors="replace").strip() if self.bridge.poll() is not None else "no answer"
+                err = "no answer"
+                if r:                                           # it ended: ssh says why
+                    try:
+                        err = self.bridge.communicate(timeout=5)[1].decode(errors="replace").strip()
+                    except subprocess.TimeoutExpired:
+                        pass
                 self.close()
                 raise OSError(f"{self.host}: {err or 'the bridge ended'}")
             first += data
-        self.path = f"{self.host}:{first.decode().split(' ', 1)[-1].strip()}"
+        _, waited, path = first.decode().split(" ", 2)
+        self.others_s += float(waited)
+        self.path = f"{self.host}:{path.strip()}"
 
     def close(self):
         """Lets go of the serial port, for another program to use it."""

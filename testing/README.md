@@ -38,7 +38,8 @@ testcraft run endurance.tc --stage nightly --set serial=E66428C51F256422 --set b
 `bootrom` is the USB serial number of the RP2040's boot ROM drive (BOOTSEL), which differs from the board's own:
 with it, a board that ended in BOOTSEL is brought back (`picotool reboot`) and the test says why it went there, as
 the board's `++last` tells. A suite needs the board to itself: close the console and anything else holding its port (the library waits
-30 s for another program to leave it, and then names the process).
+30 s for another program to leave it, and then names the process; so too at another computer, when it has
+`lsof`).
 
 A board on its debugger's serial port, here on another computer of the bench:
 
