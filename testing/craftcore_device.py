@@ -535,7 +535,8 @@ class Device:
         return self._reset("reset_core", "the debugger's reset", wait, first,
                            "swd newdap chip cpu -expected-id 0; dap create chip.dap -chain-position chip.cpu; "
                            f"target create chip.mem mem_ap -dap chip.dap -ap-num {int(ap)}; init",
-                           "chip.mem mww 0xe000ed0c 0x05fa0004")
+                           # some chips are gone before the write is acknowledged: whether it came through, ++up tells
+                           "catch {chip.mem mww 0xe000ed0c 0x05fa0004}")
 
     def _reset(self, name, what, wait, first, prepare, do):
         if not self.probe:
