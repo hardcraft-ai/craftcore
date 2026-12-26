@@ -3,22 +3,23 @@
 # The log is in two 4 kB sectors of the flash, 255 entries each. It is cleared first, and its flash is written
 # through some ten times in a run: not for every night.
 #
-#   testcraft run log.tc --set serial=E66428C51F256422
+#   testcraft run log.tc --set serial=E66428C51F256422 --set host=
 #
 # serial: the board's USB serial number, which is its flash chip's unique id and the name in ++id.
+# host: the computer of the bench the board is plugged into, reached with ssh; empty for this one.
 
 suite         hello log
 tests         hello
-board         Raspberry Pi Pico W
+board         Raspberry Pi Pico W, Pimoroni Tiny 2040
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and README
 requirements  examples/hello/README.md; common/log.h
 
-input         serial
+input         serial  host
 library       dev       testcraft py dev:Device
 
 setup
-    dev.attach     ${serial}
+    dev.attach     ${serial}    host=${host}
     unit           ${serial}
     ${id} =        dev.identity
     record         version    ${id.version}

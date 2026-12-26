@@ -1,22 +1,23 @@
 # hello on a Pico, in C: does a board that runs it do what it says it does? Everything over USB, once; quick enough for
 # every push on a bench with the board plugged in.
 #
-#   testcraft run health.tc --set serial=E66428C51F256422
+#   testcraft run health.tc --set serial=E66428C51F256422 --set host=
 #
 # serial: the board's USB serial number, which is its flash chip's unique id and the name in ++id.
+# host: the computer of the bench the board is plugged into, reached with ssh; empty for this one.
 
 suite         hello health
 tests         hello
-board         Raspberry Pi Pico W
+board         Raspberry Pi Pico W, Pimoroni Tiny 2040
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and README
 requirements  examples/hello/README.md: the commands and what the board answers
 
-input         serial
+input         serial  host
 library       dev       testcraft py dev:Device
 
 setup
-    dev.attach     ${serial}
+    dev.attach     ${serial}    host=${host}
     unit           ${serial}
     ${id} =        dev.identity
     record         version    ${id.version}

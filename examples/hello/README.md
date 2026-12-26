@@ -58,4 +58,8 @@ With the log (0.1.1), on a Pico W and on a Pico: the same suites but for the hou
 watchdog, a fault, repeated starts, 1200 events through its two sectors). On the Pico W the USB cable was pulled and
 put back: the log was all there, with `power on` after it.
 
+On a Pimoroni Tiny 2040 (0.1.1), plugged into another computer: all four suites, the hour too. Back 0.5 to 0.7 s after a
+restart, 5.5 to 5.7 s after a fault or a hang. Its USB cable was pulled and put back: the log was all there, with
+`power on` after it.
+
 `++last` and the log are built for a Pico 2, not run there. Not yet seen: the RUN pin.
