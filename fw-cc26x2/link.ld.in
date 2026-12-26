@@ -6,6 +6,7 @@ MEMORY
     FLASH (rx)  : ORIGIN = 0x00000000, LENGTH = @CHIP_FLASH@ - 88
     CCFG  (r)   : ORIGIN = @CHIP_FLASH@ - 88, LENGTH = 88
     RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = @CHIP_RAM@
+    AUXRAM (rw) : ORIGIN = 0x400E0000, LENGTH = 4K
 }
 ENTRY(Reset_Handler)
 _estack = ORIGIN(RAM) + LENGTH(RAM);
@@ -30,7 +31,8 @@ SECTIONS
     } > RAM AT > FLASH
     .ccfg : { KEEP(*(.ccfg)) } > CCFG
     ASSERT(SIZEOF(.ccfg) == 88, "the chip configuration (CCFG) must be 88 bytes")
-    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > RAM
+    /* the sensor controller's RAM: the only one no reset clears */
+    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > AUXRAM
     .bss (NOLOAD) : {
         _sbss = .;
         *(.bss .bss.*)
