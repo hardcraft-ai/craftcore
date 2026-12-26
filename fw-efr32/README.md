@@ -139,6 +139,8 @@ With the suites, on the same SixG301 kit through the tools above (0.1.1): `provi
 answering in 1.5 s without the radio, 15.6 s with it, two regions erased), `health.tc` 7 of 7, the reset pin among them,
 `radio154.tc` 34 of 34 next to a Thread network. `log.tc` 14 of 14: each start with its cause, repeated starts counted, by the
 reset pin too, 1500 events round the two pages with the newest 489 whole, and the reset pin pulled 10 times in the middle
-of writing, some 250 events in, with no false entry after it. The log stayed over an install.
+of writing, some 250 events in, with no false entry after it. The log stayed over an install. `endurance.tc` 112 of 112: 100
+restarts, 5 faults, 10 hangs, 5000 lines back whole (the slowest 6.7 ms) and an hour of commands, 349 rounds, with no
+restart of its own.
 
 Not tested: the log over a power cut, `++last` on an EFR32MG22 and EFR32MG24 (built only), the tools on Linux.
