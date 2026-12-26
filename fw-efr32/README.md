@@ -141,6 +141,6 @@ answering in 1.5 s without the radio, 15.6 s with it, two regions erased), `heal
 reset pin too, 1500 events round the two pages with the newest 489 whole, and the reset pin pulled 10 times in the middle
 of writing, some 250 events in, with no false entry after it. The log stayed over an install. `endurance.tc` 112 of 112: 100
 restarts, 5 faults, 10 hangs, 5000 lines back whole (the slowest 6.7 ms) and an hour of commands, 349 rounds, with no
-restart of its own.
+restart of its own. With the kit unplugged and plugged in again the log was whole, and the new start in it as "power on".
 
-Not tested: the log over a power cut, `++last` on an EFR32MG22 and EFR32MG24 (built only), the tools on Linux.
+Not tested: a power cut in the middle of writing the log, `++last` on an EFR32MG22 and EFR32MG24 (built only), the tools on Linux.
