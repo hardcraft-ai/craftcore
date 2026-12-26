@@ -88,7 +88,8 @@ stopped by a fault.
 With the suites (0.1.1, through an ST-LINK on another computer reached with ssh): `health.tc` 7 of 7, the reset pin
 pulled by the ST-LINK among them; `provision.tc` 4 of 4, written and verified in 4.2 s; of `endurance.tc`, 100
 restarts, 5 faults on purpose each with its address in `++last`, a hung program started again by the watchdog 5 times
-out of 5, 3.95 to 3.96 s after `++hang`, and 5000 lines of 48 bytes back whole (slowest 190 ms).
+out of 5, 3.95 to 3.96 s after `++hang`, and 5000 lines of 48 bytes back whole (slowest 190 ms);
+an hour of `++id` and `++up` every ten seconds with every answer and no restart of its own. After its USB was pulled out and put back, `++last` said power on.
 
 The network (0.1.1 with `CRAFT_NET`), on a switch at 100 Mbit/s full duplex: `net.tc` commit 7 of 7, an address 1.75 s
 after a restart, 500 lines answered in 0.3 ms each, 2000 lines sent without waiting all back at 15 700 a second; nightly
@@ -105,4 +106,4 @@ The same built in the browser (the console's "NUCLEO-H563ZI with Ethernet"), wri
 `provision.tc`, `net.tc` commit with 50 000 lines and 500 connections, and `health.tc` pass; run from RAM instead of the
 flash, it was on the network and gave 2000 lines back whole.
 
-Not tested: 10 Mbit/s, half duplex, an address without DHCP, `++last` after power on, I2C and SPI with a device, ADC2, the low-power modes.
+Not tested: 10 Mbit/s, half duplex, an address without DHCP, I2C and SPI with a device, ADC2, the low-power modes.
