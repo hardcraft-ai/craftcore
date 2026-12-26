@@ -108,4 +108,7 @@ On the ESP32-S3 Feather (hello 0.1.1), on its own USB port: `provision.tc` 4 of 
 its own). The program built by the console's compiler instead: a fault, the watchdog and the log
 the same.
 
-Not tested: a power cut, and `++last` and the log on an ESP32-C3 and C6 (built only).
+Power cut: on both boards the USB cable was pulled out and put back. The entries from before it were unchanged, and one new
+entry followed, `start: power on`.
+
+Not tested: a power cut in the middle of a write, and `++last` and the log on an ESP32-C3 and C6 (built only).
