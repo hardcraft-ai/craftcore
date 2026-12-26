@@ -18,6 +18,8 @@
 #   CRAFT_HIGH    a pin held high from the start, e.g. PB0, which on the xG24 Pro Kit joins the UART to the J-Link
 #   CRAFT_RADIO154  ++radio, IEEE 802.15.4 (Thread, Zigbee), with Silicon Labs' radio library; on by default on a SiMG301
 #   CRAFT_CODE_IN_RAM  the program is kept in the flash and copied into RAM to run; on by default on a SiMG301
+#   CRAFT_LOG     where the log of events is (++log), on a SiMG301: flash (the last 8 kB of the flash for data, the default)
+#                 or off; off on the others. Not in RAM: a SiMG301's reset pin clears it
 #                 The LED and the UART default to the chip's Explorer Kit.
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers and Silicon Labs' device
@@ -61,6 +63,21 @@ elseif(CRAFT_CHIP MATCHES "^simg301m")
     set(KIT_UART PB2,PB0)
 else()
     message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: an EFR32MG22 part, e.g. efr32mg22e224f512im40, an EFR32MG24 part, e.g. efr32mg24b220f1536im48, or a SiMG301 part, e.g. simg301m104lil")
+endif()
+if(CRAFT_SERIES3)
+    set(CRAFT_LOG "flash" CACHE STRING "The log of events: flash or off")
+else()
+    set(CRAFT_LOG "off" CACHE STRING "The log of events: off (this chip has none yet)")
+    if(NOT CRAFT_LOG STREQUAL "off")
+        message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': only a SiMG301 has the log yet")
+    endif()
+endif()
+if(CRAFT_LOG STREQUAL "flash")
+    set(LOG_DEFS CRAFT_LOG=2 CRAFT_LOG_AT=0x0138f000u CRAFT_LOG_WORD_ELSEWHERE=1)  # the flash for data: 1636 kB from 0x011f8000
+elseif(CRAFT_LOG STREQUAL "off")
+    set(LOG_DEFS "")
+else()
+    message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': flash or off")
 endif()
 option(CRAFT_CODE_IN_RAM "copy the code into RAM at the start and run it there" ${CRAFT_SERIES3})
 if(CRAFT_CODE_IN_RAM)
@@ -426,12 +443,16 @@ function(craft_firmware TARGET)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
         ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
-        ${CRAFTCORE_EFR32}/src/startup.c ${CRAFTCORE_EFR32}/src/efr32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_EFR32}/src/hal.c ${CRAFTCORE_EFR32}/src/periph.c)
+        ${CRAFTCORE_EFR32}/src/startup.c ${CRAFTCORE_EFR32}/src/efr32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_EFR32}/src/hal.c ${CRAFTCORE_EFR32}/src/periph.c
+        ${CRAFTCORE_COMMON}/log.c)
+    if(CRAFT_SERIES3)
+        target_sources(${TARGET} PRIVATE ${CRAFTCORE_EFR32}/src/engine.c ${CRAFTCORE_EFR32}/src/log.c)
+    endif()
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_EFR32}/src ${CRAFTCORE_EFR32}/src/compat
         ${SILABS_INCLUDE} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-efr32" CRAFT_TARGET="${CRAFT_BOARD_NAME}" CRAFT_RADIO=0
-        ${CHIP_DEFINE}=1 $<$<BOOL:${CRAFT_SERIES3}>:SL_TRUSTZONE_SECURE=1> $<$<BOOL:${CRAFT_CODE_IN_RAM}>:CRAFT_CODE_IN_RAM=1> CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS})
+        ${CHIP_DEFINE}=1 $<$<BOOL:${CRAFT_SERIES3}>:SL_TRUSTZONE_SECURE=1> $<$<BOOL:${CRAFT_CODE_IN_RAM}>:CRAFT_CODE_IN_RAM=1> CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" ${PIN_DEFS} ${LOG_DEFS})
     if(CRAFT_RADIO154)
         target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/ieee154.c ${CRAFTCORE_EFR32}/src/radio154.c ${CRAFTCORE_EFR32}/src/rail_glue.c)
         target_include_directories(${TARGET} PRIVATE ${SILABS_RAIL})

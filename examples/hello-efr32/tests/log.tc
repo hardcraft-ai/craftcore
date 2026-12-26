@@ -1,0 +1,104 @@
+# hello's log of events (++log): is what happened to the board there afterwards?
+#
+# The log is in the last two 4 kB pages of the flash for data, 255 entries each. It is cleared first, and its flash is
+# written through some thirty times in a run: not for every night.
+#
+#   testcraft run log.tc --set probe=000440123456
+#
+# probe: the J-Link's USB serial number. The chip's own
+
+suite         hello-efr32 log
+tests         hello-efr32
+board         Silicon Labs SixG301 Explorer Kit
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
+requirements  fw-efr32/README.md: The log of events
+
+input         probe
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# Each start is an entry with its cause; the first after a clearing is the clearing.
+test  Starts  [merge]
+    ${c} =         dev.log_clear
+    check          ${c.place}       == flash
+    should-contain  ${c.text}       the log was cleared
+    dev.restart    15
+    ${a} =         dev.log           ${c.next}
+    should-contain  ${a.text}       start: asked for
+    dev.hang       20
+    ${w} =         dev.log           ${a.next}
+    should-contain  ${w.text}       start: the watchdog
+    dev.hang       20    how=fault
+    ${f} =         dev.log           ${w.next}
+    should-contain  ${f.text}       start: a fault at 0x2000
+    dev.reset_pin  15
+    ${p} =         dev.log           ${f.next}
+    should-contain  ${p.text}       start: the reset pin
+
+# A start that repeats is counted, not written each time: ten more of them take four entries (at 1, 2, 4 and 8).
+test  Repeated starts  [merge]
+    dev.log_clear
+    dev.restart    15
+    dev.restart    15
+    ${a} =         dev.log
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    ${b} =         dev.log
+    check          ${b.lines}       == ${a.lines}
+    should-contain  ${b.last}       the same start 8 more times
+    dev.ask        ++note 1
+    ${n} =         dev.log
+    should-contain  ${n.text}       the same start 9 more times
+
+# The same by the reset pin, which clears the chip's RAM: the count is kept elsewhere. Five more take three entries
+# (at 1, 2 and 4), and the fifth is told when something else comes.
+test  Repeated starts by the pin  [merge]
+    dev.log_clear
+    dev.reset_pin  15
+    dev.reset_pin  15
+    dev.reset_pin  15
+    dev.reset_pin  15
+    dev.reset_pin  15
+    dev.reset_pin  15
+    ${b} =         dev.log
+    should-contain  ${b.last}       the same start 4 more times
+    dev.ask        ++note 1
+    ${n} =         dev.log
+    should-contain  ${n.text}       the same start 5 more times
+
+# Past the end of its flash several times: the newest entries are there, whole and in order.
+test  Round and round  [merge]
+    ${r} =         dev.log_fill      1500
+    check          ${r.wrong}       == 0
+    check          ${r.newest}      == true
+    check          ${r.kept}        >= 255
+    dev.restart    15
+    ${l} =         dev.log
+    should-contain  ${l.text}       note 1499
+
+# The reset pin goes down while events are written, which cuts a write or an erase short as a power cut does: the
+# program starts, no entry is false, and the log goes on.
+test  Cut short  [nightly]  repeat 10
+    ${c} =         dev.log_cut       20000
+    check          ${c.wrong}       == 0
+    should-contain  ${c.last}        the reset pin
+    ${r} =         dev.log_fill      10
+    check          ${r.newest}      == true
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

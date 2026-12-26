@@ -12,7 +12,9 @@
 
 #include "craft.h"
 #include "efr32.h"
+#include "fault.h"
 #include "line.h"
+#include "log.h"
 #include "platform.h"
 #ifdef CRAFT_RADIO154
 #include "ieee154.h"
@@ -25,6 +27,11 @@
 #else
 #define CORE_HZ   20000000u     // FSRCO
 #define UART_HZ   19000000u     // HFRCODPLL as a restart leaves it, the EM01 group A (EUART0) or C (EUSART0) clock
+#endif
+#ifdef EMU_RSTCAUSE_WDOG1
+#define WDOG1_FLAG EMU_RSTCAUSE_WDOG1
+#else
+#define WDOG1_FLAG 0u
 #endif
 #define BAUD      115200u
 #define BAUD_FAST 1000000u      // the other speed a Series 3 kit's J-Link may have its serial port at
@@ -57,6 +64,42 @@ static void clock_init(void) {
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
 }
+
+// ---- why the chip started (++last): EMU's flags, which add up until they are cleared
+
+static uint32_t start_flags;
+static void start_read(void) {
+    craft_fault_read();
+    start_flags = EMU->RSTCAUSE;
+    EMU->CMD = EMU_CMD_RSTCAUSECLR;
+}
+
+static const char *start_cause(void) {
+    // Power on first: whatever else is up came with it. The pin last: it is the cause only when no other flag is up
+    if (start_flags & EMU_RSTCAUSE_POR) return "power on";
+    if (start_flags & (EMU_RSTCAUSE_WDOG0 | WDOG1_FLAG)) return "the watchdog (the program stopped calling craft_poll)";
+    if (start_flags & EMU_RSTCAUSE_LOCKUP) return "a lockup (a fault inside a fault)";
+    if (start_flags & EMU_RSTCAUSE_SYSREQ) return "a software reset (++rst, or a debugger)";
+    if (start_flags & EMU_RSTCAUSE_EM4) return "the end of a deep sleep (EM4)";
+    if (start_flags & ~EMU_RSTCAUSE_PIN) return "the supply dipped, or another cause of the chip's own";
+    if (start_flags & EMU_RSTCAUSE_PIN) return "the reset pin (the button, or the J-Link)";
+    return "nothing it knows";
+}
+static bool start_watchdog(void) { return !(start_flags & EMU_RSTCAUSE_POR) && start_flags & (EMU_RSTCAUSE_WDOG0 | WDOG1_FLAG); }
+
+#if CRAFT_LOG
+static void start_log(void) {
+    const uint32_t f = start_flags;
+    if (f & EMU_RSTCAUSE_POR) craft_log_start(CRAFT_START_POWER, 0, 0, true);
+    else if (start_watchdog()) {
+        if (fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, false);
+        else craft_log_start(CRAFT_START_WATCHDOG, 0, 0, false);
+    } else if (f & EMU_RSTCAUSE_LOCKUP) craft_log_start(CRAFT_START_OTHER, f, 0, false);
+    else if (f & EMU_RSTCAUSE_SYSREQ) craft_log_start(CRAFT_START_ASKED, 0, 0, false);
+    else if (f == EMU_RSTCAUSE_PIN) craft_log_start(CRAFT_START_PIN, 0, 0, false);
+    else craft_log_start(CRAFT_START_OTHER, f, 0, false);
+}
+#endif
 
 static void watchdog_init(void) {
     CMU->WDOG0CLKCTRL = CMU_WDOG0CLKCTRL_CLKSEL_ULFRCO;
@@ -215,15 +258,34 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
+#define LAST_HELP "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  "
 #ifdef CRAFT_RADIO154
-const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  ";
+const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  " LAST_HELP;
 #else
-const char craft_platform_help[] = "";
+const char craft_platform_help[] = LAST_HELP;
 #endif
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-    (void)trusted;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (!start_watchdog() || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in some 4 s
+        if (!trusted) {
+            craft_reply("error: only over the serial port\n");
+            return true;
+        }
+        craft_reply("ok, hanging: the watchdog restarts the chip in some 4 s\n");
+        uart_flush();
+        wait_ms(5);
+        __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        for (;;) {}
+    }
 #ifdef CRAFT_RADIO154
     if (craft_is_cmd(line, "radio", &a)) {
         ieee154_command(a);
@@ -250,16 +312,23 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
+    start_read();
     craft_set_device(device);
     clock_init();
     watchdog_init();
     uart_init();
+#if CRAFT_LOG
+    start_log();
+#endif
 }
 
 void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
 #ifdef CRAFT_SERIES3
     if (baud_check(0, false)) uart_in.len = 0;                      // what was read at the wrong speed is no line
 #endif
