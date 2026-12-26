@@ -481,7 +481,7 @@ class Device:
         return r
 
     def _gone_and_back(self, command, wait):
-        if self.probe:
+        if self.probe or self.host:
             return self._restarted(command, wait)
         self.others_s = 0.0
         t0 = time.time()           # before the port is closed: a hung device's stays shut for as long as it hangs
@@ -506,8 +506,9 @@ class Device:
         return {"seconds": round(time.time() - t0 - self.others_s, 1), "identity": ident["line"]}
 
     def _restarted(self, command, wait):
-        """A board on its debugger's serial port: the port stays through the restart. The device answers again,
-        and `++up` says it started after the command."""
+        """A board on its debugger's serial port, which stays through the restart, or on another computer, where the
+        bridge ends with the port and is made again. The device answers again, and `++up` says it started after the
+        command."""
         t0 = time.time()            # before the line goes: _send waits a moment after it
         self._send(command)
         return self._answers_again(command, t0, wait)
@@ -586,9 +587,9 @@ class Device:
         return back
 
     def _tools_there(self, tools, *files):
-        """A platform's tools, the updater over ++fw and `files`, copied to a new folder on the bench computer."""
+        """A platform's tools ("": none), the updater over ++fw and `files`, copied to a new folder on the bench computer."""
         there = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, "mktemp -d"], capture_output=True, text=True, check=True).stdout.strip()
-        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *(p for p in glob.glob(os.path.join(tools, "*")) if os.path.isfile(p)),
+        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *(p for p in glob.glob(os.path.join(tools, "*")) if tools and os.path.isfile(p)),
                         UPDATE, *files, f"{self.host}:{there}/"], check=True)
         return there
 
@@ -997,7 +998,15 @@ class Device:
             return self._install_uf2(file)
         self.close()
         t0 = time.time()
-        r = subprocess.run([sys.executable, UPDATE, self.port(wait=10), file], capture_output=True, text=True)
+        if self.host:
+            there = self._tools_there("", file)
+            try:
+                cmd = f"cd {there} && python3 update.py /dev/serial/by-id/*{shlex.quote(self.serial)}* {shlex.quote(os.path.basename(file))}"
+                r = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, cmd], capture_output=True, text=True)
+            finally:
+                self._tools_away(there)
+        else:
+            r = subprocess.run([sys.executable, UPDATE, self.port(wait=10), file], capture_output=True, text=True)
         out = (r.stdout + r.stderr).strip().splitlines()
         for l in out:
             print(l)

@@ -16,7 +16,7 @@ plugged into another computer of the bench.
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32g0](../examples/hello-stm32g0/tests) | ST NUCLEO-G071RB | health, provision, endurance, log |
-| [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C) | health, provision, endurance, log |
+| [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C), Pimoroni Tiny 2040 | health, provision, endurance, log |
 | [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840 | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance, log |
@@ -55,6 +55,9 @@ Nothing listens on the network. A platform whose debugger is no ST-LINK brings a
 behind a USB serial chip, or an ESP32-S3 on USB itself, which is the `probe` then. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
 the start) for its proof that the chip started again; `flash` writes a program with the port's own tool,
 `fw-PLATFORM/tools/flash.sh`, copied to that computer for the run.
+
+A board on its own USB port, a Pico say, is reached there the same way: `serial` and `host`. `install` then runs the
+updater on that computer.
 
 A network password is never a suite's input, since inputs are kept in the report and the history:
 `provision.tc` reads it from `CRAFT_WIFI_PASSWORD` in the run's environment.
