@@ -12,6 +12,9 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   interrupt, so a long reply sent meanwhile loses none.
 - The name and serial number (`++id`) from the chip's own 128-bit serial number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts in four seconds.
+- `++last`: what started the chip (the watchdog, a software reset, power on, a dip of the supply, the reset pin); after
+  a fault, the address of the instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line). `++hang`
+  stops the program on purpose, `++hang fault` in a fault.
 - The pins, edges, a timer, I2C, SPI, UART, ADC and PWM of [common/hal.h](../common/hal.h), and
   [modules](../tools/mod) loaded into the running program.
 - **Install on a Curiosity Nano** in the console writes hello and connects to it.
@@ -35,6 +38,7 @@ ninja -C build          # build/hello.bin and build/hello.hex; for the other boa
 | `CRAFT_CHIP` | the board's | `same51j20a` or `pic32cm1216mc00032` |
 | `CRAFT_LED` | the board's, `PA14` or `PA23-` | the LED's pin, `PA14-` for one that lights low, empty for none |
 | `CRAFT_UART` | the board's, `PB16,PB17` or `PA00,PA01` | TX and RX pins, on one SERCOM, TX on its pad 0 |
+| `CRAFT_LOG` | `off` | `ram`: the newest 8 starts and events ([common/log.h](../common/log.h)), listed by `++log`; over a restart, not a power cut |
 
 The build fetches Arm's CMSIS core headers and the chip's device pack from Microchip, each checked against its SHA-256;
 see NOTICE. What each pin can do (`src/pins_*.h`) is written from the pack's names by [tools/pins.py](tools/pins.py).
@@ -54,4 +58,5 @@ restarting a core left in a loop and one stopped by a fault.
 The same on a PIC32CM MC00 Curiosity Nano: 19 kB written in 8 s; PWM measured to 38 kHz; the ADC against the pin driven
 low and high, and the chip's core supply; the button.
 
-Not tested: I2C and SPI with a device, the SAM E51 board's button, ADC1, the low-power modes.
+Not tested: I2C and SPI with a device, the SAM E51 board's button, ADC1, the low-power modes. `++last`, `++hang` and the log
+are built for both chips, not yet run on one.
