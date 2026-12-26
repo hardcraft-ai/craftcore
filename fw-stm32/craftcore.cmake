@@ -12,6 +12,7 @@
 #   CRAFT_CHIP    stm32f042x6 or stm32f072xb
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default: the chip, e.g. stm32f072)
 #   CRAFT_LED     the LED's pin, e.g. PA5, or PA5- for one that lights when the pin is low; empty for none
+#   CRAFT_LOG     the log of events (++log): off (the default), or ram: the newest 8, over a restart but not a power cut
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, ST's device headers for
 # the STM32F0 and TinyUSB, each at a fixed release, checked against its SHA-256. Set FETCHCONTENT_BASE_DIR to keep
@@ -22,6 +23,7 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_CHIP "stm32f072xb" CACHE STRING "stm32f042x6 or stm32f072xb")
 set(CRAFT_BOARD "" CACHE STRING "board name for ++fw and ++id; empty: the chip")
 set(CRAFT_LED "" CACHE STRING "LED pin (PA5, or PA5- when it lights low); empty for none")
+set(CRAFT_LOG "off" CACHE STRING "The log of events: ram or off")
 
 # chip: flash, RAM, flash page, ST's header define, ROM bootloader address, how DFU is reached
 #   jump: the ROM is started from a restart; empty: page 0 is erased and the option bytes reloaded, so that the ROM's
@@ -42,6 +44,13 @@ elseif(CRAFT_CHIP STREQUAL "stm32f072xb")
     set(CHIP_DFU_EMPTY 0)
 else()
     message(FATAL_ERROR "CRAFT_CHIP ${CRAFT_CHIP}: stm32f042x6 or stm32f072xb")
+endif()
+if(CRAFT_LOG STREQUAL "ram")
+    set(LOG_DEFS CRAFT_LOG=1)
+elseif(CRAFT_LOG STREQUAL "off")
+    set(LOG_DEFS "")
+else()
+    message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': ram or off")
 endif()
 if(NOT CRAFT_BOARD)
     string(REGEX REPLACE "x.*$" "" CRAFT_BOARD_NAME ${CRAFT_CHIP})
@@ -85,7 +94,7 @@ function(craft_firmware TARGET)
     set(TUSB ${tinyusb_SOURCE_DIR}/src)
     configure_file(${CRAFTCORE_STM32}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/log.c
         ${CRAFTCORE_STM32}/src/startup.c ${CRAFTCORE_STM32}/src/stm32.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_STM32}/src/hal.c ${CRAFTCORE_STM32}/src/periph.c ${CRAFTCORE_STM32}/src/usb.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/st/stm32_fsdev/dcd_stm32_fsdev.c)
@@ -95,7 +104,7 @@ function(craft_firmware TARGET)
         CRAFT_UARTS=2
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-stm32" CRAFT_TARGET="${CRAFT_BOARD_NAME}" CRAFT_RADIO=0
         ${CHIP_DEFINE} CRAFT_SYSMEM=${CHIP_SYSMEM} CRAFT_DFU_EMPTY=${CHIP_DFU_EMPTY} CRAFT_PAGE=${CHIP_PAGE}
-        CFG_TUSB_MCU=OPT_MCU_STM32F0 ${LED_DEFS})
+        CFG_TUSB_MCU=OPT_MCU_STM32F0 ${LED_DEFS} ${LOG_DEFS})
     set(CPU -mcpu=cortex-m0 -mthumb -mfloat-abi=soft)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

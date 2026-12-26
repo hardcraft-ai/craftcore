@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The STM32F0's part of craftcore (common/platform.h): the clock, time, the watchdog, the unique id, the LED, ++dfu
-// and ++fw, and the USB serial port as a link of the line protocol.
+// and ++fw, why it started (++last), and the USB serial port as a link of the line protocol.
 //
 // The clock is the internal 48 MHz oscillator, kept on the host's USB frames by the clock recovery system (CRS): no
 // crystal is needed for USB. The independent watchdog runs from the start and is fed in craft_poll(), so a device
@@ -8,7 +8,9 @@
 #include <string.h>
 
 #include "craft.h"
+#include "fault.h"
 #include "line.h"
+#include "log.h"
 #include "platform.h"
 #include "stm32.h"
 
@@ -46,6 +48,42 @@ static void watchdog_init(void) {
     IWDG->KR = 0xAAAA;
 }
 static inline void watchdog_feed(void) { IWDG->KR = 0xAAAA; }
+
+// ---- why the chip started (++last): the reset flags, read once and cleared for the next start
+
+static uint32_t start_flags;
+
+static void start_cause_read(void) {
+    start_flags = RCC->CSR;
+    RCC->CSR |= RCC_CSR_RMVF;
+}
+
+static const char *start_cause(void) {
+    // The order matters: every reset pulls the reset pin too, so the pin's flag comes last
+    if (start_flags & RCC_CSR_IWDGRSTF) return "the watchdog (the program stopped calling craft_poll)";
+    if (start_flags & RCC_CSR_WWDGRSTF) return "the window watchdog";
+    if (start_flags & RCC_CSR_LPWRRSTF) return "a low-power reset";
+    if (start_flags & RCC_CSR_OBLRSTF) return "option bytes loaded";
+    if (start_flags & RCC_CSR_SFTRSTF) return "a software reset (++rst, or a debugger)";
+    if (start_flags & RCC_CSR_PORRSTF) return "power on (or the supply dipped)";
+    if (start_flags & RCC_CSR_PINRSTF) return "the reset pin (the button, or a debugger)";
+    return "nothing it knows";
+}
+
+#if CRAFT_LOG
+static void start_log(void) {
+    const uint32_t f = start_flags;
+    const bool power = f & RCC_CSR_PORRSTF;
+    if (f & RCC_CSR_IWDGRSTF) {
+        if (fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, power);
+        else craft_log_start(CRAFT_START_WATCHDOG, 0, 0, power);
+    } else if (f & (RCC_CSR_WWDGRSTF | RCC_CSR_LPWRRSTF | RCC_CSR_OBLRSTF)) craft_log_start(CRAFT_START_OTHER, f, 0, power);
+    else if (f & RCC_CSR_SFTRSTF) craft_log_start(CRAFT_START_ASKED, 0, 0, power);
+    else if (power) craft_log_start(CRAFT_START_POWER, 0, 0, power);
+    else if (f & RCC_CSR_PINRSTF) craft_log_start(CRAFT_START_PIN, 0, 0, power);
+    else craft_log_start(CRAFT_START_OTHER, f, 0, power);
+}
+#endif
 
 size_t craft_platform_uid(uint8_t *out, size_t max) {
     size_t n = max < 12 ? max : 12;
@@ -118,7 +156,9 @@ static void __attribute__((noreturn)) dfu(void) {
     for (;;) {}
 }
 
-const char craft_platform_help[] = "++dfu (restart into the chip's USB DFU bootloader)  ";
+const char craft_platform_help[] =
+    "++dfu (restart into the chip's USB DFU bootloader)  "
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -128,6 +168,22 @@ bool craft_platform_command(const char *line, bool trusted) {
         uint32_t t = ms;
         while (ms - t < 100) usb_poll();    // the reply leaves first
         dfu();
+    }
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (!(start_flags & RCC_CSR_IWDGRSTF) || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in 5 s
+        if (!trusted) { craft_reply("error: over USB only\n"); return true; }
+        craft_reply("ok, hanging: the watchdog restarts the chip in 5 s\n");
+        uint32_t t = ms;
+        while (ms - t < 100) usb_poll();    // the reply leaves first
+        __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        for (;;) {}
     }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no radio on this board\n");
@@ -148,16 +204,24 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void usb_sink(const void *data, size_t n) { usb_write(data, (uint32_t)n); }
 
 void craft_init(const craft_device_t *device) {
+    craft_fault_read();
     craft_set_device(device);
+    start_cause_read();
     clock_init();
     watchdog_init();
     usb_init();
+#if CRAFT_LOG
+    start_log();
+#endif
 }
 
 void craft_poll(void) {
     static craft_input_t usb_in = { .sink = usb_sink, .trusted = true };
     uint8_t b[64];
     watchdog_feed();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
     usb_poll();
     for (int n; (n = usb_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&usb_in, b[i]);
