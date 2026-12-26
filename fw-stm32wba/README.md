@@ -139,6 +139,7 @@ round the two pages with the newest 998 whole, and the core reset 10 times in th
 in, with no false entry after it. The log and the Bluetooth bond stayed when the program with Bluetooth took the place
 of the one without. During a Bluetooth connection `ble.tc` (28 of 28) wrote 26 000 events while 50 lines of 48 bytes
 went over the air and back whole, no slower than without (median 60 ms, slowest 91 ms). In RAM (`CRAFT_LOG=ram`),
-with and without Bluetooth: kept over `++rst`, the watchdog, a fault and the core's reset.
+with and without Bluetooth: kept over `++rst`, the watchdog, a fault and the core's reset. `endurance.tc` with Bluetooth and
+the log in flash 112 of 112, an hour with no restart of its own among them.
 
 Not tested: the log over a power cut, power on without the board's ST-LINK, edges, the timer, PWM, SPI, a second UART, running from RAM, the console's probe and its **Install on a Nucleo**.
