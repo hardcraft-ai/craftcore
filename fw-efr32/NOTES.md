@@ -36,6 +36,11 @@ pin the board wants high (`CRAFT_HIGH`: PB0 on the xG24 Pro Kit).
   so a pin is measured against the supply, and the supply against the chip's own reference, with a gain of a half.
 - SiMG301: the flash is encrypted and the program runs from RAM by default. See [README](README.md), "SiMG301: what is
   different", before writing to the flash.
+- SiMG301: the reset pin clears the RAM, a restart by the core or the watchdog does not. What must outlive every restart but
+  power on goes into the backup RAM (`BURAM->RET[n].REG`, 32 words): word 31 is the serial port's speed, word 30 the
+  log's count of repeated starts.
+- SiMG301: a place of the flash for data that was read before it was written is read again from the caches: flush the
+  second level's range and invalidate the first (`forget()` in `src/log.c`).
 - The settings of an EUSART, too, are taken only while it is off.
 - Tried on a SiMG301: pins, timers, ADC, PWM, and the UART and SPI through the parts' own loopback (115200 and 9600
   baud; 250 kHz to 12 MHz). Tried on an

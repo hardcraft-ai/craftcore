@@ -9,6 +9,7 @@
 
 #include "craft.h"
 #include "efr32.h"
+#include "engine.h"
 #include "rail_glue.h"
 
 #define OK    0u                        // sl_status_t
@@ -88,23 +89,10 @@ uint32_t slx_clock_manager_hfxo_calibrate_ctune(uint32_t ctune) {
 // ---- the chip's calibration data, from the Secure Engine: one command with its answer put at a given address
 
 #define READ_DATA   0x43300000u
-#define LAST        ((void *)1)
-#define ALIGNED     (1u << 29)
 
 static uint32_t engine_read(uint32_t command, uint32_t p0, uint32_t p1, unsigned params, void *to, uint32_t bytes) {
-    struct { void *data; void *next; uint32_t length; } out = { to, LAST, bytes | ALIGNED };
-    SEMAILBOX_HOST_TypeDef *box = SEMAILBOX_HOST;
-    CMU->CLKEN1_SET = CMU_CLKEN1_SEMAILBOXHOST;
-    __DSB();
-    box->TX_HEADER = 4 * (5 + params);
-    const uint32_t message[] = { 0, command, 0, (uint32_t)&out, p0, p1 };
-    for (unsigned i = 0; i < 4 + params; i++) box->FIFO = message[i];
-    uint32_t t = craft_ms();
-    while (!(box->RX_STATUS & SEMAILBOX_RX_STATUS_RXINT)) if (craft_ms() - t > 200) return FAIL;
-    uint32_t answer = box->RX_HEADER;
-    (void)box->FIFO;
-    __DSB();
-    return (answer >> 16) & 15 ? FAIL : OK;
+    const engine_t c = { .command = command, .params = { p0, p1 }, .count = params, .out = to, .bytes = bytes, .ms = 200 };
+    return engine_do(&c) ? OK : FAIL;
 }
 
 uint32_t sl_se_init(void) { return OK; }

@@ -1,0 +1,73 @@
+# hello on a SixG301 Explorer Kit (SiMG301) with its IEEE 802.15.4 radio (CRAFT_RADIO154, on by default): does the radio do what it says?
+#
+# The board needs nothing wired, but a network of 802.15.4 (Thread, Zigbee) within reach on `channel`: the tests
+# hear its frames and ask its routers for beacons. A beacon request is what any device joining a network sends.
+#
+#   testcraft run radio154.tc --set probe=000440123456 --set channel=25
+#
+# probe: the J-Link's USB serial number. channel: the network's channel, 11 to 26.
+
+suite         hello-efr32 radio154
+tests         hello-efr32
+board         Silicon Labs SixG301 Explorer Kit
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
+requirements  fw-efr32/README.md: The radio of a SiMG301
+
+input         probe  channel
+library       dev       testcraft py dev:Device
+
+setup
+    ${s} =         dev.attach        probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The program is the radio build: ++radio is in it.
+test  Radio build  [commit]
+    ${h} =         dev.ask           ++radio help
+    should-contain  ${h}             IEEE 802.15.4
+
+# The energy scan reads every channel from 11 to 26, and listening goes on after it.
+test  Energy scan  [commit]
+    ${s} =         dev.ask           ++radio scan    wait=10
+    should-contain  ${s}             11:
+    should-contain  ${s}             26:
+    ${c} =         dev.ask           ++radio ch ${channel}
+    check          ${c}              == ok
+
+# Listening on the network's channel, its frames are heard and described.
+test  Hears the network  [commit]
+    dev.ask        ++radio ch ${channel}
+    ${f} =         dev.collect       ++radio listen    10    rx ch${channel}
+    log            ${f.lines}
+    check          ${f.count}        >= 1
+    check          ${f.strongest}    >= -95 dBm
+    dev.ask        ++radio listen off
+
+# A beacon request goes out and the network's routers answer it with beacons.
+test  Beacons answer  [commit]
+    dev.ask        ++radio ch ${channel}
+    dev.ask        ++radio listen
+    ${b} =         dev.collect       ++radio send 0308a5ffffffff07    6    beacon
+    log            ${b.lines}
+    check          ${b.count}        >= 1
+    dev.ask        ++radio listen off
+
+# Frames sent one after another are each reported sent: the radio's transmit path and its interrupt.
+test  Sends  [commit]  repeat 20
+    ${s} =         dev.ask           ++radio send 0308a5ffffffff07
+    should-contain  ${s}             sent
+
+# After a restart the radio starts again at the first ++radio, every time.
+test  Radio after restarts  [nightly]  repeat 10
+    dev.restart    5
+    ${f} =         dev.collect       ++radio ch ${channel}    1    ok
+    check          ${f.count}        == 1
+    ${s} =         dev.ask           ++radio scan    wait=10
+    should-contain  ${s}             26:
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

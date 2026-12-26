@@ -1,0 +1,70 @@
+# hello on a SixG301 Explorer Kit (SiMG301), in C: putting a board into use, and the test that says it is fit for it.
+#
+# The run writes the released program through the board's own J-Link, checks that the chip then runs exactly
+# that version, and tries once everything a board in use is asked to do. The board keeps no settings of its own:
+# its name comes from the chip's unique number, so putting it into use is the program and the checks.
+#
+#   testcraft run provision.tc --set probe=000440123456 \
+#       --set firmware=hello-simg301-0.1.1.bin --set version=0.1.1
+#
+# probe: the J-Link's USB serial number. firmware:
+# a released hello.bin, so that a board in use runs a version that can be found again.
+#
+# On a SiMG301 a program that differs from the one there takes one of some 65 000 one-time counters of the chip for each
+# region of the flash it touches; the same program again is not written (fw-efr32/README.md).
+#
+# The suite is still a proof of concept: its runs are kept but make no board "passed", and TestCraft refuses it
+# at the production stage. Its first revision, designed by an outsider from the requirements, gets the tags.
+
+suite         hello-efr32 provisioning
+tests         hello-efr32
+board         Silicon Labs SixG301 Explorer Kit
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
+requirements  fw-efr32/README.md: What a device gets, Tested
+
+input         probe  firmware  version
+library       dev       testcraft py dev:Device
+
+setup
+    ${s} =         dev.attach        probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+
+# The released program goes on and is read back; the chip then runs that version, from a fresh start.
+test  Firmware
+    ${f} =         dev.flash         ${firmware}
+    check          ${f.version}      == ${version}
+    check          ${f.seconds}      <= 30 s
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-efr32
+    should-contain  ${id.name}       hello-
+    record         before     ${id.version}    # not "version": it would take the input's place
+    ${u} =         dev.up
+    check          ${u.ms}           <= 5000 ms          # it was started by the flash tool, a moment ago
+
+# Lines over the J-Link's serial port come back whole.
+test  Serial lines
+    ${e} =         dev.echo          100    48
+    check          ${e.wrong}        == 0
+
+# The board starts again by itself and answers.
+test  Restart
+    ${r} =         dev.restart       5
+    check          ${r.up_ms}        <= 1000 ms
+    ${id} =        dev.identity
+    check          ${id.version}     == ${version}
+
+# The LED's state follows ++led. That it lights is for the operator's eye or a camera on the bench.
+test  LED
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

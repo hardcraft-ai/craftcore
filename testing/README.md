@@ -20,6 +20,7 @@ plugged into another computer of the bench.
 | [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840 | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance, log |
+| [examples/hello-efr32](../examples/hello-efr32/tests) | Silicon Labs SixG301 Explorer Kit | health, provision, endurance, log, radio154 |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance, log; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
@@ -48,7 +49,8 @@ testcraft run health.tc --set probe=0026003A3433511037363934 --set host=bench-pc
 `probe` is the debugger's USB serial number; the chip's own serial number, which names the results, comes from
 `++id`. `host` is the computer the board is plugged into, empty for this one: the library runs a few lines of
 Python there through ssh (key login, Python 3 with pyserial), which carry the port's bytes over ssh's own streams.
-Nothing listens on the network. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
+Nothing listens on the network. A platform whose debugger is no ST-LINK brings a
+`tools/reset.sh` of its own beside `flash.sh` (fw-efr32, for a kit's J-Link), for a board on this computer. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
 the start) for its proof that the chip started again; `flash` writes a program with the port's own tool,
 `fw-PLATFORM/tools/flash.sh`, copied to that computer for the run.
 

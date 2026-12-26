@@ -411,12 +411,15 @@ class Device:
             raise RuntimeError("++log clear was refused")
         return self.log()
 
-    def _notes(self, listed):
-        """The numbers of hello's notes in a listing, and how many of them are not whole or not one after another."""
-        found = [(int(a), int(b)) for a, b in re.findall(r"  note (\d+) (\d+)$", listed["text"], re.M)]
-        wrong = sum(b != a ^ 0xffffffff for a, b in found)
-        wrong += sum(y[0] != x[0] + 1 for x, y in zip(found, found[1:]))
-        return [a for a, _ in found], wrong
+    def _notes(self, since):
+        """The whole log read back: the numbers of hello's notes from entry `since` on, and how many notes are wrong:
+        not whole, anywhere in the log, or not one after another from `since` on. Those before are of earlier runs,
+        whose numbers begin again."""
+        found = [(int(n), int(a), int(b)) for n, a, b in
+                 re.findall(r"^(\d+)  up \d+ s  note (\d+) (\d+)$", self.log(0)["text"], re.M)]
+        new = [a for n, a, _ in found if n >= since]
+        wrong = sum(b != a ^ 0xffffffff for _, a, b in found) + sum(y != x + 1 for x, y in zip(new, new[1:]))
+        return new, wrong
 
     def log_fill(self, count=1000, first=0, wait=60.0):
         """hello's `++note`: `count` events, one after another, and then the whole log read back. `kept`: how many of them it still has, `wrong`: how many of those are not what was
@@ -428,7 +431,7 @@ class Device:
             if time.time() > t0 + wait:
                 raise TimeoutError(f"{self.log()['next'] - before} of {count} events in {wait} s")
         seconds = round(time.time() - t0, 2)
-        kept, wrong = self._notes(self.log(0))
+        kept, wrong = self._notes(before)
         return {"kept": len(kept), "wrong": wrong, "newest": bool(kept) and kept[-1] == int(first) + int(count) - 1, "seconds": seconds}
 
     def log_cut(self, count=20000, wait=30.0, by="pin", ap=0):
@@ -437,8 +440,8 @@ class Device:
         before = self.log()["next"]
         first = f"++note 0 {int(count)}"
         r = self.reset_core(wait, first, ap) if by == "core" else self.reset_pin(wait, first)
-        now = self.log(0)
-        kept, wrong = self._notes(now)
+        now = self.log()
+        kept, wrong = self._notes(before)
         if not kept or now["next"] - before >= int(count):
             raise RuntimeError(f"the reset did not come while events were written ({now['next'] - before} of {count})")
         return {"kept": len(kept), "wrong": wrong, "written": now["next"] - before, "last": r["last"]}
@@ -541,21 +544,26 @@ class Device:
     def _reset(self, name, what, wait, first, prepare, do):
         if not self.probe:
             raise RuntimeError(f"{name}: only a board on its debugger (attach probe=DEBUGGER)")
+        tool = os.path.join(REPO, self.identity()["firmware"], "tools", "reset.sh")
+        own = os.path.exists(tool)  # a platform whose debugger is no ST-LINK brings its own
         cmd = [os.environ.get("OPENOCD", "openocd"), "-f", "interface/stlink-dap.cfg",
                "-c", f"adapter serial {self.probe}; adapter speed 1000",
                "-c", "if {[catch {transport select dapdirect_swd}]} {transport select swd}",
                "-c", prepare,
                "-c", do + "; echo {reset: done}; shutdown"]
-        if self.host:
+        if own:
+            if self.host:
+                raise RuntimeError(f"{name}: {tool} works on the board's own computer only")
+            cmd = ["sh", tool, self.probe, "pin" if name == "reset_pin" else "core"]
+        elif self.host:
             cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
-        self.identity()             # the serial port open before the reset
         if first:                   # a command to be under way when the pin goes down
             self.ask(first)
         t0 = time.time()
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         out = (r.stdout + r.stderr).strip().splitlines()
-        if "reset: done" not in out:
-            raise RuntimeError(f"{name}: " + next((l for l in out if "Error" in l), out[-1] if out else "OpenOCD said nothing"))
+        if r.returncode != 0 if own else "reset: done" not in out:
+            raise RuntimeError(f"{name}: " + next((l for l in out if "Error" in l), out[-1] if out else "the debugger's tool said nothing"))
         back = self._answers_again(what, t0, wait)
         back["last"] = self.last()
         return back
@@ -940,7 +948,7 @@ class Device:
             if time.time() > t0 + float(wait):
                 raise TimeoutError(f"{self.log()['next'] - before} of {count} events in {wait} s more")
             time.sleep(0.2)
-        kept, wrong = self._notes(self.log(0))
+        kept, wrong = self._notes(before)
         return {**out, "during": during, "log_wrong": wrong, "newest": bool(kept) and kept[-1] == int(count) - 1}
 
     # ---- firmware

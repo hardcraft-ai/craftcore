@@ -1,0 +1,83 @@
+# hello on a SixG301 Explorer Kit (SiMG301), in C: does a board that runs it do everything it says it does?
+#
+# Nothing needs to be wired to the board. Its serial port is the one of its own J-Link. The reset pin goes through
+# fw-efr32/tools/reset.sh, which needs Node and its package usb (CRAFT_NODE_MODULES).
+#
+#   testcraft run health.tc --set probe=000440123456
+#
+# probe: the J-Link's USB serial number. The chip's own
+# serial number, which names every result, comes from ++id.
+
+suite         hello-efr32 health
+tests         hello-efr32
+board         Silicon Labs SixG301 Explorer Kit
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
+requirements  fw-efr32/README.md: What a device gets, Tested
+
+input         probe
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The board runs this firmware and names itself from the chip's unique number.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-efr32
+    should-contain  ${id.name}       hello-
+
+# Lines over the J-Link's serial port come back whole. A changed line points to the UART, its receive ring or
+# the line protocol.
+test  Serial lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms
+
+# ++rst restarts the chip, and it answers again at once. ++up says it really started again: the serial port is the
+# debugger's and stays through a restart.
+test  Restart  [commit]
+    ${r} =         dev.restart       5
+    check          ${r.up_ms}        <= 1000 ms
+    check          ${r.seconds}      <= 2 s
+
+# The chip says why it started: after ++rst, a software reset (read from the reset flags, cleared at each start).
+test  Last start  [commit]
+    dev.restart    5
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# The reset pin, pulled low by the J-Link as the button does: the chip starts again and says it was the pin.
+test  Reset pin  [merge]
+    ${r} =         dev.reset_pin     15
+    check          ${r.up_ms}        <= 3000 ms          # counts from the pin's release, the tool's end included
+    should-contain  ${r.last}        the reset pin
+
+# The LED's state follows ++led.
+test  LED  [commit]
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+# A free pin follows its pull-up and pull-down. PC5 is free on the kit and must have nothing wired to it. The
+# answer to ++pin PC5 up is the level at once, before the pull has charged the line, so the pin is read again.
+test  Pin pulls  [commit]
+    dev.ask        ++pin PC5 up
+    ${u} =         dev.ask           ++pin PC5
+    check          ${u}              == PC5 1
+    dev.ask        ++pin PC5 down
+    ${d} =         dev.ask           ++pin PC5
+    check          ${d}              == PC5 0
+    dev.ask        ++pin PC5 in
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

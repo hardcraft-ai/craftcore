@@ -13,6 +13,10 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The name and serial number (`++id`) from the chip's EUI-64, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The WDOG0 watchdog, from the 1 kHz ULFRCO, fed in `craft_poll()`: a device that stops calling it restarts within
   about four seconds. It stops while a debugger holds the core.
+- `++last` says why the chip started (power on, the reset pin, `++rst` or a debugger, the watchdog), and after a fault the
+  address of the instruction that made it, for `arm-none-eabi-addr2line -e hello.elf ADDRESS`. `++hang` and `++hang fault`
+  stop the program on purpose, to try the watchdog.
+- On a SiMG301, a log of events that outlives restarts, power cuts and a new program: `++log` ([below](#the-log-of-events-of-a-simg301)).
 - On a SiMG301, an IEEE 802.15.4 sniffer that can also send: `++radio` (below).
 - No update bootloader: a program goes in through the debug port. The console's **Debug probe** section, with the
   kit's own J-Link (or any J-Link or CMSIS-DAP probe on the SWD pins), writes the `.bin` at the start of the flash (0, on an EFR32MG24 0x08000000, on a SiMG301 0x01000000), or the `.hex`,
@@ -40,8 +44,21 @@ until the radio of a SiMG301 is first used. The radios of the EFR32MG22 and EFR3
 - What the kit came with is overwritten, its first region at least: read it out first if you want it back.
 
 - **Flash for data.** Beside the two code regions the chip has 1636 kB of flash for data, from 0x011F8000, in pages of
-  4 kB that are erased one at a time (measured on the kit: 28 ms to erase a page, 80 ms to write one). craftcore
-  does not use it yet.
+  4 kB that are erased one at a time (measured on the kit: 28 ms to erase a page, 80 ms to write one). The log
+  of events has the last two pages.
+- **The reset pin clears the RAM.** Over a restart by the core or the watchdog the RAM keeps what it had; over the reset
+  pin it does not. The 128 bytes of backup RAM keep over both.
+
+## The log of events of a SiMG301
+
+`++log` lists what happened to the device, the newest 20 entries: each start with its cause, a new version of the
+program, and the device's own events (`craft_log()` in [common/log.h](../common/log.h)). `++log 40` gives everything from
+entry 40 on, `++log clear` empties it (over a trusted link only). How it works and what a listing looks like:
+[fw-stm32g0](../fw-stm32g0/README.md#the-log-of-events).
+
+It is in the last 8 kB of the flash for data (two pages, 510 entries), away from the program's regions, and costs 3.7 kB of
+program. An entry takes 1.6 ms to write, during which the main loop waits. `-DCRAFT_LOG=off` leaves it out. A program run
+from RAM (`CRAFT_RAM_RUN`) writes the same log as the one in the flash. The EFR32MG22 and EFR32MG24 have no log yet.
 
 ## The radio of a SiMG301: ++radio
 
@@ -70,6 +87,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_HIGH` | empty, on an EFR32MG24B220 `PB0` | a pin held high from the start, for what the board switches with it |
 | `CRAFT_CODE_IN_RAM` | `OFF`, on a SiMG301 `ON` | copy the program into RAM at the start and run it there |
 | `CRAFT_RADIO154` | `OFF`, on a SiMG301 `ON` | `++radio`, with Silicon Labs' radio library |
+| `CRAFT_LOG` | `off`, on a SiMG301 `flash` | the log of events: `flash` or `off` |
 | `CRAFT_BOARD` | `efr32mg22` | the board's name in `++fw` and `++id` |
 
 The defaults are the xG22 Explorer Kit's: LED0 on PA4, the J-Link's serial port on PA5 (TX) and PA6 (RX). With an
@@ -83,6 +101,17 @@ Simplicity SDK, file by file, each checked against its SHA-256), for a SiMG301 t
 With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM, to try a change without writing the flash: a debug
 probe loads it and starts it ([common/ramrun.cmake](../common/ramrun.cmake); the IDE's **Run in RAM** does all of it).
 A restart goes back to the program in the flash.
+
+## Installing from the command line
+
+```sh
+npm install usb                                              # once; or CRAFT_NODE_MODULES=a node_modules folder that has it
+sh fw-efr32/tools/flash.sh build/hello.bin 000440123456      # the serial number of the kit's J-Link
+node fw-efr32/tools/jlink.mjs 000440123456 info              # also: ram FILE.bin, reset core, reset pin
+```
+
+The console's own debug-port code, run in Node (20 or later): nothing of SEGGER's or Silicon Labs' tools is needed. Only
+the J-Link named is opened. Tried on macOS with the SixG301 Explorer Kit.
 
 ## Tested
 
@@ -105,3 +134,11 @@ Its radio: frames of a Thread network received (three minutes: 241 frames, 3 wit
 frames to and from a CC2652R LaunchPad running the same command, at every power but the lowest, where most
 were lost (that LaunchPad had no antenna); a Zigbee coordinator answering a beacon request. Not tested: long runs
 over temperature, range, the output power against an instrument.
+
+With the suites, on the same SixG301 kit through the tools above (0.1.1): `provision.tc` 4 of 4 (written, read back and
+answering in 1.5 s without the radio, 15.6 s with it, two regions erased), `health.tc` 7 of 7, the reset pin among them,
+`radio154.tc` 34 of 34 next to a Thread network. `log.tc` 14 of 14: each start with its cause, repeated starts counted, by the
+reset pin too, 1500 events round the two pages with the newest 489 whole, and the reset pin pulled 10 times in the middle
+of writing, some 250 events in, with no false entry after it. The log stayed over an install.
+
+Not tested: the log over a power cut, `++last` on an EFR32MG22 and EFR32MG24 (built only), the tools on Linux.
