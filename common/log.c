@@ -288,7 +288,7 @@ static void say(uint32_t n, const entry_t *e) {
     if (e->type == CRAFT_START_FAULT) snprintf(p, room, "start: a fault at 0x%08lx, lr 0x%08lx\n", (unsigned long)e->a, (unsigned long)e->b);
     else if (e->type == CRAFT_START_OTHER) snprintf(p, room, "start: another cause, flags 0x%08lx\n", (unsigned long)e->a);
     else if (e->type <= CRAFT_START_OTHER) snprintf(p, room, "start: %s\n", starts[e->type]);
-    else if (e->type == CRAFT_LOG_AGAIN) snprintf(p, room, "the same start %lu more times\n", (unsigned long)e->a);
+    else if (e->type == CRAFT_LOG_AGAIN) snprintf(p, room, "the same start %lu more time%s\n", (unsigned long)e->a, e->a == 1 ? "" : "s");
     else if (e->type == CRAFT_LOG_VERSION) snprintf(p, room, "version %lu.%lu.%lu\n", (unsigned long)(e->a >> 16), (unsigned long)(e->a >> 8 & 255), (unsigned long)(e->a & 255));
     else if (e->type == CRAFT_LOG_CLEARED) snprintf(p, room, "the log was cleared\n");
     else {

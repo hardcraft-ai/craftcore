@@ -84,7 +84,7 @@ number when more than one is plugged in.
 
 [examples/hello-stm32g0/tests](../examples/hello-stm32g0/tests) has the TestCraft suites for hello on the board:
 `health.tc`, `provision.tc` (a board put into use) and `endurance.tc` (nightly); see [testing](../testing/README.md).
-They have not been run yet.
+Their results are under [Tested](#tested).
 
 ## Tested
 
@@ -101,7 +101,13 @@ With the suites (0.1.1, through an ST-LINK on another computer reached with ssh)
 `provision.tc` 4 of 4; `health.tc` 7 of 7, the reset pin pulled by the ST-LINK among them; of `endurance.tc`, 100 restarts
 (answering again in 0.12 s), 5 faults on purpose each with the address of its instruction in `++last`, a hung program
 started again by the watchdog 5 times out of 5, 3.88 to 3.89 s after `++hang`, and 5000 lines of 48 bytes back whole
-(slowest 83 ms).
+(slowest 83 ms); an hour asked every ten seconds without a missing answer or a restart. `++last` said power on after the
+USB cable was pulled and put back, and the reset pin after the black button.
 
-Not tested: `++last` after power on, an hour's run, **Install on a Nucleo** with this board, the button being pressed, I2C and SPI with a device, the low-power
+With the log of events (0.1.2): the same suites but for the hour, and `log.tc`: each kind of start, repeated starts, 600
+events through the two pages, and ten times the reset pin pulled while events were written, after which no entry was
+false and the log went on. The log stayed over installing a program twice. The RAM log too kept over `++rst`, the watchdog, a fault and the
+reset pin on this chip. Not tried: the supply cut in the middle of a write.
+
+Not tested: **Install on a Nucleo** with this board, the button being pressed, I2C and SPI with a device, the low-power
 modes.
