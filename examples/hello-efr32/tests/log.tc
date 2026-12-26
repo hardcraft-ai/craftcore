@@ -1,6 +1,6 @@
 # hello's log of events (++log): is what happened to the board there afterwards?
 #
-# The log is in the last two 4 kB pages of the flash for data, 255 entries each. It is cleared first, and its flash is
+# The log is in two pages of flash: on a SiMG301 of 4 kB, 255 entries each, on an EFR32MG24 of 8 kB. It is cleared first, and its flash is
 # written through some thirty times in a run: not for every night.
 #
 #   testcraft run log.tc --set probe=000440123456
@@ -9,7 +9,7 @@
 
 suite         hello-efr32 log
 tests         hello-efr32
-board         Silicon Labs SixG301 Explorer Kit
+board         Silicon Labs SixG301 Explorer Kit or xG24 Pro Kit
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
 requirements  fw-efr32/README.md: The log of events
@@ -37,7 +37,7 @@ test  Starts  [merge]
     should-contain  ${w.text}       start: the watchdog
     dev.hang       20    how=fault
     ${f} =         dev.log           ${w.next}
-    should-contain  ${f.text}       start: a fault at 0x2000
+    should-contain  ${f.text}       start: a fault at 0x
     dev.reset_pin  15
     ${p} =         dev.log           ${f.next}
     should-contain  ${p.text}       start: the reset pin

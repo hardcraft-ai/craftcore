@@ -59,6 +59,9 @@ static void clock_init(void) {
 #else
     CMU->CLKEN0_SET = CMU_CLKEN0_GPIO | CMU_CLKEN0_EUART0 | CMU_CLKEN0_WDOG0 | CMU_CLKEN0_ULFRCO;
 #endif
+#if CRAFT_LOG
+    CMU->CLKEN0_SET = CMU_CLKEN0_BURAM;                             // log.c counts in it
+#endif
 #endif
     SysTick->LOAD = CORE_HZ / 1000 - 1;
     SysTick->VAL = 0;
@@ -240,16 +243,19 @@ static void uart_init(void) {
     NVIC_EnableIRQ(CRAFT_UART_IRQn);
 }
 
+static bool uart_sent;
 static void uart_write(const void *data, size_t n) {
     const uint8_t *p = data;
+    if (n) uart_sent = true;
     while (n--) {
         while (!(CRAFT_UART->STATUS & EUSART_STATUS_TXFL)) watchdog_feed();
         CRAFT_UART->TXDATA = *p++;
     }
 }
 
+// "Sent" is up only once something has been: with nothing sent since the start there is nothing to wait for
 static void uart_flush(void) {
-    while (!(CRAFT_UART->STATUS & EUSART_STATUS_TXC)) {}
+    while (uart_sent && !(CRAFT_UART->STATUS & EUSART_STATUS_TXC)) {}
 }
 
 void craft_platform_reboot(void) {

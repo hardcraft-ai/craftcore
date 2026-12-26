@@ -454,6 +454,15 @@ class Device:
         fails with what `++last` then says."""
         return self._gone_and_back("++rst", wait)
 
+    def restart_first(self):
+        """`++rst` twice, a second apart and nothing between: the second is the first line the fresh start gets, before
+        it has sent anything. Returns `++up` (`up_ms`) some two seconds after it, and what `++last` said."""
+        self._send("++rst")
+        time.sleep(1.0)
+        self._send("++rst")
+        time.sleep(2.0)
+        return {"up_ms": self.up()["ms"], "last": self.last()}
+
     def panic(self, wait=30.0):
         """`++panic`: the program panics on purpose. Returns the seconds until it answered again and what `++last`
         said then: a restart for the first two in a row, BOOTSEL for the third (which fails, as `restart`)."""

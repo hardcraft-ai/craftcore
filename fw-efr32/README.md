@@ -16,7 +16,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - `++last` says why the chip started (power on, the reset pin, `++rst` or a debugger, the watchdog), and after a fault the
   address of the instruction that made it, for `arm-none-eabi-addr2line -e hello.elf ADDRESS`. `++hang` and `++hang fault`
   stop the program on purpose, to try the watchdog.
-- On a SiMG301, a log of events that outlives restarts, power cuts and a new program: `++log` ([below](#the-log-of-events-of-a-simg301)).
+- On a SiMG301 and EFR32MG24, a log of events that outlives restarts, power cuts and a new program: `++log` ([below](#the-log-of-events)).
 - On a SiMG301, an IEEE 802.15.4 sniffer that can also send: `++radio` (below).
 - No update bootloader: a program goes in through the debug port. The console's **Debug probe** section, with the
   kit's own J-Link (or any J-Link or CMSIS-DAP probe on the SWD pins), writes the `.bin` at the start of the flash (0, on an EFR32MG24 0x08000000, on a SiMG301 0x01000000), or the `.hex`,
@@ -49,16 +49,20 @@ until the radio of a SiMG301 is first used. The radios of the EFR32MG22 and EFR3
 - **The reset pin clears the RAM.** Over a restart by the core or the watchdog the RAM keeps what it had; over the reset
   pin it does not. The 128 bytes of backup RAM keep over both.
 
-## The log of events of a SiMG301
+## The log of events
 
 `++log` lists what happened to the device, the newest 20 entries: each start with its cause, a new version of the
 program, and the device's own events (`craft_log()` in [common/log.h](../common/log.h)). `++log 40` gives everything from
 entry 40 on, `++log clear` empties it (over a trusted link only). How it works and what a listing looks like:
 [fw-stm32g0](../fw-stm32g0/README.md#the-log-of-events).
 
-It is in the last 8 kB of the flash for data (two pages, 510 entries), away from the program's regions, and costs 3.7 kB of
+On a SiMG301 it is in the last 8 kB of the flash for data (two pages, 510 entries), away from the program's regions, and costs 3.7 kB of
 program. An entry takes 1.6 ms to write, during which the main loop waits. `-DCRAFT_LOG=off` leaves it out. A program run
-from RAM (`CRAFT_RAM_RUN`) writes the same log as the one in the flash. The EFR32MG22 and EFR32MG24 have no log yet.
+from RAM (`CRAFT_RAM_RUN`) writes the same log as the one in the flash.
+
+On an EFR32MG24 it is in the last 16 kB of the flash (two pages, 1022 entries), which the program then cannot have, and
+costs 3.5 kB of program. A program run from RAM leaves it alone and has none. An EFR32MG22 can have the same with
+`-DCRAFT_LOG=flash`; it is off there as long as it has not been run on one.
 
 ## The radio of a SiMG301: ++radio
 
@@ -87,7 +91,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_HIGH` | empty, on an EFR32MG24B220 `PB0` | a pin held high from the start, for what the board switches with it |
 | `CRAFT_CODE_IN_RAM` | `OFF`, on a SiMG301 `ON` | copy the program into RAM at the start and run it there |
 | `CRAFT_RADIO154` | `OFF`, on a SiMG301 `ON` | `++radio`, with Silicon Labs' radio library |
-| `CRAFT_LOG` | `off`, on a SiMG301 `flash` | the log of events: `flash` or `off` |
+| `CRAFT_LOG` | `flash`, on an EFR32MG22 `off` | the log of events: `flash` or `off` |
 | `CRAFT_BOARD` | `efr32mg22` | the board's name in `++fw` and `++id` |
 
 The defaults are the xG22 Explorer Kit's: LED0 on PA4, the J-Link's serial port on PA5 (TX) and PA6 (RX). With an
@@ -124,7 +128,10 @@ the same, and program modules. Its LED was not seen to light.
 
 On an xG24 Pro Kit with the BRD4187C radio board (EFR32MG24B220F1536IM48): the same commands and the watchdog, the program
 written through the kit's J-Link (24 kB in 1.1 s) and run from RAM, and program modules loaded over the serial port
-([tools/mod](../tools/mod/README.md)).
+([tools/mod](../tools/mod/README.md)). With the suites, through the tools above (0.1.1): `health.tc` 8 of 8, the reset pin among them,
+`provision.tc` 4 of 4, `log.tc` 14 of 14: each start with its cause, repeated starts counted, by the reset pin too, 1500
+events round the two pages with the newest 997 whole, and the reset pin pulled 10 times in the middle of writing, with
+no false entry after it. `++last` gave a fault's address in the flash.
 
 On a SixG301 Explorer Kit (SiMG301M104LIL): the same commands and the watchdog, the program written through the kit's
 J-Link (12 kB in 0.8 s, left alone in 0.2 s when unchanged; 8.5 kB into RAM and started in 0.3 s), the serial port at 1 Mbaud found by itself. Not tested at
@@ -136,11 +143,16 @@ were lost (that LaunchPad had no antenna); a Zigbee coordinator answering a beac
 over temperature, range, the output power against an instrument.
 
 With the suites, on the same SixG301 kit through the tools above (0.1.1): `provision.tc` 4 of 4 (written, read back and
-answering in 1.5 s without the radio, 15.6 s with it, two regions erased), `health.tc` 7 of 7, the reset pin among them,
+answering in 1.5 s without the radio, 15.6 s with it, two regions erased), `health.tc` 8 of 8, the reset pin among them,
 `radio154.tc` 34 of 34 next to a Thread network. `log.tc` 14 of 14: each start with its cause, repeated starts counted, by the
 reset pin too, 1500 events round the two pages with the newest 489 whole, and the reset pin pulled 10 times in the middle
 of writing, some 250 events in, with no false entry after it. The log stayed over an install. `endurance.tc` 112 of 112: 100
 restarts, 5 faults, 10 hangs, 5000 lines back whole (the slowest 6.7 ms) and an hour of commands, 349 rounds, with no
 restart of its own. With the kit unplugged and plugged in again the log was whole, and the new start in it as "power on".
 
-Not tested: a power cut in the middle of writing the log, `++last` on an EFR32MG22 and EFR32MG24 (built only), the tools on Linux.
+On an xG24 Pro Kit (EFR32MG24B220, 0.1.1), the same suites: `provision.tc` 4 of 4, `health.tc` 8 of 8, `log.tc` 14 of 14,
+`endurance.tc` 112 of 112: 5000 lines back whole (the slowest 33.9 ms) and an hour of commands, 349 rounds, with no
+restart of its own. Its log too was whole after the kit was unplugged and plugged in again, the new start in it as "power on".
+
+Not tested: a power cut in the middle of writing the log, the log and `++last` on an EFR32MG22 (built only),
+the tools on Linux.

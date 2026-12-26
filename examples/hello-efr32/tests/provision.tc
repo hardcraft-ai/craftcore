@@ -18,7 +18,7 @@
 
 suite         hello-efr32 provisioning
 tests         hello-efr32
-board         Silicon Labs SixG301 Explorer Kit
+board         Silicon Labs SixG301 Explorer Kit or xG24 Pro Kit
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
 requirements  fw-efr32/README.md: What a device gets, Tested

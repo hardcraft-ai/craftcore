@@ -42,6 +42,10 @@ pin the board wants high (`CRAFT_HIGH`: PB0 on the xG24 Pro Kit).
 - SiMG301: a place of the flash for data that was read before it was written is read again from the caches: flush the
   second level's range and invalidate the first (`forget()` in `src/log.c`).
 - The settings of an EUSART, too, are taken only while it is off.
+- An EUSART's "transmission complete" (STATUS TXC) is down until something has been sent: waiting for it right after a
+  start waits for ever.
+- EFR32MG22 and EFR32MG24: the program writes its flash through the MSC, whose bus clock is off after a reset. The flash is
+  read through the cache, which must be flushed after a write (`src/log.c`).
 - Tried on a SiMG301: pins, timers, ADC, PWM, and the UART and SPI through the parts' own loopback (115200 and 9600
   baud; 250 kHz to 12 MHz). Tried on an
   EFR32MG24: the same (SPI 250 kHz to 10 MHz, UART to 1 Mbaud, I2C only with nothing answering). Tried on an
