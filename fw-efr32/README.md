@@ -150,5 +150,9 @@ of writing, some 250 events in, with no false entry after it. The log stayed ove
 restarts, 5 faults, 10 hangs, 5000 lines back whole (the slowest 6.7 ms) and an hour of commands, 349 rounds, with no
 restart of its own. With the kit unplugged and plugged in again the log was whole, and the new start in it as "power on".
 
+On an xG24 Pro Kit (EFR32MG24B220, 0.1.1), the same suites: `provision.tc` 4 of 4, `health.tc` 8 of 8, `log.tc` 14 of 14,
+`endurance.tc` 112 of 112: 5000 lines back whole (the slowest 33.9 ms) and an hour of commands, 349 rounds, with no
+restart of its own.
+
 Not tested: a power cut in the middle of writing the log, the log and `++last` on an EFR32MG22 (built only), the log of an EFR32MG24 over a
 power cut, the tools on Linux.

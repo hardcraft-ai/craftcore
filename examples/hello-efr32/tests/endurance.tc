@@ -1,4 +1,4 @@
-# hello on a SixG301 Explorer Kit (SiMG301), in C: does it keep working, start after start and hour after hour?
+# hello on a SixG301 Explorer Kit (SiMG301) or an xG24 Pro Kit (EFR32MG24), in C: does it keep working, start after start and hour after hour?
 #
 # Restarts the board again and again, sends lines by the thousand and watches
 # it for an hour. What a single run of health.tc cannot show: the start that fails one time in fifty, the receive ring that loses a byte after thousands of lines, the watchdog that restarts the
@@ -10,7 +10,7 @@
 
 suite         hello-efr32 endurance
 tests         hello-efr32
-board         Silicon Labs SixG301 Explorer Kit
+board         Silicon Labs SixG301 Explorer Kit or xG24 Pro Kit
 poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-efr32/README.md
 requirements  fw-efr32/README.md: What a device gets, Tested
