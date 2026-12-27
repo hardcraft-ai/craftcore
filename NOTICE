@@ -7,10 +7,10 @@ craftcore contains parts of them:
 - Raspberry Pi Pico SDK (BSD-3-Clause), with the libraries it brings (TinyUSB, BTstack, lwIP, Mbed TLS, cyw43-driver,
   each under its own licence): fw-pico, and the console's browser bundles for the Pico boards.
 - Arm CMSIS 6 core headers (Apache-2.0): fw-stm32, fw-nrf52, fw-efr32, fw-cc26x2, fw-max32, fw-sam,
-  fw-stm32g0, fw-stm32h5, fw-stm32wba, fw-stm32wl3.
+  fw-stm32g0, fw-stm32l4, fw-stm32h5, fw-stm32wba, fw-stm32wl3.
 - lwIP (BSD-3-Clause): fw-stm32h5 with CRAFT_NET.
 - STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32; for the STM32G0 (Apache-2.0): fw-stm32g0; for the
-  STM32H5 (Apache-2.0): fw-stm32h5; for the STM32WBA (Apache-2.0): fw-stm32wba; for the STM32WL3 (Apache-2.0): fw-stm32wl3.
+  STM32L4 (Apache-2.0): fw-stm32l4; for the STM32H5 (Apache-2.0): fw-stm32h5; for the STM32WBA (Apache-2.0): fw-stm32wba; for the STM32WL3 (Apache-2.0): fw-stm32wl3.
 - Silicon Labs' device headers for the EFR32MG22, EFR32MG24 and SiMG301 (Zlib), from the Simplicity SDK: fw-efr32.
 - Silicon Labs' RAIL radio library for the SiMG301 (a compiled library and its headers, Zlib), from the Simplicity SDK:
   fw-efr32.
@@ -28,7 +28,7 @@ craftcore contains parts of them:
   sources of the Adafruit nRF52 bootloader (MIT): fw-nrf52 with Bluetooth. The SoftDevice itself is not part of the
   firmware; it is in the board's flash with its bootloader.
 - micro-ecc (BSD-2-Clause): fw-nrf52 with Bluetooth, for the P-256 of LE Secure Connections pairing.
-- TinyUSB (MIT): fw-stm32, fw-nrf52.
+- TinyUSB (MIT): fw-stm32, fw-stm32l4, fw-nrf52.
 - Espressif's ESP-IDF (Apache-2.0), with the libraries it brings (FreeRTOS, lwIP, Mbed TLS, newlib, NimBLE,
   its compiled radio libraries, each under its own licence): fw-esp32. The builder installs it; nothing here fetches it.
 - LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.

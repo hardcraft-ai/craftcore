@@ -3,7 +3,7 @@
 // (ADIv5), the core (halt, run, reset, registers), which chip it is, and writing its flash. Works the same in the
 // browser (WebUSB) and in Node (the usb package's WebUSB).
 //
-//   const t = await attach(probe)      → { dpidr, core, chip, ... }
+//   const t = await attach(probe)      → { dpidr, core, chip, ... }; attach(probe, { underReset: true }) for a sleeping one
 //   await t.read32(a), t.write32(a, v), t.read(a, words), t.write(a, words)
 //   await t.halt(), t.run(), t.resetHalt(), t.reset(), t.regs()
 //   await t.runFromRam(base, bytes)         a program linked for RAM: loaded and started, the flash untouched
@@ -31,7 +31,16 @@ const MULTIDROP = [0x01002927];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (v, n = 8) => '0x' + (v >>> 0).toString(16).padStart(n, '0');
 
-export async function attach(probe, { ap = 0 } = {}) {
+// underReset: the reset pin is held low while the debug port is found, and the core is stopped at its first instruction
+// when it is let go. For a program that sleeps with the debug port off, or that takes the port's pins: it never runs.
+export async function attach(probe, { ap = 0, underReset = false } = {}) {
+  if (!underReset) return attached(probe, ap, false);
+  await probe.reset(true);
+  await sleep(20);
+  try { return await attached(probe, ap, true); } finally { await probe.reset(false).catch(() => {}); }
+}
+
+async function attached(probe, ap, underReset) {
   let select = -1, csw = 0, cswBase = 0;
 
   // One go at a list. After a WAIT or FAULT the errors are cleared and what got through is told, for the caller
@@ -273,6 +282,15 @@ export async function attach(probe, { ap = 0 } = {}) {
     },
   };
 
+  if (underReset) {
+    await write32(DHCSR, KEY | 3);
+    await write32(DEMCR, (await read32(DEMCR)) | 1);
+    await probe.reset(false);
+    await sleep(20);
+    if (!await waitHalted(1000)) throw new Error('the core does not stop at its reset: is the probe\'s reset wire on the chip\'s reset pin?');
+    await write32(DEMCR, (await read32(DEMCR)) & ~1);
+  }
+
   const cpuid = await read32(CPUID);
   t.core = CORES[(cpuid >> 4) & 0xfff] ?? `core ${hex(cpuid)}`;
   t.chip = await identify(t);
@@ -334,9 +352,9 @@ export async function attach(probe, { ap = 0 } = {}) {
       await halt();
     };
   }
-  if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0' || t.chip.family === 'stm32wba') {
+  if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0' || t.chip.family === 'stm32l4' || t.chip.family === 'stm32wba') {
     // Its watchdog, once started, counts on while the core is stopped, unless it is told to wait for the debugger
-    const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : t.chip.family === 'stm32wba' ? 0xe0044008 : 0x44024008;
+    const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : t.chip.family === 'stm32l4' ? 0xe0042008 : t.chip.family === 'stm32wba' ? 0xe0044008 : 0x44024008;
     t.halt = async () => {
       if (g0) await write32(0x4002103c, ((await read32(0x4002103c)) | 0x08000000) >>> 0);      // RCC: that register's clock
       await write32(freeze, ((await read32(freeze)) | 0x1000) >>> 0);       // DBGMCU, the IWDG
@@ -406,6 +424,7 @@ async function identify(t) {
     if (c[0] === 'H5') return { family: 'stm32h5', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
     if (c[0] === 'WBA') return { family: 'stm32wba', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
     if ([0x460, 0x466, 0x456].includes(id & 0xfff)) return { family: 'stm32g0', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 2048, uid: fam.uid };
+    if ([0x435, 0x464, 0x462].includes(id & 0xfff)) return { family: 'stm32l4', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 2048, uid: fam.uid };
     return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
   const ti = await safe(0x50001318);                           // CC13x2, CC26x2: FCFG1 ICEPICK_DEVICE_ID, USER_ID

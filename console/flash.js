@@ -407,6 +407,24 @@ const stm32g0 = {
   },
 };
 
+// STM32L41x to L46x: the STM32G0's controller, one bank. The core's caches would keep giving what was in the flash before:
+// off and emptied first (the program turns them on again), and the flag for an empty flash is elsewhere.
+const stm32l4 = {
+  ...stm32g0,
+  async start(t) {
+    const acr = await t.read32(FLASH);
+    if (acr & 0x600) {
+      await t.write32(FLASH, (acr & ~0x600) >>> 0);
+      await t.write32(FLASH, ((acr & ~0x600) | 0x1800) >>> 0);
+      await t.write32(FLASH, (acr & ~0x1e00) >>> 0);
+    }
+    await stm32g0.start(t);
+  },
+  async done(t) {
+    if ((await t.read32(FLASH + 0x10)) & 0x20000) await t.write32(FLASH + 0x10, 0x20000);    // PEMPTY: a 1 turns it over
+  },
+};
+
 // STM32WBA: FLASH, its non-secure registers. One bank of 8 kB pages; what is written goes in by 16 bytes, once each
 // between erases.
 const stm32wba = {
@@ -469,7 +487,7 @@ const stm32wl3 = {
   },
 };
 
-export const DRIVERS = { nrf52, nrf53, stm32f0, stm32g0, stm32h5, stm32wba, stm32wl3, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+export const DRIVERS = { nrf52, nrf53, stm32f0, stm32g0, stm32l4, stm32h5, stm32wba, stm32wl3, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;

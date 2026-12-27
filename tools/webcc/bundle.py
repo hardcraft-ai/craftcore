@@ -351,6 +351,7 @@ meta = {
     "board": a.board, "target": a.target,
     "chip": ESP["target"] if ESP else "stm32" if "CRAFT_SYSMEM" in defines else "nrf52" if "CRAFT_APP" in defines
             else "stm32g0" if "fw-stm32g0" in defines.get("CRAFT_FW", "")
+            else "stm32l4" if "fw-stm32l4" in defines.get("CRAFT_FW", "")
             else "stm32wba" if "fw-stm32wba" in defines.get("CRAFT_FW", "")
             else "stm32wl3" if "fw-stm32wl3" in defines.get("CRAFT_FW", "")
             else "stm32h5" if "fw-stm32h5" in defines.get("CRAFT_FW", "")

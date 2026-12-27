@@ -5,8 +5,8 @@ The device is named by its USB serial number, the board's own unique id that `++
 its serial port from that, never from a port name, which changes with the socket and the order of plugging in.
 A board whose serial port is its debugger's (an ST-LINK on a Nucleo) is named by the debugger's serial number,
 `probe`, and checked against the chip's own that `++id` gives. A board plugged into another computer of the bench,
-`host`, is reached through ssh: a few lines of Python there (pyserial) carry the port's bytes, and nothing listens
-on the network.
+`host`, is reached through ssh: a few lines of Python there carry the port's bytes, and nothing listens on the
+network.
 Every reply is handed back as the device wrote it, so that a failure in the report says what the device said.
 
 Only Python's standard library is used, but for the Bluetooth keywords, whose central (craftcore_ble.py) needs
@@ -55,11 +55,55 @@ def pieces(data, write):
 exec(PIECES)
 
 BRIDGE = PIECES + r"""
-import fcntl, glob, os, select, subprocess, sys, termios, time, serial
-ports = sorted(glob.glob(sys.argv[1]))
+import fcntl, glob, os, re, select, subprocess, sys, termios, time
+def mac(key):           # macOS has no by-id names: the port of the USB device with this serial number, from IOKit's tree
+    out = subprocess.run(["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0"], stdout=subprocess.PIPE).stdout
+    found, own = [], None
+    for line in out.decode(errors="replace").splitlines():
+        if "<class IOUSBHostDevice" in line:
+            own = None
+        m = re.search('"(USB Serial Number|IOCalloutDevice)" = "([^"]*)"', line)
+        if m and m.group(1) == "IOCalloutDevice":
+            if own == key and m.group(2) not in found:
+                found.append(m.group(2))
+        elif m and own is None:
+            own = m.group(2)
+    return found
+class Raw:              # what is used of pyserial, for a computer without it
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        a = termios.tcgetattr(self.fd)
+        a[0] = a[1] = 0
+        a[2] = a[2] | termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[3] = 0
+        a[4] = a[5] = termios.B115200
+        a[6][termios.VMIN] = a[6][termios.VTIME] = 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, a)
+    def fileno(self):
+        return self.fd
+    def read(self, n):
+        d = os.read(self.fd, n)
+        if not d:
+            sys.exit("the serial port went")
+        return d
+    def write(self, d):
+        while d:
+            try:
+                d = d[os.write(self.fd, d):]
+            except BlockingIOError:
+                select.select([], [self.fd], [], 1)
+    def flush(self):
+        termios.tcdrain(self.fd)
+    def reset_input_buffer(self):
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+ports = sorted(glob.glob(sys.argv[1])) or (mac(sys.argv[1].split("*")[1]) if sys.platform == "darwin" else [])
 if not ports:
     sys.exit("no serial port " + sys.argv[1])
-s = serial.Serial(ports[0], 115200, timeout=0)
+try:
+    import serial
+    s = serial.Serial(ports[0], 115200, timeout=0)
+except ImportError:
+    s = Raw(ports[0])
 fcntl.ioctl(s.fileno(), termios.TIOCEXCL)
 t0 = time.time()
 while True:
@@ -543,6 +587,7 @@ class Device:
         """A board on its debugger's serial port, which stays through the restart, or on another computer, where the
         bridge ends with the port and is made again. The device answers again, and `++up` says it started after the
         command."""
+        self.others_s = 0.0         # of this restart alone
         t0 = time.time()            # before the line goes: _send waits a moment after it
         self._send(command)
         return self._answers_again(command, t0, wait)
