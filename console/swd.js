@@ -334,9 +334,9 @@ export async function attach(probe, { ap = 0 } = {}) {
       await halt();
     };
   }
-  if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0' || t.chip.family === 'stm32wba') {
+  if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0' || t.chip.family === 'stm32l4' || t.chip.family === 'stm32wba') {
     // Its watchdog, once started, counts on while the core is stopped, unless it is told to wait for the debugger
-    const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : t.chip.family === 'stm32wba' ? 0xe0044008 : 0x44024008;
+    const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : t.chip.family === 'stm32l4' ? 0xe0042008 : t.chip.family === 'stm32wba' ? 0xe0044008 : 0x44024008;
     t.halt = async () => {
       if (g0) await write32(0x4002103c, ((await read32(0x4002103c)) | 0x08000000) >>> 0);      // RCC: that register's clock
       await write32(freeze, ((await read32(freeze)) | 0x1000) >>> 0);       // DBGMCU, the IWDG
@@ -406,6 +406,7 @@ async function identify(t) {
     if (c[0] === 'H5') return { family: 'stm32h5', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
     if (c[0] === 'WBA') return { family: 'stm32wba', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
     if ([0x460, 0x466, 0x456].includes(id & 0xfff)) return { family: 'stm32g0', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 2048, uid: fam.uid };
+    if ([0x435, 0x464, 0x462].includes(id & 0xfff)) return { family: 'stm32l4', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 2048, uid: fam.uid };
     return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
   const ti = await safe(0x50001318);                           // CC13x2, CC26x2: FCFG1 ICEPICK_DEVICE_ID, USER_ID
