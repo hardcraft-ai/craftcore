@@ -68,4 +68,6 @@ On a MAX32657EVKIT, through its own J-Link: the program written to flash (8 kB i
 restarting a core left in a loop, blank flash told from written, and the same built by the browser's compiler. Not
 tested: the chip's low-power modes, its radio, and the non-secure state.
 
-The suites of [examples/hello-max32](../examples/hello-max32/tests), provisioning and health.
+The suites of [examples/hello-max32](../examples/hello-max32/tests): provisioning, health, the log, and endurance (a hundred
+restarts, five faults and five hangs brought back by the watchdog, 5000 lines, an hour of questions every ten seconds without
+a missing answer or a restart). Power on was seen once, after the kit was plugged in; the log over a power cut was not tried.
