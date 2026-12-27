@@ -57,7 +57,7 @@ FetchContent_Declare(cmsis_core
     URL_HASH SHA256=d8a044e4b50b7112476d6855a12c729ae2b70b3f77a2a038c23890e9a3515973 SOURCE_SUBDIR none)
 FetchContent_Declare(cmsis_l4
     URL https://github.com/STMicroelectronics/cmsis-device-l4/archive/refs/tags/v1.7.4.tar.gz
-    URL_HASH SHA256=@L4HASH@ SOURCE_SUBDIR none)
+    URL_HASH SHA256=08e6d46b21cee2b47132c31bc9473c407d136009bf5951031aae141f04da3a05 SOURCE_SUBDIR none)
 FetchContent_Declare(tinyusb
     URL https://github.com/hathach/tinyusb/archive/refs/tags/0.18.0.tar.gz
     URL_HASH SHA256=e7fa1bd723213749a0362c79eaccc99e84c8adea8f0a63588c4e4812608b7aa9 SOURCE_SUBDIR none)

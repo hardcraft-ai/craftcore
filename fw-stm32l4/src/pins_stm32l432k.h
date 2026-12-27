@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Which pins reach which parts of the 32-pin STM32L432 (KB and KC), from the alternate function tables of its datasheet.
+// Which pins reach which parts of the 32-pin STM32L432 (KB and KC), from its datasheet; the same as ST's open pin
+// data gives through fw-stm32h5/tools/pins.py.
 // PA11 and PA12 are the USB port's and are not here.
 // The pins the package has, a bit for each: PA0 to PA15, PB0, PB1, PB3 to PB7, PC14, PC15, PH3
 #define CRAFT_PORT_PINS(port) ((port) == 0 ? 0xffffu : (port) == 1 ? 0x00fbu : (port) == 2 ? 0xc000u : (port) == 7 ? 0x0008u : 0u)
