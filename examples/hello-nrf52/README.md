@@ -29,5 +29,5 @@ through the kit's J-Link), `dk-health.tc` with the reset pin and a debugger's re
 20 times, 5 faults and 5 hung programs, 5000 lines back whole, and an hour without a missing answer or a restart. The log starts
 again after the reset pin, which takes this chip's RAM contents. Both cables pulled and put back: `++last` says power on.
 
-On an nRF52 DK (0.1.1), with the same suites through its J-Link's serial port: `dk-provision.tc`, `dk-health.tc` and
-`dk-log.tc`.
+On an nRF52 DK (0.1.1), with the same suites through its J-Link's serial port: `dk-provision.tc`, `dk-health.tc`,
+`dk-log.tc`, and `dk-endurance.tc` with its hour, as on the nRF5340 DK.
