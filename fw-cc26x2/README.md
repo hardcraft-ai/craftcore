@@ -99,4 +99,5 @@ running, and `++rst` with the radio on, with JTAG on and off.
 
 The suites of [examples/hello-cc26x2](../examples/hello-cc26x2/tests): provisioning, health, the log, and endurance (a hundred
 restarts, five faults and five hangs brought back by the watchdog, 5000 lines, an hour of questions every ten seconds without
-a missing answer or a restart). `++last` tells `++rst`, the reset pin, the watchdog and a fault apart.
+a missing answer or a restart). `++last` tells `++rst`, the reset pin, the
+watchdog, a fault and power on apart; the log stays through all of them but the last, after which it begins again.
