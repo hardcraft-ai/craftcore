@@ -58,6 +58,7 @@ for (const pad of [0, 0x400]) {
   assert.equal(i.at, 0x877ff400); assert.equal(i.entry, 0x87800000); assert.equal(i.dcd.length, 16); assert.equal(i.bytes.length, 0x2000);
   assert.ok(i.bytes.subarray(12, 16).every((x) => !x));
 }
+assert.equal(imx.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
 assert.equal(imx.image(new Uint8Array(9000)), null);
 assert.throws(() => imx.board('x.bin', new Uint8Array(9000)), /neither/);
 
@@ -115,6 +116,9 @@ class UBoot {
     else if (c === 'flash:rootfs') { apply(this.disk, this.buffer); this.say('OKAY'); }
     else if (c === 'oem console') { if (this.printed) { for (const l of this.printed.split('\n')) this.say('INFO' + l); this.say('OKAY'); } else this.say('FAILEmpty console'); this.printed = ''; }
     else if (c === 'oem run:sysboot') setTimeout(() => this.drop(new Error('gone')), 5);
+    else if (c.startsWith('oem run:printenv s')) { this.printed = 's=2000'; this.say('OKAY'); }
+    else if (c.startsWith('oem run:mmc read')) { const [, , , , at, n] = c.split(' ').map((x) => parseInt(x, 16)); this.ram = this.disk.subarray((at - 0x2000) * 512, (at - 0x2000 + n) * 512); this.printed = 'OK'; this.say('OKAY'); }
+    else if (c.startsWith('oem run:crc32')) { this.printed = `crc32 for 90 ... 99 ==> ${imx.crc32(this.ram.subarray(0, parseInt(c.split(' ')[3], 16))).toString(16).padStart(8, '0')}`; this.say('OKAY'); }
     else if (c.startsWith('oem run:')) { this.ran.push(c.slice(8)); this.printed = c.includes('part list') ? `mmc0 is current device\n${this.table}` : c.slice(8); this.say(c.includes('bad') ? 'FAIL' : 'OKAY'); }
     else this.say('FAILunknown');
     return { status: 'ok' };
@@ -122,10 +126,12 @@ class UBoot {
 }
 {
   const u = new UBoot(), fb = await openFastboot(u);
-  const b = { install: { part: 'rootfs', survey: ['part list'], expect: 'current device', keep: { text: '"factory"', why: 'keep it' }, layout: ['setenv d {uuid1}', 'setenv e {uuid1}', 'setenv r {uuid2}', 'part list'], laid: '"rootfs"' }, boot: ['setenv x', 'sysboot'] };
+  const b = { install: { part: 'rootfs', survey: ['part list'], expect: 'current device', keep: { text: '"factory"', why: 'keep it' }, layout: ['setenv d {uuid1}', 'setenv e {uuid1}', 'setenv r {uuid2}', 'part list'], laid: '"rootfs"', verify: { start: ['part start', 'printenv s'], read: 'mmc read 90 {block} {blocks}', ram: '90' } }, boot: ['setenv x', 'sysboot'] };
   const image = sample(900, 0, 5);
   const r = await imx.install(fb, b, new Blob([image]));
   assert.ok(r.pieces > 1); assert.ok(Buffer.from(u.disk).equals(Buffer.from(image)));
+  await imx.verify(fb, b, new Blob([image]), { step: 1 << 20 });
+  u.disk[2000000] ^= 1; await assert.rejects(imx.verify(fb, b, new Blob([image]), { step: 1 << 20 }), /near 1 MB/); u.disk[2000000] ^= 1;
   const ids = u.ran.slice(1, 4).map((c) => c.split(' ')[2]); assert.equal(ids[0], ids[1]); assert.notEqual(ids[0], ids[2]);
   await assert.rejects(fb.shell('bad'), (e) => e.output === 'bad');
   await assert.rejects(fb.command('x'.repeat(65)), /64 characters/);

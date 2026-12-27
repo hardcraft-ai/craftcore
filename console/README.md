@@ -61,7 +61,7 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   memory through the chip's boot ROM over WebHID ([sdp.js](sdp.js)), and then its storage is written and its system
   started through U-Boot's fastboot over WebUSB ([fastboot.js](fastboot.js)). It takes U-Boot's own `u-boot.imx`, or a
   board's package ([tools/imx](../tools/imx), [imx.js](imx.js)). Tested on an i.MX 7Dual board: U-Boot in memory in
-  0.8 s, 64 MB to the board in 2.1 s. The i.MX 6 chips speak the same protocol and are not yet tested.
+  0.8 s, an image of 946 MB written in 59 s, read back and compared. The i.MX 6 chips speak the same protocol and are not yet tested.
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
   (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
   TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console

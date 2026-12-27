@@ -91,6 +91,33 @@ export async function install(fb, b, file, { log = () => {}, progress = () => {}
   return fb.flash(b.install.part, file, { progress });
 }
 
+// Reads what was written back from the storage into the board's memory, and compares checksums with the file. To be done
+// before the system starts: it changes its file system.
+export async function verify(fb, b, file, { progress = () => {}, step = 64 << 20 } = {}) {
+  const v = b.install.verify;
+  let out = '';
+  for (const c of v.start) out = await fb.shell(c);
+  const first = parseInt((out.match(/([0-9a-f]+)\s*$/i) || [])[1], 16);
+  if (!Number.isFinite(first)) throw new Error('where the partition starts could not be read');
+  for (let at = 0; at < file.size; at += step) {
+    const n = Math.min(step, file.size - at);
+    const read = v.read.replace('{block}', (first + at / 512).toString(16)).replace('{blocks}', Math.ceil(n / 512).toString(16));
+    const [want, got] = await Promise.all([
+      file.slice(at, at + n).arrayBuffer().then((x) => crc32(new Uint8Array(x))),
+      fb.shell(read).then(() => fb.shell(`crc32 ${v.ram} ${n.toString(16)}`)),
+    ]);
+    if (parseInt((got.match(/==>\s*([0-9a-f]{8})/i) || [])[1], 16) !== want) throw new Error(`the storage does not hold what was written, near ${Math.round(at / 1e6)} MB: write it again`);
+    progress(Math.min(1, (at + n) / file.size));
+  }
+}
+let table;
+export function crc32(bytes) {
+  table ||= Uint32Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? (i >>> 1) ^ 0xedb88320 : i >>> 1; return i; });
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return ~c >>> 0;
+}
+
 export async function boot(fb, b) {
   const list = b.boot || ['boot'];
   for (const c of list.slice(0, -1)) await fb.shell(c);

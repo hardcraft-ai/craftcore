@@ -73,7 +73,7 @@ board's memory, writes Linux to its storage and starts it. No tools to install, 
 <article class="kortti"><span class="kentta">WebHID</span><h3>The boot ROM</h3><p>Started from USB, the chip's own ROM waits as a HID device. The page writes the memory's settings and U-Boot through it, reads the end back and starts it.</p></article>
 <article class="kortti"><span class="kentta">WebUSB</span><h3>U-Boot's fastboot</h3><p>U-Boot then runs in the board's memory and answers over fastboot: commands with their output, and images into partitions.</p></article>
 <article class="kortti"><span class="kentta">sparse</span><h3>Images of any size</h3><p>The image is read from your disk piece by piece. Each piece says where it goes, and empty blocks travel as a number.</p></article>
-<article class="kortti"><span class="kentta">RAM</span><h3>Nothing is written unasked</h3><p>Loading U-Boot and starting the system leave the storage as it is. Writing an image shows first what is there.</p></article>
+<article class="kortti"><span class="kentta">RAM</span><h3>Nothing is written unasked</h3><p>Loading U-Boot and starting the system leave the storage as it is. Writing an image shows first what is there, and reads back afterwards what was written.</p></article>
 </div></section>
 
 <section id="own"><div class="nro">YOUR BOARD</div><h2>What the board's file is.</h2>
@@ -241,9 +241,15 @@ $('yes').onclick = () => { $('sure').hidden = true; doing(4, async () => {
   writing = true;
   tell(4, 'Writing. Keep this page open and the cable in.');
   const r = await imx.install(fb, board, image, { log, progress: (f) => { progress(f); tell(4, `Writing, ${Math.floor(f * 100)} %. Keep this page open and the cable in.`); } });
-  image = null;
   log(`Written: ${(r.bytes / 1e6).toFixed(0)} MB, of which ${(r.sent / 1e6).toFixed(0)} MB over USB, ${seconds(t)}`, 'l');
-  tell(4, 'Written.', 'ok');
+  if (board.install.verify) {
+    const t = performance.now(), how = (f) => { progress(f); tell(4, `Reading it back, ${Math.floor(f * 100)} %.`); };
+    how(0);
+    await imx.verify(fb, board, image, { progress: how });
+    log(`Read back and compared, ${seconds(t)}: as in the file`, 'l');
+  }
+  image = null;
+  tell(4, 'Written. Now start the system.', 'ok');
 }); };
 show();
 </script>

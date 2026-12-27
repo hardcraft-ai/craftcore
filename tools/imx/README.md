@@ -22,7 +22,8 @@ A package adds the storage:
     "keep": { "text": "\"factory\"", "why": "This board has its maker's software: nothing is written." },
     "layout": ["setenv d {uuid1}", "setenv r {uuid2}", "setenv n name=rootfs,start=4MiB,size=-",
                "setenv p \"uuid_disk=$d;$n,uuid=$r\"", "gpt write mmc 0 $p", "part list mmc 0"],
-    "laid": "\"rootfs\""
+    "laid": "\"rootfs\"",
+    "verify": { "start": ["part start mmc 0 1 s", "printenv s"], "read": "mmc read 90000000 {block} {blocks}", "ram": "90000000" }
   },
   "boot": ["sysboot mmc 0:1 any 0x8a000000 /boot/extlinux/extlinux.conf"]
 }
@@ -33,6 +34,8 @@ A package adds the storage:
 - `usb`: `[{ "vendorId": …, "productId": … }]`, for a chip whose USB identity has been fused to another.
 - `install.survey`: U-Boot commands whose output must hold `expect` before anything is written, and must not hold
   `keep.text`. `layout` divides the storage (`{uuid1}` is a new identifier each time), and its last output must hold `laid`.
+- `install.verify`: what was written is read back into the board's memory at `ram`, 64 MB at a time, and compared by checksum.
+  `start` ends in the partition's first block, in hexadecimal.
 - `boot`: the last command does not come back.
 - A command holds 55 characters: fastboot's 64 without `oem run:`. Longer ones go through U-Boot's variables, as above.
 - `"uboot": { "file": "u-boot-dtb.bin", "at": "87800000" }` puts a vector table in front of a plain program.
