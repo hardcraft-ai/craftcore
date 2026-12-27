@@ -199,10 +199,26 @@ bool craft_led_state(void) { return false; }
 static uint8_t rx[512];
 static volatile uint32_t rx_head, rx_tail;
 
+// The J-Link holds the line low for a moment when its port is first opened. The UART takes that for a zero byte, says
+// only after it that its stop bit was missing (RX_FERR), and then gives one or two of all ones as the line rises: none is taken.
 void UART_IRQHandler(void) {
+    static uint32_t broken_at;
+    static bool broken;
     MXC_UART->intfl = MXC_UART->intfl;
     while (!(MXC_UART->status & MXC_F_UART_STATUS_RX_EM)) {
         uint8_t c = (uint8_t)MXC_UART->fifo;
+        if (!c) {                                                   // two bits' time for the flag: no text has a zero
+            const uint32_t from = SysTick->VAL, wait = 2 * CORE_HZ / BAUD;
+            while (!(MXC_UART->intfl & MXC_F_UART_INTFL_RX_FERR) && (from - SysTick->VAL + (from < SysTick->VAL ? SysTick->LOAD + 1 : 0)) < wait) {}
+            if (MXC_UART->intfl & MXC_F_UART_INTFL_RX_FERR) {
+                MXC_UART->intfl = MXC_F_UART_INTFL_RX_FERR;
+                broken_at = ms;
+                broken = true;
+                continue;
+            }
+        }
+        if (ms - broken_at >= 100) broken = false;
+        if (c == 0xff && broken) continue;
         if (rx_head - rx_tail < sizeof rx) rx[rx_head++ % sizeof rx] = c;
     }
 }

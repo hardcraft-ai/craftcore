@@ -70,4 +70,5 @@ tested: the chip's low-power modes, its radio, and the non-secure state.
 
 The suites of [examples/hello-max32](../examples/hello-max32/tests): provisioning, health, the log, and endurance (a hundred
 restarts, five faults and five hangs brought back by the watchdog, 5000 lines, an hour of questions every ten seconds without
-a missing answer or a restart). Not tried yet: a cut of the supply, for `++last` and the log.
+a missing answer or a restart). A cut of the
+supply: `++last` says power on, and the log begins again.
