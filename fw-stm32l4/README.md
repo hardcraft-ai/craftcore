@@ -61,6 +61,9 @@ computer reached with ssh, with the suites in [examples/hello-stm32l4/tests](../
 - I2C to a display (an SSD1306 on PB7 and PB6), its driver a module loaded into [examples/modules](../examples/modules)
   while it ran: 2083 rows of text in 30 s, none refused, the text right on the glass; a wrong address and crossed wires
   are told as errors.
+- `++dfu` and the console's DFU installer (in Node): the ROM's DFU device up in a second, 27 kB written and compared in
+  7.5 s, the board back 0.8 s after, the log kept. The program was built by the browser's compiler (in Node too). Another build of
+  it ran from RAM through the J-Link, and the reset pin brought the flash's program back.
 
-Not run yet: the supply cut in the middle of a write, PWM, the UARTs and SPI on a wire, `++dfu`, a program from the
-browser's compiler.
+Not run yet: the supply cut in the middle of a write, PWM, the UARTs and SPI on a wire, the web pages themselves with
+this board.
