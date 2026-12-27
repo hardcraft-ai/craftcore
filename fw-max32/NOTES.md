@@ -28,3 +28,7 @@ Not to be had: P0.5 and P0.9 (the serial port), P0.13 (the LED).
 - There is no second serial port, so a UART module (a radar, a GPS) does not go on this chip.
 - Tried on a MAX32657EVKIT: pins, edges, timers, PWM, I2C with its accelerometer. The SPI clocks and sends at the right
   speed; receiving waits for a device.
+- **The chip has no register for why it started**, but the watchdog's control register keeps a flag of its restart
+  (RST_LATE) until it is cleared; RST_EARLY beside it reads as one always. RAM keeps its contents over every restart but a
+  loss of the supply, so a word there tells power on, and another `++rst`. What is left is the reset pin, or a debugger's
+  reset, which looks the same; so would a dip of the supply too short for the RAM to notice.

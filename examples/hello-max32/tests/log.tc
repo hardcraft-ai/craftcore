@@ -1,0 +1,78 @@
+# hello's log of events (++log): is what happened to the board there afterwards?
+#
+# The log is the newest 64 entries, in RAM, which a restart leaves. It is cleared first.
+#
+#   testcraft run log.tc --set probe=001260123456
+#
+# probe: the J-Link's USB serial number.
+
+suite         hello-max32 log
+tests         hello-max32
+board         Analog Devices MAX32657EVKIT
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-max32/README.md
+requirements  fw-max32/README.md: The log of events
+
+input         probe
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# Each start is an entry with its cause; the first after a clearing is the clearing.
+test  Starts  [merge]
+    ${c} =         dev.log_clear
+    check          ${c.place}       == RAM
+    should-contain  ${c.text}       the log was cleared
+    dev.restart    15
+    ${a} =         dev.log           ${c.next}
+    should-contain  ${a.text}       start: asked for
+    dev.hang       20
+    ${w} =         dev.log           ${a.next}
+    should-contain  ${w.text}       start: the watchdog
+    dev.hang       20    how=fault
+    ${f} =         dev.log           ${w.next}
+    should-contain  ${f.text}       start: a fault at 0x
+    dev.reset_pin  15
+    ${p} =         dev.log           ${f.next}
+    should-contain  ${p.text}       start: the reset pin
+
+# A start that repeats is counted, in one entry.
+test  Repeated starts  [merge]
+    dev.log_clear
+    dev.restart    15
+    dev.restart    15
+    ${a} =         dev.log
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    dev.restart    15
+    ${b} =         dev.log
+    check          ${b.lines}       == ${a.lines}
+    should-contain  ${b.last}       the same start 9 more times
+    dev.ask        ++note 1
+    ${n} =         dev.log
+    should-contain  ${n.text}       the same start 9 more times
+
+# Past its end many times: the newest entries are there, whole and in order.
+test  Round and round  [merge]
+    ${r} =         dev.log_fill      1500
+    check          ${r.wrong}       == 0
+    check          ${r.newest}      == true
+    check          ${r.kept}        == 64
+    dev.restart    15
+    ${l} =         dev.log
+    should-contain  ${l.text}       note 1499
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0
