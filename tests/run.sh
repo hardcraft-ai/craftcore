@@ -33,6 +33,7 @@ fi
 # The console's and the IDE's scripts parse
 if command -v node >/dev/null; then
     node tests/scripts.mjs
+    node tests/imx.mjs
 else
     echo "scripts: no node here, the console's scripts were not checked"
 fi

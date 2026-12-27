@@ -1,0 +1,259 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Bringing up an i.MX 6 or i.MX 7 board from the browser: U-Boot into its memory through the chip's boot ROM (WebHID),
+     then its storage written and its system started through U-Boot's fastboot (WebUSB). ../sdp.js, ../fastboot.js, ../imx.js -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>i.MX from the browser · craftcore</title>
+<meta name="description" content="An i.MX 6 or i.MX 7 board, a USB cable and a web page: load U-Boot, write Linux to the board's storage and start it, with nothing to install.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="i.MX from the browser · craftcore">
+<meta property="og:description" content="Bring up an i.MX Linux board from a web page.">
+<link rel="alternate" type="text/plain" title="For AI assistants" href="llms.txt">
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="../efr32/site.css">
+<style>
+.alusta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; align-items: stretch; }
+@media (max-width: 60rem) { .alusta { grid-template-columns: minmax(0, 1fr); } }
+.alusta .paneeli { align-content: start; }
+.alusta .loki { height: auto; min-height: 20rem; flex: 1; max-height: 70vh; }
+.alusta .oikea { display: flex; flex-direction: column; gap: 14px; }
+.askel.odottaa { opacity: .5; }
+.varmistus { border-left: 4px solid #ef8a17; padding: 4px 0 4px 12px; display: grid; gap: 8px; font-size: .95rem; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="nauha" aria-hidden="true"><i style="background:#d33a2c"></i><i style="background:#ef8a17"></i><i style="background:#22262b"></i><i style="background:#e8c21a"></i><i style="background:#2f6fd0"></i><i style="background:#2f9e57"></i><i style="background:#f4f1ea"></i><i style="background:#8a4fc0"></i><i style="background:#8e9196"></i><i style="background:#8a5a33"></i></div>
+<header class="yla"><span class="ylavasen"><a class="emo" href="https://hardcraft.ai" title="Hardcraft: all the Crafts" aria-label="Hardcraft home"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#111"/><circle cx="16" cy="16" r="5" fill="#37c47a"/></svg><span>Hardcraft</span></a><span class="erotin" aria-hidden="true">/</span><a class="merkki" href="./"><span class="pallo" aria-hidden="true"></span>craftcore · i.MX</a></span>
+<nav><a href="#board" aria-current=page>Board</a><a href="#how">How it works</a><a href="#own">Your board</a><a href="https://hardcraft-ai.github.io/craftcore/">Console</a><a href="https://github.com/hardcraft-ai/craftcore">GitHub</a></nav></header>
+<main>
+<section class="sankari pieni" style="border-top:0"><div>
+<h1>An i.MX board from a web page.</h1>
+<p class="ingressi">An i.MX 6 or i.MX 7 board with nothing on it, a USB cable and this page. It loads U-Boot into the
+board's memory, writes Linux to its storage and starts it. No tools to install, and nothing leaves your computer.</p>
+<p class="ei-tukea" id="nousb" hidden>This page needs WebHID and WebUSB: open it in Chrome or Edge on a computer.</p>
+</div></section>
+
+<section id="board" style="padding-top:1.2rem"><div class="alusta">
+<div class="paneeli">
+  <div class="askel" id="s1">
+    <h3><span>01</span>The board's file</h3>
+    <div class="rivi"><button id="pick" class="paa">Choose</button><input type="file" id="pickfile" accept=".imxboard,.imx,.bin" hidden></div>
+    <div class="tilarivi" id="t1">U-Boot's own u-boot.imx for the board, or a board's package (.imxboard).</div>
+  </div>
+  <div class="askel" id="s2">
+    <h3><span>02</span>The boot ROM</h3>
+    <div class="rivi"><button id="start">Load U-Boot</button><button id="restart" hidden title="Cuts the board's power for a moment, for a board that was left in the middle">Restart the board</button></div>
+    <div class="tilarivi" id="t2">Set the board to start from USB, plug it in and switch it on.</div>
+  </div>
+  <div class="askel" id="s3">
+    <h3><span>03</span>U-Boot</h3>
+    <div class="rivi"><button id="connect">Connect</button><button id="boot" disabled>Start the system</button></div>
+    <div class="tilarivi" id="t3">The board comes back to USB as another device: the browser asks for it once more.</div>
+  </div>
+  <div class="askel" id="s4" hidden>
+    <h3><span>04</span>Its storage</h3>
+    <div class="rivi"><button id="image" disabled>Write an image</button><input type="file" id="imagefile" accept=".img,.ext4,.raw,.simg" hidden></div>
+    <div class="varmistus" id="sure" hidden><span id="suretext"></span><div class="rivi"><button id="yes">Erase and write</button><button id="no">Cancel</button></div></div>
+    <div class="tilarivi" id="t4">The file system's image, uncompressed.</div>
+  </div>
+</div>
+<div class="paneeli oikea">
+  <progress id="progress" max="1" value="0" style="visibility:hidden"></progress>
+  <pre class="loki" id="loki" aria-live="polite"></pre>
+  <form class="rivi" id="lineform"><input id="line" placeholder="a U-Boot command, such as: mmc list" autocomplete="off" spellcheck="false" aria-label="U-Boot command" disabled><button disabled>Send</button></form>
+</div>
+</div></section>
+
+<section id="how"><div class="nro">HOW IT WORKS</div><h2>Two devices, one after the other.</h2>
+<div class="rivisto">
+<article class="kortti"><span class="kentta">WebHID</span><h3>The boot ROM</h3><p>Started from USB, the chip's own ROM waits as a HID device. The page writes the memory's settings and U-Boot through it, reads the end back and starts it.</p></article>
+<article class="kortti"><span class="kentta">WebUSB</span><h3>U-Boot's fastboot</h3><p>U-Boot then runs in the board's memory and answers over fastboot: commands with their output, and images into partitions.</p></article>
+<article class="kortti"><span class="kentta">sparse</span><h3>Images of any size</h3><p>The image is read from your disk piece by piece. Each piece says where it goes, and empty blocks travel as a number.</p></article>
+<article class="kortti"><span class="kentta">RAM</span><h3>Nothing is written unasked</h3><p>Loading U-Boot and starting the system leave the storage as it is. Writing an image shows first what is there, and reads back afterwards what was written.</p></article>
+</div></section>
+
+<section id="own"><div class="nro">YOUR BOARD</div><h2>What the board's file is.</h2>
+<p>U-Boot built for your board makes <code>u-boot.imx</code> or <code>u-boot-dtb.imx</code>: the memory's settings and the program
+in one file, and enough for steps 1 to 3. U-Boot needs fastboot over USB and, for its commands here, their output:</p>
+<pre class="koodi"><code>CONFIG_USB_FUNCTION_FASTBOOT=y
+CONFIG_FASTBOOT_BUF_ADDR=0x82000000
+CONFIG_FASTBOOT_FLASH=y
+CONFIG_FASTBOOT_FLASH_MMC_DEV=0
+CONFIG_FASTBOOT_OEM_RUN=y
+CONFIG_CONSOLE_RECORD=y
+CONFIG_FASTBOOT_CMD_OEM_CONSOLE=y</code></pre>
+<p>A package adds how the storage is divided, which partition the image goes to, what must never be written over and how
+the system starts: <a href="https://github.com/hardcraft-ai/craftcore/tree/main/tools/imx">tools/imx</a>. On Windows the
+fastboot device needs the WinUSB driver.</p>
+<p class="huom">Tried so far on an i.MX 7Dual board, from Chrome on a Mac. The i.MX 6 chips speak the same protocol but have not
+been tried yet, nor has Windows.</p>
+</section>
+</main>
+<footer>
+<p>Part of <a href="https://hardcraft.ai">Hardcraft</a>: open hardware, designed with AI. Source:
+<a href="https://github.com/hardcraft-ai/craftcore">github.com/hardcraft-ai/craftcore</a>, Apache-2.0. i.MX is a trademark
+of NXP. This page is not made or endorsed by NXP.</p>
+</footer>
+
+<script type="module">
+import * as sdp from '../sdp.js';
+import * as fastboot from '../fastboot.js';
+import * as imx from '../imx.js';
+const $ = (id) => document.getElementById(id), KEPT = 'craft-imx-board';
+const loki = $('loki');
+function log(text, kind = '') {
+  const s = document.createElement('span');
+  if (kind) s.className = kind;
+  s.textContent = text + '\n';
+  loki.append(s);
+  while (loki.childNodes.length > 800) loki.firstChild.remove();
+  loki.scrollTop = loki.scrollHeight;
+}
+const tell = (n, text, kind = '') => { const t = $('t' + n); t.textContent = text; t.className = 'tilarivi' + (kind ? ' ' + kind : ''); };
+const progress = (f) => { $('progress').style.visibility = 'visible'; $('progress').value = f; };
+const seconds = (t) => ((performance.now() - t) / 1000).toFixed(1) + ' s';
+
+let board = null, fb = null, rom = null, busy = false, image = null, writing = false;
+if (!navigator.hid || !navigator.usb) $('nousb').hidden = false;
+
+function show() {
+  const can = !!(navigator.hid && navigator.usb) && !busy;
+  $('pick').disabled = busy;
+  $('start').disabled = $('restart').disabled = !can || !board || !!fb;
+  $('restart').hidden = !board?.restart;
+  $('connect').disabled = !can || !!fb;
+  $('boot').disabled = !fb || busy;
+  $('s4').hidden = !board?.install;
+  $('image').disabled = !fb || busy;
+  for (const e of $('lineform').elements) e.disabled = !fb || busy;
+  const next = !board ? 'pick' : fb ? 'boot' : up ? 'connect' : 'start';
+  for (const id of ['pick', 'start', 'connect', 'boot']) $(id).classList.toggle('paa', id === next);
+}
+let up = false;                                 // U-Boot has been started and waits to be chosen
+async function doing(step, f) {
+  if (busy) return;
+  busy = true; show();
+  let wake;
+  try { wake = await navigator.wakeLock?.request('screen').catch(() => null); await f(); }
+  catch (e) { if (e.name !== 'NotFoundError') { log(e.message, 'v'); tell(step, e.message, 'virhe'); } }
+  finally { busy = false; writing = false; wake?.release(); $('progress').style.visibility = 'hidden'; show(); }
+}
+addEventListener('beforeunload', (e) => { if (writing) e.preventDefault(); });
+
+// ---- 1: the board's file, kept in this browser
+function take(name, bytes) {
+  board = imx.board(name, bytes);
+  tell(1, board.name + (board.note ? '. ' + board.note : ''), 'ok');
+  show();
+}
+$('pick').onclick = () => $('pickfile').click();
+$('pickfile').onchange = () => doing(1, async () => {
+  const f = $('pickfile').files[0];
+  $('pickfile').value = '';
+  if (!f) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  take(f.name, bytes);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  try { localStorage.setItem(KEPT, JSON.stringify([f.name, btoa(s)])); } catch { /* too big to keep: chosen again next time */ }
+});
+try {
+  const [name, s] = JSON.parse(localStorage.getItem(KEPT));
+  take(name, Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
+} catch { /* none kept */ }
+
+// ---- 2: the boot ROM
+async function chosenRom() {
+  const filters = board.usb || sdp.FILTERS;
+  const fits = (d) => filters.some((f) => f.vendorId === d.vendorId && f.productId === d.productId);
+  const d = (await navigator.hid.getDevices()).find(fits) || (await navigator.hid.requestDevice({ filters }))[0];
+  if (!d) throw new DOMException('', 'NotFoundError');
+  return sdp.open(d);
+}
+$('start').onclick = () => doing(2, async () => {
+  rom = await chosenRom();
+  try {
+    const t = performance.now(), { open } = await rom.status();
+    log(`${rom.chip}, boot ROM${rom.name ? ` (${rom.name})` : ''}`, 'l');
+    if (!open) log('This chip is closed: it starts only programs signed for it.', 'v');
+    await imx.steps(rom, board, board.start, { log, progress });
+    log(`U-Boot started, ${seconds(t)}`, 'l');
+    up = true;
+    tell(2, 'U-Boot is running in the board\'s memory.', 'ok');
+    tell(3, 'Now connect to U-Boot.');
+  } finally { await rom.close(); rom = null; }
+});
+$('restart').onclick = () => doing(2, async () => {
+  rom = await chosenRom();
+  log('Restarting the board, about 10 s');
+  try { await imx.steps(rom, board, board.restart); }
+  catch { log('The board went away.'); tell(2, 'Load U-Boot when the board is back.'); return; }
+  finally { await rom.close(); rom = null; }
+  throw new Error('the board did not restart: switch it off and on');
+});
+navigator.hid?.addEventListener('disconnect', (e) => { if (rom && rom.device === e.device) rom.lost(); });
+
+// ---- 3: U-Boot
+$('connect').onclick = () => doing(3, async () => {
+  const device = await navigator.usb.requestDevice({ filters: fastboot.FILTERS });
+  fb = await fastboot.open(device);
+  log(`${fb.name}, fastboot ${await fb.getvar('version').catch(() => '')}`, 'l');
+  const version = await fb.shell('version').catch(() => '');
+  if (version) log(version.split('\n')[0]);
+  tell(3, 'Connected.', 'ok');
+});
+$('boot').onclick = () => doing(3, async () => {
+  log('Starting the system', 'k');
+  await imx.boot(fb, board || {});
+  await gone('The system starts.');
+});
+async function gone(text) {
+  const f = fb;
+  fb = null; up = false; $('sure').hidden = true; image = null;
+  if (f) await f.close();
+  log(text, 'l'); tell(3, text); tell(2, 'Set the board to start from USB, plug it in and switch it on.');
+}
+navigator.usb?.addEventListener('disconnect', (e) => { if (fb && fb.device === e.device && !busy) gone('The board left USB.').then(show); });
+$('lineform').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('line').value.trim();
+  if (!text) return;
+  $('line').value = '';
+  doing(3, async () => { log('=> ' + text, 'k'); const out = await fb.shell(text).catch((x) => { if (x.output) log(x.output); throw x; }); if (out) log(out); }).then(() => $('line').focus());
+};
+
+// ---- 4: the storage
+$('image').onclick = () => $('imagefile').click();
+$('imagefile').onchange = () => doing(4, async () => {
+  image = $('imagefile').files[0];
+  $('imagefile').value = '';
+  if (!image) return;
+  if (/\.(gz|xz|zst|bz2|zip)$/i.test(image.name)) throw new Error('unpack the image first');
+  log(await imx.survey(fb, board));
+  $('suretext').textContent = `${image.name}, ${(image.size / 1e6).toFixed(0)} MB, goes to ${board.install.part}. Everything now in the board's storage is lost.`;
+  $('sure').hidden = false;
+});
+$('no').onclick = () => { $('sure').hidden = true; image = null; };
+$('yes').onclick = () => { $('sure').hidden = true; doing(4, async () => {
+  const t = performance.now();
+  writing = true;
+  tell(4, 'Writing. Keep this page open and the cable in.');
+  const r = await imx.install(fb, board, image, { log, progress: (f) => { progress(f); tell(4, `Writing, ${Math.floor(f * 100)} %. Keep this page open and the cable in.`); } });
+  log(`Written: ${(r.bytes / 1e6).toFixed(0)} MB, of which ${(r.sent / 1e6).toFixed(0)} MB over USB, ${seconds(t)}`, 'l');
+  if (board.install.verify) {
+    const t = performance.now(), how = (f) => { progress(f); tell(4, `Reading it back, ${Math.floor(f * 100)} %.`); };
+    how(0);
+    await imx.verify(fb, board, image, { progress: how });
+    log(`Read back and compared, ${seconds(t)}: as in the file`, 'l');
+  }
+  image = null;
+  tell(4, 'Written. Now start the system.', 'ok');
+}); };
+show();
+</script>
+</body>
+</html>
