@@ -216,12 +216,17 @@ class Device:
         if not key:
             raise RuntimeError("no device named: attach SERIAL first")
         end = time.time() + wait
+        back = time.time() + 1.5
         while True:
             # The port found before is taken while it is there: looking the serial number up in the system's
             # device tree takes seconds where many devices are plugged in. A port name belongs to a socket, and
             # `identity` checks the serial number the device gives.
             if self.path and os.path.exists(self.path):
                 return self.path
+            # A port that went with a restart comes back under the same name, in less time than the looking up takes
+            if self.path and time.time() < min(end, back):
+                time.sleep(0.02)
+                continue
             path = usb_serial_ports().get(key)
             if path:
                 self.path = path
@@ -248,11 +253,15 @@ class Device:
         # Nobody else opens it meanwhile: a program that looks at every port that comes would take some of the bytes
         fcntl.ioctl(self.fd, termios.TIOCEXCL)
         self._alone(self.path)
-        a = termios.tcgetattr(self.fd)
-        a[0] = a[1] = 0
-        a[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
-        a[4] = a[5] = termios.B115200
-        termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        try:
+            a = termios.tcgetattr(self.fd)
+            a[0] = a[1] = 0
+            a[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+            a[4] = a[5] = termios.B115200
+            termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        except termios.error as e:      # no OSError of its own: the port went while it was being opened
+            self.close()
+            raise OSError(*e.args)
 
     def _alone(self, path, wait=30.0):
         """Waits until no other program has the port: one that had opened it before still reads, and takes bytes of the
