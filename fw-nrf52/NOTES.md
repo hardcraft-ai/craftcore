@@ -28,7 +28,8 @@ LED, and the serial port's pins on the DKs.
 - With Bluetooth on (the SoftDevice), the radio comes first: an interrupt may be held up by a few hundred microseconds,
   so nothing that counts single microseconds in software is exact. TIMER0 is the SoftDevice's; the HAL uses TIMER1.
 - The nRF5340's network core has the radio; the HAL runs on the application core.
-- The reset pin of an nRF5340 takes its RAM's contents, everywhere: what `.noinit` holds is kept over a software reset
+- The reset pin of an nRF5340 and an nRF52832 takes the RAM's contents, everywhere (measured with the pin low for 50 ms;
+  on the nRF52832 5 ms was enough): what `.noinit` holds is kept over a software reset
   and the watchdog only. An nRF52840 keeps it over the pin too.
 - The SPI of an nRF52832 sends byte by byte here, not by DMA: its DMA part has an error with single bytes.
 - Tried on an nRF52 DK: pins, edges, timers, ADC, PWM, and the SPI with its output led to its input. The HAL's

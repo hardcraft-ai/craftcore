@@ -59,8 +59,9 @@ restarting a core left in a loop and one stopped by a fault.
 The same on a PIC32CM MC00 Curiosity Nano: 19 kB written in 8 s; PWM measured to 38 kHz; the ADC against the pin driven
 low and high, and the chip's core supply; the button.
 
-The suites of [examples/hello-sam](../examples/hello-sam/tests) on both boards: provisioning, health and,
-with `CRAFT_LOG=ram`, the log and cuts of the supply. `++last` tells `++rst`, the reset pin, the watchdog, a fault and a cut of the supply apart; the
+The suites of [examples/hello-sam](../examples/hello-sam/tests) on both boards: provisioning, health,
+endurance with its hour (no answer missing, no restart nobody asked for) and, with `CRAFT_LOG=ram`, the log and cuts of
+the supply, 20 of them one after another. `++last` tells `++rst`, the reset pin, the watchdog, a fault and a cut of the supply apart; the
 RAM keeps the log through every one of them but the last, after which it begins again.
 
 Not tested: I2C and SPI with a device, the SAM E51 board's button, ADC1, the low-power modes.

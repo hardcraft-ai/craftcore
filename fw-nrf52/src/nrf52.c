@@ -52,7 +52,7 @@ static void clock_init(void) {
 #define REASON_LOCKUP RESET_RESETREAS_LOCKUP_Msk
 #else
 #define REASONS NRF_POWER->RESETREAS
-#define PIN_CLEARS_RAM false
+#define PIN_CLEARS_RAM CRAFT_UART        // an nRF52832's too, once the pin has been low for some milliseconds; an nRF52840's stays
 #define REASON_PIN POWER_RESETREAS_RESETPIN_Msk
 #define REASON_WDT POWER_RESETREAS_DOG_Msk
 #define REASON_SOFT POWER_RESETREAS_SREQ_Msk
@@ -245,7 +245,22 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 
 static void uart_sink(const void *data, size_t n) { uart_write(data, (uint32_t)n); }
 
+// P0.21 is an ordinary pin of an nRF52832 until the UICR says that it is the reset pin, as the DK's button and debugger
+// want it. Written once, into a UICR that says nothing yet, and in force from the next start: made at once. Not by a
+// program run from RAM, which a start would end.
+static void reset_pin_init(void) {
+    if (((uint32_t)&reset_pin_init >> 28) || NRF_UICR->PSELRESET[0] != 0xffffffff || NRF_UICR->PSELRESET[1] != 0xffffffff) return;
+    NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Wen;
+    for (int i = 0; i < 2; i++) {
+        NRF_UICR->PSELRESET[i] = 21;
+        while (!NRF_NVMC->READY) {}
+    }
+    NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Ren;
+    NVIC_SystemReset();
+}
+
 void craft_init(const craft_device_t *device) {
+    reset_pin_init();
     start_cause_read();
     craft_set_device(device);
     NRF_CLOCK->EVENTS_HFCLKSTARTED = 0;  // the crystal: the UART's baud rate is only as good as its clock
