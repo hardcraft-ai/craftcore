@@ -75,7 +75,11 @@ try {
     await probe.reset(true); await sleep(50); await probe.reset(false);
   } else {
     await probe.speed?.(4000);
-    const t = await attach(probe);
+    // A program that sleeps with the debug port off does not answer: what replaces or restarts it takes hold under reset
+    const t = await attach(probe).catch((e) => {
+      if (what === 'info' || !/target/.test(e.message)) throw e;
+      return attach(probe, { underReset: true });
+    });
     if (what === 'info') console.log(`${t.chip.name}, ${t.core}: ${lookText(await look(t))}`);
     else if (what === 'reset') await t.write32(0xe000ed0c, 0x05fa0004).catch(() => {});     // AIRCR: some chips go before they answer
     else {

@@ -3,7 +3,7 @@
 // (ADIv5), the core (halt, run, reset, registers), which chip it is, and writing its flash. Works the same in the
 // browser (WebUSB) and in Node (the usb package's WebUSB).
 //
-//   const t = await attach(probe)      → { dpidr, core, chip, ... }
+//   const t = await attach(probe)      → { dpidr, core, chip, ... }; attach(probe, { underReset: true }) for a sleeping one
 //   await t.read32(a), t.write32(a, v), t.read(a, words), t.write(a, words)
 //   await t.halt(), t.run(), t.resetHalt(), t.reset(), t.regs()
 //   await t.runFromRam(base, bytes)         a program linked for RAM: loaded and started, the flash untouched
@@ -31,7 +31,16 @@ const MULTIDROP = [0x01002927];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (v, n = 8) => '0x' + (v >>> 0).toString(16).padStart(n, '0');
 
-export async function attach(probe, { ap = 0 } = {}) {
+// underReset: the reset pin is held low while the debug port is found, and the core is stopped at its first instruction
+// when it is let go. For a program that sleeps with the debug port off, or that takes the port's pins: it never runs.
+export async function attach(probe, { ap = 0, underReset = false } = {}) {
+  if (!underReset) return attached(probe, ap, false);
+  await probe.reset(true);
+  await sleep(20);
+  try { return await attached(probe, ap, true); } finally { await probe.reset(false).catch(() => {}); }
+}
+
+async function attached(probe, ap, underReset) {
   let select = -1, csw = 0, cswBase = 0;
 
   // One go at a list. After a WAIT or FAULT the errors are cleared and what got through is told, for the caller
@@ -272,6 +281,15 @@ export async function attach(probe, { ap = 0 } = {}) {
       return out;
     },
   };
+
+  if (underReset) {
+    await write32(DHCSR, KEY | 3);
+    await write32(DEMCR, (await read32(DEMCR)) | 1);
+    await probe.reset(false);
+    await sleep(20);
+    if (!await waitHalted(1000)) throw new Error('the core does not stop at its reset: is the probe\'s reset wire on the chip\'s reset pin?');
+    await write32(DEMCR, (await read32(DEMCR)) & ~1);
+  }
 
   const cpuid = await read32(CPUID);
   t.core = CORES[(cpuid >> 4) & 0xfff] ?? `core ${hex(cpuid)}`;
