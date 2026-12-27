@@ -40,6 +40,24 @@ const nrf52 = {
   },
 };
 
+// nRF5340, the application core's flash: the same controller by its secure address, but a page is erased by a word of ones
+// written to its start
+const NVMC53 = 0x50039000;
+const nrf53 = {
+  async erase(t, page) {
+    await t.write32(NVMC53 + 0x504, 2);
+    await t.write32(page, 0xffffffff);
+    await until(t, NVMC53 + 0x400, 1, 1, 'erase');
+    await t.write32(NVMC53 + 0x504, 0);
+  },
+  async write(t, addr, data) {
+    await t.write32(NVMC53 + 0x504, 1);
+    await t.write(addr, words(data));
+    await until(t, NVMC53 + 0x400, 1, 1, 'write');
+    await t.write32(NVMC53 + 0x504, 0);
+  },
+};
+
 // STM32F0: FLASH. Unlocked with its two keys; pages erased one by one, the program written in half-words.
 const FLASH = 0x40022000;
 const stm32f0 = {
@@ -451,7 +469,7 @@ const stm32wl3 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, stm32wba, stm32wl3, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+export const DRIVERS = { nrf52, nrf53, stm32f0, stm32g0, stm32h5, stm32wba, stm32wl3, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;

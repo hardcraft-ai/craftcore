@@ -168,11 +168,12 @@ def usb_devices(vid, pid):
 class Device:
     """A craftcore device on USB, and on the network once its Wi-Fi is up."""
 
-    def __init__(self, serial=None, bootrom=None, probe=None, host=None):
+    def __init__(self, serial=None, bootrom=None, probe=None, host=None, debugger=None):
         self.serial = str(serial) if serial is not None else None
         self.bootrom = str(bootrom) if bootrom is not None else None
         self.probe = str(probe) if probe else None
         self.host = str(host) if host else None
+        self.debugger = str(debugger) if debugger else None
         self.path = None
         self.fd = None          # read from; written to as well, except through a bridge
         self.wfd = None
@@ -183,10 +184,11 @@ class Device:
 
     # ---- the serial port
 
-    def attach(self, serial=None, bootrom=None, probe=None, host=None):
+    def attach(self, serial=None, bootrom=None, probe=None, host=None, debugger=None):
         """Names the device by its USB serial number (and the boot ROM's, to bring it back from BOOTSEL). A board on
         its debugger's serial port: `probe` the debugger's serial number, and `serial` the chip's own when known
-        (else taken from `++id`). `host`: the bench computer it is plugged into, reached with ssh."""
+        (else taken from `++id`). A board on its own USB port that has a debugger as well: `serial`, and `debugger` the
+        debugger's serial number, for `flash` and the resets. `host`: the bench computer it is plugged into, reached with ssh."""
         self.serial = str(serial) if serial else None
         if bootrom:
             self.bootrom = str(bootrom)
@@ -194,6 +196,8 @@ class Device:
             self.probe = str(probe)
         if host:
             self.host = str(host)
+        if debugger:
+            self.debugger = str(debugger)
         if not self.serial and not self.probe:
             raise RuntimeError("attach SERIAL, or probe=DEBUGGER for a board on its debugger's serial port")
         if self.probe:
@@ -545,10 +549,17 @@ class Device:
                 e = f"answered {ident!r}"
             except (OSError, TimeoutError) as err:
                 e = err
+                if self.debugger:       # its own USB port went with the restart, and comes back as a new one
+                    self.close()
+            except RuntimeError as err:
+                if not self.debugger:
+                    raise
+                e = err
+                self.close()
             if time.time() - t0 > wait:
                 self.close()
                 raise RuntimeError(f"not back in {wait:.0f} s after {command} ({e})")
-        seconds = time.time() - t0
+        seconds = time.time() - t0 - (self.others_s if self.debugger else 0)
         up = self.up()["ms"]
         if up > (time.time() - t0) * 1000 + 500:
             raise RuntimeError(f"{command}: the device did not restart, up {up} ms")
@@ -574,12 +585,13 @@ class Device:
                            "catch {chip.mem mww 0xe000ed0c 0x05fa0004}")
 
     def _reset(self, name, what, wait, first, prepare, do):
-        if not self.probe:
-            raise RuntimeError(f"{name}: only a board on its debugger (attach probe=DEBUGGER)")
+        probe = self.probe or self.debugger
+        if not probe:
+            raise RuntimeError(f"{name}: only a board with its debugger (attach probe=DEBUGGER, or debugger=DEBUGGER)")
         tool = os.path.join(REPO, self.identity()["firmware"], "tools", "reset.sh")
         own = os.path.exists(tool)  # a platform whose debugger is no ST-LINK brings its own
         cmd = [os.environ.get("OPENOCD", "openocd"), "-f", "interface/stlink-dap.cfg",
-               "-c", f"adapter serial {self.probe}; adapter speed 1000",
+               "-c", f"adapter serial {probe}; adapter speed 1000",
                "-c", "if {[catch {transport select dapdirect_swd}]} {transport select swd}",
                "-c", prepare,
                "-c", do + "; echo {reset: done}; shutdown"]
@@ -589,14 +601,18 @@ class Device:
             if away:
                 there = self._tools_there(os.path.dirname(tool))
                 tool = there + "/reset.sh"
-            cmd = ["sh", tool, self.probe, "pin" if name == "reset_pin" else "core"]
+            cmd = ["sh", tool, probe, "pin" if name == "reset_pin" else "core"]
         if away:
             cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
         try:
             if first:               # a command to be under way when the pin goes down
                 self.ask(first)
+            env = self._tool_env()
+            if self.debugger:       # the port goes with the restart
+                self.close()
+                self.others_s = 0.0
             t0 = time.time()
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=self._tool_env(),
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=env,
                                pass_fds=[self.fd] if self.fd is not None and not self.host else [])
         finally:
             if there:
@@ -1090,6 +1106,9 @@ class Device:
         """Writes a program through the debug port, with the flash tool of the device's port
         (fw-PLATFORM/tools/flash.sh FILE PROBE), on the bench computer the board is plugged into. Returns the
         version it runs then and the seconds the whole took."""
+        probe = self.probe or self.debugger
+        if not probe:
+            raise RuntimeError("flash: only a board with its debugger (attach probe=DEBUGGER, or debugger=DEBUGGER)")
         firmware = self.identity()["firmware"]
         tools = os.path.join(REPO, firmware, "tools")
         if not os.path.exists(os.path.join(tools, "flash.sh")):
@@ -1100,12 +1119,12 @@ class Device:
             # the tool and the program to a folder of their own there, run, and the folder taken away
             there = self._tools_there(tools, file)
             try:
-                cmd = f"cd {there} && sh flash.sh {shlex.quote(os.path.basename(file))} {shlex.quote(self.probe)}"
+                cmd = f"cd {there} && sh flash.sh {shlex.quote(os.path.basename(file))} {shlex.quote(probe)}"
                 r = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, cmd], capture_output=True, text=True)
             finally:
                 self._tools_away(there)
         else:
-            r = subprocess.run(["sh", os.path.join(tools, "flash.sh"), os.path.abspath(file), self.probe],
+            r = subprocess.run(["sh", os.path.join(tools, "flash.sh"), os.path.abspath(file), probe],
                                capture_output=True, text=True, cwd=tools, env=self._tool_env())
         out = (r.stdout + r.stderr).strip().splitlines()
         for l in out:

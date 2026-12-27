@@ -364,6 +364,10 @@ async function identify(t) {
     const pages = await safe(0x10000014), size = await safe(0x10000010);
     return { family: 'nrf52', name: `nRF${part.toString(16).toUpperCase()}`, flash: 0, flashSize: pages * size, page: size };
   }
+  if (/M33/.test(t.core ?? '') && (await safe(0x00ff020c)) === 0x5340) {      // nRF5340, its application core: FICR INFO.PART
+    const pages = await safe(0x00ff0224), size = await safe(0x00ff0220);
+    return { family: 'nrf53', name: 'nRF5340', flash: 0, flashSize: pages * size, page: size };
+  }
   // STM32WL3: no DBGMCU IDCODE; SYSCFG JTAG_ID has the part (0x2027) with ST's maker code, FLASH SIZE the last word of
   // the flash. The flash at 0x10040000 in 2 kB pages; the 64-bit unique number at 0x10001EF0
   const wl3 = await safe(0x40000004);
@@ -436,6 +440,7 @@ export async function deviceSerial(t) {
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
   if (c.family === 'efr32s3') return be(await t.read32(0x0fe0811c)) + be(await t.read32(0x0fe08118));
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
+  if (c.family === 'nrf53') return be(await t.read32(0x00ff0208)) + be(await t.read32(0x00ff0204));
   if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
   if (c.family === 'max32657') {                               // the information block: 48 bits in each pair of words, the last eight a checksum
     for (const k of [0x1234, 0x55bcbe69, 0x7688c189, 0x82306612]) await t.write32(0x50029040, k);

@@ -1,0 +1,69 @@
+# hello on Nordic's nRF5340 DK or nRF52 DK, in C: putting a board into use, and the test that says it is fit for it.
+#
+# Nothing needs to be wired to the board. The program is written and the reset pin pulled through the kit's own J-Link
+# (fw-nrf52/tools), which needs Node 20 or later here; the board is on this computer.
+#
+#   nRF5340 DK, which answers on its own USB port (both cables in):
+#     testcraft run dk-provision.tc --set firmware=hello.bin --set version=0.1.1 --set serial=0123456789ABCDEF --set debugger=000960123456 --set probe=
+#   nRF52 DK, which answers on its J-Link's serial port:
+#     testcraft run dk-provision.tc --set firmware=hello.bin --set version=0.1.1 --set serial= --set debugger= --set probe=000682123456
+#
+# serial: the nRF5340's own USB serial number. debugger, probe: the J-Link's. firmware: a released
+# hello.bin, so that a board in use runs a version that can be found again. Only the pages it needs are erased: the
+# UICR, which keeps the debug port open, and the nRF5340's network core stay as they are.
+#
+# The board runs hello already: the library knows its tools from what it answers. A board that does not is written once
+# with fw-nrf52/tools/flash.sh. The suite is still a proof of concept: its runs are kept but make no board "passed", and
+# TestCraft refuses it at the production stage.
+
+suite         hello-nrf52 DK provisioning
+tests         hello-nrf52
+board         Nordic nRF5340 DK or nRF52 DK
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-nrf52/README.md
+requirements  fw-nrf52/README.md; examples/hello-nrf52/README.md
+
+input         serial  debugger  probe  firmware  version
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        ${serial}    debugger=${debugger}    probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         before     ${id.version}
+
+# The released program goes on and is read back; the chip then runs that version, from a fresh start.
+test  Firmware
+    ${f} =         dev.flash         ${firmware}
+    check          ${f.version}      == ${version}
+    check          ${f.seconds}      <= 30 s
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-nrf52
+    should-contain  ${id.name}       hello-
+
+# The start after it says that a debugger asked for it, not that the program hung.
+test  Last start
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# Lines come back whole, and the board restarts by itself.
+test  Lines and a restart
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    ${r} =         dev.restart       20
+    check          ${r.seconds}      <= 5 s
+
+# The LED's state follows ++led. That it lights is for the operator's eye or a camera on the bench.
+test  LED
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

@@ -1,0 +1,85 @@
+# hello on Nordic's nRF5340 DK or nRF52 DK, in C: does a board that runs it do what it says it does?
+#
+# Nothing needs to be wired to the board. The program is written and the reset pin pulled through the kit's own J-Link
+# (fw-nrf52/tools), which needs Node 20 or later here; the board is on this computer.
+#
+#   nRF5340 DK, which answers on its own USB port (both cables in):
+#     testcraft run dk-health.tc --set serial=0123456789ABCDEF --set debugger=000960123456 --set probe=
+#   nRF52 DK, which answers on its J-Link's serial port:
+#     testcraft run dk-health.tc --set serial= --set debugger= --set probe=000682123456
+#
+# serial: the nRF5340's own USB serial number. debugger, probe: the J-Link's.
+
+suite         hello-nrf52 DK health
+tests         hello-nrf52
+board         Nordic nRF5340 DK or nRF52 DK
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-nrf52/README.md
+requirements  fw-nrf52/README.md; examples/hello-nrf52/README.md
+
+input         serial  debugger  probe
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        ${serial}    debugger=${debugger}    probe=${probe}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The board names itself with the chip's own number, and runs this firmware.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-nrf52
+    should-contain  ${id.name}       hello-
+
+# Lines come back whole. A changed line points to the USB stack (nRF5340), the UART (nRF52832) or the line protocol.
+test  Lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms
+
+# The board restarts by itself and says that it was asked to.
+test  Restart  [commit]
+    ${r} =         dev.restart       20
+    check          ${r.seconds}      <= 5 s
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# The reset pin, pulled low by the J-Link as the button does: the chip starts again and says it was the pin.
+test  Reset pin  [merge]
+    ${r} =         dev.reset_pin     20
+    check          ${r.seconds}      <= 5 s
+    should-contain  ${r.last}        the reset pin
+
+# A debugger's reset, through the core's own register.
+test  Debugger's reset  [merge]
+    ${r} =         dev.reset_core    20
+    check          ${r.seconds}      <= 5 s
+    should-contain  ${r.last}        a software reset
+
+# A free pin follows its pull-up and pull-down. P0.25 only goes to the kits' pin header, and must
+# have nothing wired to it. The answer to ++pin up is the level at once, before the pull has charged the line, so the
+# pin is read again.
+test  Pin pulls  [commit]
+    dev.ask        ++pin P0.25 up
+    ${u} =         dev.ask           ++pin P0.25
+    check          ${u}              == P0.25 1
+    dev.ask        ++pin P0.25 down
+    ${d} =         dev.ask           ++pin P0.25
+    check          ${d}              == P0.25 0
+    dev.ask        ++pin P0.25 in
+
+# The LED's state follows ++led. That it lights is for the operator's eye or a camera on the bench.
+test  LED  [commit]
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

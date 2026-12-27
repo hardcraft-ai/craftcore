@@ -63,7 +63,13 @@ try {
   const device = await WebUSBDevice.createInstance(found);
   const { open } = await import(join(CONSOLE, 'jlink.js'));
   const { attach, look, lookText } = await import(join(CONSOLE, 'swd.js'));
-  probe = await open(device);
+  // Another program that looks through every J-Link of the computer has it for a moment: a few seconds are waited
+  for (const end = Date.now() + 5000; !probe;) {
+    try { probe = await open(device); } catch (e) {
+      if (!/in use/.test(e.message) || Date.now() > end) throw e;
+      await sleep(300);
+    }
+  }
   if (bare(probe.serial) !== bare(serial)) throw new Error(`the probe says it is ${probe.serial}`);
   if (what === 'reset' && arg === 'pin') {
     await probe.reset(true); await sleep(50); await probe.reset(false);
