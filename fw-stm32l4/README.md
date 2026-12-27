@@ -58,5 +58,9 @@ computer reached with ssh, with the suites in [examples/hello-stm32l4/tests](../
   asked every ten seconds without a missing answer or a restart.
 - The J-Link attached under reset to a program that slept with the debug port off, and wrote hello over it.
 - The battery and the USB cable taken out and put back: `++last` says power on, and the log kept its entries and went on.
+- I2C to a display (an SSD1306 on PB7 and PB6), its driver a module loaded into [examples/modules](../examples/modules)
+  while it ran: 2083 rows of text in 30 s, none refused, the text right on the glass; a wrong address and crossed wires
+  are told as errors.
 
-Not run yet: the supply cut in the middle of a write, PWM, the UARTs, SPI and I2C on a wire, `++dfu`, a program from the browser's compiler.
+Not run yet: the supply cut in the middle of a write, PWM, the UARTs and SPI on a wire, `++dfu`, a program from the
+browser's compiler.
