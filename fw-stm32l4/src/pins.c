@@ -111,9 +111,11 @@ bool craft_hal_edges(int pin, int edges) {
     return true;
 }
 
+volatile uint32_t l4_edges;             // counted, for craft_sleep()
 static void edges(uint32_t lines) {
     const uint32_t now = EXTI->PR1 & EXTI->IMR1 & lines;
     EXTI->PR1 = now;
+    l4_edges++;
     for (int n = 0; n < 16; n++) if (now >> n & 1 && line[n]) craft_hal_edge(line[n] - 1);
 }
 void EXTI0_IRQHandler(void) { edges(1u << 0); }

@@ -24,6 +24,7 @@ set(CRAFT_BOARD "stm32l432" CACHE STRING "the board's name for ++fw and ++id")
 set(CRAFT_CHIP "stm32l432kb" CACHE STRING "stm32l432kb or stm32l432kc")
 set(CRAFT_LED "" CACHE STRING "LED pin (PA5, or PA5- when it lights low); empty for none")
 set(CRAFT_LOG "flash" CACHE STRING "The log of events: flash, ram or off")
+option(CRAFT_LSE "a 32.768 kHz crystal on PC14 and PC15 keeps the time asleep; without one the chip's own oscillator" OFF)
 
 if(CRAFT_CHIP STREQUAL "stm32l432kb")
     set(CHIP_FLASH_KB 128)
@@ -97,13 +98,14 @@ function(craft_firmware TARGET)
         ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_STM32L4}/src/log.c
         ${CRAFTCORE_STM32L4}/src/startup.c ${CRAFTCORE_STM32L4}/src/stm32l4.c ${CRAFTCORE_STM32L4}/src/pins.c
         ${CRAFTCORE_STM32L4}/src/uart.c ${CRAFTCORE_STM32L4}/src/periph.c ${CRAFTCORE_STM32L4}/src/usb.c
+        ${CRAFTCORE_STM32L4}/src/sleep.c
         ${TUSB}/tusb.c ${TUSB}/common/tusb_fifo.c ${TUSB}/device/usbd.c ${TUSB}/device/usbd_control.c
         ${TUSB}/class/cdc/cdc_device.c ${TUSB}/portable/st/stm32_fsdev/dcd_stm32_fsdev.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_STM32L4}/src)
     target_include_directories(${TARGET} SYSTEM PRIVATE ${TUSB} ${cmsis_l4_SOURCE_DIR}/Include ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-stm32l4" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0 CRAFT_UARTS=2
-        CRAFT_PINS=128 CFG_TUSB_MCU=OPT_MCU_STM32L4 ${CHIP_DEFINE} CRAFT_CHIP_PINS="${CHIP_PINS}" ${PIN_DEFS} ${LOG_DEFS})
+        CRAFT_PINS=128 CRAFT_LSE=$<BOOL:${CRAFT_LSE}> CFG_TUSB_MCU=OPT_MCU_STM32L4 ${CHIP_DEFINE} CRAFT_CHIP_PINS="${CHIP_PINS}" ${PIN_DEFS} ${LOG_DEFS})
     target_compile_options(${TARGET} PRIVATE ${L4_CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${L4_CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage

@@ -54,6 +54,8 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
     return d;
 }
 
+static bool up;
+
 void usb_init(void) {
     RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN | RCC_APB1ENR1_CRSEN | RCC_APB1ENR1_USBFSEN;
     (void)RCC->APB1ENR1;
@@ -66,6 +68,7 @@ void usb_init(void) {
     l4_pin_function(PA(11), 10);
     l4_pin_function(PA(12), 10);
     tud_init(0);
+    up = true;
 }
 
 void usb_poll(void) { tud_task(); }
@@ -89,3 +92,19 @@ void usb_write(const void *data, uint32_t n) {
 }
 
 void usb_disconnect(void) { tud_disconnect(); }
+
+bool usb_host(void) { return up && tud_mounted() && !tud_suspended(); }
+
+bool usb_down(void) {
+    if (!up) return false;
+    up = false;
+    tud_disconnect();
+    NVIC_DisableIRQ(USB_IRQn);
+    tud_deinit(0);
+    USB->CNTR = USB_CNTR_FRES | USB_CNTR_PDWN;
+    USB->ISTR = 0;
+    NVIC_ClearPendingIRQ(USB_IRQn);
+    CRS->CR &= ~(CRS_CR_AUTOTRIMEN | CRS_CR_CEN);
+    RCC->CRRCR &= ~RCC_CRRCR_HSI48ON;
+    return true;
+}

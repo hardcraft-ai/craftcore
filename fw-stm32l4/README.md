@@ -20,8 +20,11 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   [modules](../tools/mod) loaded into the running program.
 - `l4_supply()` and `l4_temperature()` (stm32l4.h): the chip's supply in millivolts and its temperature in tenths of a degree.
   The ADC is off between readings.
+- Sleep ([common/sleep.h](../common/sleep.h)): `craft_sleep(ms)` in Stop 2 with the RAM kept, ended by the time or an edge of
+  a watched pin; `craft_sleep_deep(ms)` in Standby, after which the program starts anew and `craft_woke()` tells it. With a
+  computer on the USB port the first stays awake instead. A deep sleep's end is no entry in the log.
 
-The core and its parts run at 80 MHz from a PLL on the chip's own oscillator. The low-power modes are not used yet.
+The core and its parts run at 80 MHz from a PLL on the chip's own oscillator.
 
 ## Building
 
@@ -36,6 +39,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_CHIP` | `stm32l432kb` | or `stm32l432kc`, with 256 kB of flash |
 | `CRAFT_LED` | none | the LED's pin, `PA5`, or `PA5-` for one that lights low |
 | `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
+| `CRAFT_LSE` | `OFF` | `ON`: a 32.768 kHz crystal on PC14 and PC15 keeps the time asleep |
 
 The build fetches Arm's CMSIS core headers, ST's device headers for the family and TinyUSB, each checked against its
 SHA-256; see NOTICE. With `-DCRAFT_RAM_RUN=ON` the program is linked to run from RAM
@@ -64,6 +68,11 @@ computer reached with ssh, with the suites in [examples/hello-stm32l4/tests](../
 - `++dfu` and the console's DFU installer (in Node): the ROM's DFU device up in a second, 27 kB written and compared in
   7.5 s, the board back 0.8 s after, the log kept. The program was built by the browser's compiler (in Node too). Another build of
   it ran from RAM through the J-Link, and the reset pin brought the flash's program back.
+- Sleep, `sleep.tc` 15 of 15: 2 and 25 s with the RAM kept, 3 and 25 s deep, ten times both in turn, the watchdog as quick as
+  before after them. The clock went 0.6 to 0.9 % off a computer's without a crystal, and 7 ms in 14 s with one. Woken by a
+  serial line's edge 0.4 and 0.7 ms after it had fallen asleep, six times of six; the same line not watched: the whole 900 ms.
+  Of a sleep of 0.9 s the core ran some 20 µs. A deep sleep of 45 s; the reset pin in the middle of one. The current has not
+  been measured.
 
 Not run yet: the supply cut in the middle of a write, PWM, the UARTs and SPI on a wire, the web pages themselves with
 this board.
