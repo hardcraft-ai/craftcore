@@ -53,5 +53,5 @@ fit in 12 kB.
   and reads RDBUFF itself after an access port read: read again, it is 0 on the PIC32CM.
 - **The nEDBG cuts the chip's supply on request**, itself staying on: a text file on its USB drive that says `CMD:0V`, then
   one with `CMD:3V3` (debugger firmware 1.16 or newer; nothing happens to a board fed from elsewhere). `tools/power.sh`
-  does it. The drive takes these commands on the PIC32CM board too, whose KIT-INFO.TXT says it has no drag and drop.
+  does it. The drive takes these commands on both boards, though their KIT-INFO.TXT says there is no drag and drop.
 - OpenOCD 0.12.0 on Linux ended in a buffer overflow of its own when it opened an nEDBG; `tools/nedbg.mjs` does not need it.

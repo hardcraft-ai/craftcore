@@ -4,9 +4,9 @@
 # it for an hour. What a single run of health.tc cannot show: the start that fails one time in fifty, the receive ring that loses a byte after thousands of lines, the watchdog that restarts the
 # chip now and then without anyone seeing (++up goes back).
 #
-#   testcraft run endurance.tc --stage nightly --set probe=MC020123456ABC000001 --set host=bench-pc
+#   testcraft run endurance.tc --stage nightly --set probe=MC020123456ABC000001 --set host=
 #
-# probe: the serial number of its nEDBG. host: the Linux computer it is plugged into.
+# probe: the serial number of its nEDBG. host: the computer it is plugged into, empty for this one.
 
 suite         hello-sam endurance
 tests         hello-sam

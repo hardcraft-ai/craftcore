@@ -9,7 +9,7 @@
 //   node nedbg.mjs PROBE power [MS]       cuts the chip's supply for MS milliseconds (3000), at 3.3 V after it
 //
 // PROBE: the nEDBG's serial number, always. CRAFT_HOST: the computer the board is plugged into, reached with ssh; without
-// it, this one. That computer runs Linux and has Python 3: a few lines of it (nedbg_bridge.py) carry the debugger's HID
+// it, this one. That computer runs Linux or macOS and has Python 3: a few lines of it (nedbg_bridge.py) carry the debugger's HID
 // reports, and `power` uses the debugger's own USB drive, which must be mounted. Node 20 or later is needed here alone.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,7 +29,6 @@ if (!/^\w+$/.test(serial ?? '') || !['info', 'flash', 'reset', 'power'].includes
   fail('PROBE info | flash FILE | reset pin | power [MS]');
 
 const host = process.env.CRAFT_HOST;
-if (!host && process.platform !== 'linux') fail('on Linux only, or with CRAFT_HOST=a Linux computer that has the board');
 if (host && !/^[\w.@-]+$/.test(host)) fail('CRAFT_HOST is a computer\'s name');
 
 // The Python there: its program goes as an argument, its standard input and output carry the reports

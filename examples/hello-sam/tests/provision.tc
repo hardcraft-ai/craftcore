@@ -4,10 +4,10 @@
 # that version, and tries once everything a board in use is asked to do. The board keeps no settings of its own:
 # its name comes from the chip's unique number, so putting it into use is the program and the checks.
 #
-#   testcraft run provision.tc --set probe=MC020123456ABC000001 --set host=bench-pc \
+#   testcraft run provision.tc --set probe=MC020123456ABC000001 --set host= \
 #       --set firmware=hello-pic32cm_cnano-0.1.1.hex --set version=0.1.1
 #
-# probe: the serial number of its nEDBG. host: the Linux computer it is plugged into. firmware:
+# probe: the serial number of its nEDBG. host: the computer it is plugged into, empty for this one. firmware:
 # a released hello.hex, so that a board in use runs a version that can be found again.
 #
 # The suite is still a proof of concept: its runs are kept but make no board "passed", and TestCraft refuses it

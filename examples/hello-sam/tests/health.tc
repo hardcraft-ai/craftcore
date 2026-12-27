@@ -3,9 +3,9 @@
 # Nothing needs to be wired to the board. Its serial port is the one of its own nEDBG. The reset pin goes through
 # fw-sam/tools/reset.sh and the power cut through power.sh, which need Node 20 or later here.
 #
-#   testcraft run health.tc --set probe=MC020123456ABC000001 --set host=bench-pc
+#   testcraft run health.tc --set probe=MC020123456ABC000001 --set host=
 #
-# probe: the serial number of its nEDBG. host: the Linux computer it is plugged into. The chip's own
+# probe: the serial number of its nEDBG. host: the computer it is plugged into, empty for this one. The chip's own
 # serial number, which names every result, comes from ++id.
 
 suite         hello-sam health
