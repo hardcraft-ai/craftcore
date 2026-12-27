@@ -13,6 +13,7 @@
 #include "line.h"
 #include "log.h"
 #include "platform.h"
+#include "sleep.h"
 #include "stm32l4.h"
 
 uint32_t SystemCoreClock = L4_CORE_HZ;
@@ -20,14 +21,15 @@ uint32_t SystemCoreClock = L4_CORE_HZ;
 static volatile uint32_t ms;
 void SysTick_Handler(void) { ms++; }
 uint32_t craft_ms(void) { return ms; }
+void l4_ms_add(uint32_t n) { ms += n; }
 
 static void wait_ms(uint32_t n) {
     uint32_t t = ms;
     while (ms - t < n) {}
 }
 
-static void clock_init(void) {
-    // To the 16 MHz oscillator first, whatever ran before this program
+void l4_clock_init(void) {
+    // To the 16 MHz oscillator first, whatever ran before this program, or as Stop 2 leaves it
     RCC->CR |= RCC_CR_HSION;
     while (!(RCC->CR & RCC_CR_HSIRDY)) {}
     RCC->CFGR = RCC_CFGR_SW_HSI;
@@ -59,6 +61,7 @@ static void start_cause_read(void) {
 }
 
 static const char *start_cause(void) {
+    if (craft_woke()) return "the end of a deep sleep";
     // The order matters: a watchdog's or a software reset also pulls the reset pin, so the pin's flag comes last
     if (start_flags & RCC_CSR_IWDGRSTF) return "the watchdog (the program stopped calling craft_poll)";
     if (start_flags & RCC_CSR_WWDGRSTF) return "the window watchdog";
@@ -74,6 +77,7 @@ static const char *start_cause(void) {
 static void start_log(void) {
     const uint32_t f = start_flags;
     const bool power = f & RCC_CSR_BORRSTF;
+    if (craft_woke()) { craft_log_wake(); return; }                 // it is what the device does all day: no entry
     if (f & RCC_CSR_IWDGRSTF) {
         if (fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, power);
         else craft_log_start(CRAFT_START_WATCHDOG, 0, 0, power);
@@ -88,7 +92,7 @@ static void start_log(void) {
 // ---- the watchdog, on the chip's own 32 kHz
 
 static inline void watchdog_feed(void) { IWDG->KR = 0xaaaa; }
-static void watchdog_init(void) {
+void l4_watchdog_init(void) {
     DBGMCU->APB1FZR1 |= DBGMCU_APB1FZR1_DBG_IWDG_STOP;              // it waits while a debugger has stopped the core
     IWDG->KR = 0xcccc;
     IWDG->KR = 0x5555;
@@ -161,7 +165,7 @@ bool craft_platform_command(const char *line, bool trusted) {
     }
     if (craft_is_cmd(line, "last", &a)) {
         craft_reply("last start: ");
-        if (!(start_flags & RCC_CSR_IWDGRSTF) || !craft_fault_say()) craft_reply(start_cause());
+        if (craft_woke() || !(start_flags & RCC_CSR_IWDGRSTF) || !craft_fault_say()) craft_reply(start_cause());
         craft_reply("\n");
         return true;
     }
@@ -198,8 +202,8 @@ void craft_init(const craft_device_t *device) {
     craft_fault_read();
     craft_set_device(device);
     start_cause_read();
-    clock_init();
-    watchdog_init();
+    l4_clock_init();
+    l4_watchdog_init();
     usb_init();
 #if CRAFT_LOG
     start_log();

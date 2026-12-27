@@ -8,6 +8,7 @@
 //   ++pin PA5 [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
 //   ++adc PA5           the voltage of a pin, in millivolts
 //   ++watch [ms]        a line with the temperature every ms milliseconds, until ++watch 0
+//   ++sleep MS [deep]   sleep for MS milliseconds, the USB port gone meanwhile; deep: with the RAM off
 //   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N
 //
 // Any other line is answered with "hello, " and the line.
@@ -18,10 +19,13 @@
 #include "craft.h"
 #include "hal.h"
 #include "log.h"
+#include "sleep.h"
 #include "stm32l4.h"
 
 static uint32_t blink_ms, watch_ms, blink_at, watch_at;
 static craft_link_t watch_link;
+static uint32_t sleep_ms, sleep_at;
+static bool sleep_deep;
 
 // The pin named first in a command's arguments; *rest gets what follows it
 static int pin_of(const char *a, const char **rest) {
@@ -108,6 +112,15 @@ static bool command(const char *line) {
         watch_link = craft_link();
         watch_at = craft_ms();
         craft_reply_int((int)watch_ms);
+    } else if (craft_is_cmd(line, "sleep", &a)) {
+        char *end = NULL;
+        const uint32_t ms = a ? (uint32_t)strtoul(a, &end, 10) : 0;
+        if (!craft_trusted()) { craft_reply("error: only over USB or a cable\n"); return true; }
+        if (!ms || (*end && strcmp(end, " deep"))) { craft_reply("error: ++sleep MS [deep]\n"); return true; }
+        sleep_ms = ms;
+        sleep_deep = *end;
+        sleep_at = craft_ms();
+        craft_reply_int((int)ms);
 #if CRAFT_LOG
     } else if (craft_is_cmd(line, "note", &a)) {
         char *end = NULL;
@@ -132,7 +145,7 @@ int main(void) {
     static const craft_device_t device = {
         .name = "hello", .title = "Hello", .what = "Hardcraft hello, an STM32L4 to try",
         .command = command, .line = line,
-        .help = "++blink [ms]  ++temp  ++vdd  ++pin PA5 [0|1|in|up|down]  ++adc PA5  ++watch [ms]" NOTE_HELP "\n",
+        .help = "++blink [ms]  ++temp  ++vdd  ++pin PA5 [0|1|in|up|down]  ++adc PA5  ++watch [ms]  ++sleep MS [deep]" NOTE_HELP "\n",
     };
 #if CRAFT_LOG
     craft_log_names(events);
@@ -144,6 +157,14 @@ int main(void) {
         note_poll();
 #endif
         uint32_t now = craft_ms();
+        if (sleep_ms && now - sleep_at >= 100) {                    // the reply has gone
+            const bool usb = usb_down();
+            if (sleep_deep) craft_sleep_deep(sleep_ms);
+            craft_sleep(sleep_ms);
+            sleep_ms = 0;
+            if (usb) usb_init();
+            now = craft_ms();
+        }
         if (blink_ms && now - blink_at >= blink_ms) {
             craft_led(!craft_led_state());
             blink_at = now;

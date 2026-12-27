@@ -31,6 +31,16 @@ void usb_poll(void);
 void usb_write(const void *data, uint32_t n);
 int usb_read(uint8_t *buf, uint32_t max);
 void usb_disconnect(void);
+bool usb_host(void);                    // a computer has set the port up, and is there
+bool usb_down(void);                    // the port goes and its part draws nothing, until usb_init(); false: it was down
+
+// ---- stm32l4.c, for sleep.c
+
+void l4_clock_init(void);
+void l4_watchdog_init(void);
+void l4_ms_add(uint32_t n);
+void l4_deep_start(void);               // sleep.c: from Reset_Handler, before anything else
+extern volatile uint32_t l4_edges;      // pins.c: counts the edges handled
 
 // ---- pins.c: a pin's functions, and the way from a pin to a part, from pins_*.h
 

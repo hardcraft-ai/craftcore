@@ -261,6 +261,13 @@ void craft_log_start(craft_log_type_t cause, uint32_t a, uint32_t b, bool power_
     start_entry(cause, a, b);
 }
 
+void craft_log_wake(void) {
+    open_log(true);                                                 // the RAM was off
+#if CRAFT_LOG == CRAFT_LOG_FLASH
+    count(0);
+#endif
+}
+
 void craft_log_poll(void) {
     if (waiting.is && craft_ms() >= 1000) write_waiting();
 }

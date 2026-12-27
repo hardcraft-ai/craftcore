@@ -24,7 +24,14 @@ PA11 and PA12 (USB), PA13 and PA14 (the debug port) and the LED's pin are refuse
 - The chip's own SPI runs at 80 MHz divided by 2, 4, 8 and so on to 256: the next one below what was asked.
 - **While the ADC reads a pin, its pull does nothing.** Each reading measures the supply first, so it stays right on a
   battery that empties. An ADC that only stands ready takes hundreds of microamps: craftcore turns it off after each reading.
-- **For a battery's voltage** put a divider behind a switch (a transistor on a pin) and close it only while measuring.
+- **For a battery's voltage** put a divider behind a switch (a transistor on a pin) and close it only while measuring: pin
+  high, some milliseconds, `craft_adc()`, pin low.
+- **Asleep the debug port and the USB port are gone.** Keep a device that sleeps awake for some seconds after its start, or only
+  its reset pin reaches it. A computer plugged in later is not noticed by itself: watch a pin that sees the USB supply.
+- **A sleep of more than 2.5 s costs some milliseconds awake** for slowing the watchdog down and back; a shorter one some 20 µs.
+- **The time asleep** is the chip's own oscillator's without a crystal: counted against the core's clock at the first sleep,
+  within some percent. With `CRAFT_LSE=ON` it is the crystal's.
+- In Standby the pins float, pulls included: what must be held needs a resistor on the board.
 - **The USB pins stay off until the chip is told that their supply is there** (USV in PWR_CR2).
 - **For probe tools:** the identity is at 0xE0042000. The flash is written 8 bytes at a time, each once between erases of
   its 2 kB page. The core's caches keep what they read from the flash before a write: they are emptied after it.

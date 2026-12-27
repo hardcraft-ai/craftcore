@@ -23,6 +23,7 @@ static void __attribute__((noreturn)) start_rom(void) {
 }
 
 void __attribute__((noreturn)) Reset_Handler(void) {
+    l4_deep_start();                                                // may go back to sleep at once
     if (craft_dfu_request == CRAFT_DFU_MAGIC) {
         craft_dfu_request = 0;
         start_rom();

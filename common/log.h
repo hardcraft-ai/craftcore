@@ -44,6 +44,7 @@ void craft_log_names(const char *const *names);
 // ---- for the platform
 // Once at its start. power_on: the RAM holds nothing of ours, so it is not read (a chip with parity or ECC may fault)
 void craft_log_start(craft_log_type_t cause, uint32_t a, uint32_t b, bool power_on);
+void craft_log_wake(void);                                          // instead, at the end of a deep sleep: no entry
 void craft_log_poll(void);                                          // from craft_poll()
 void craft_log_command(const char *args, bool trusted);             // ++log
 

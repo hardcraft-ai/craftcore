@@ -558,6 +558,31 @@ class Device:
         r["last"] = self.last()
         return r
 
+    def sleep(self, ms, how="", wait=30.0):
+        """`++sleep MS` (`how=deep`: with the RAM off): the device sleeps with its USB port gone, and comes back.
+        Returns the seconds until it answered again, its `++up` then, what `++last` said, and how far its clock went
+        against this computer's over the sleep, in percent (`clock`; nothing to compare after a deep one)."""
+        ms = int(ms)
+        before, t0 = self.up()["ms"], time.time()
+        self.others_s = 0.0
+        self._send(f"++sleep {ms} {how}".strip())        # its answer may go with the port
+        self.close()
+        time.sleep(ms / 1000)
+        while True:
+            try:
+                if re.search(r", serial \S+, \S+ \d+\.\d+\.\d+", self.ask("++id", wait=0.5, until="\n")):
+                    break
+            except (OSError, TimeoutError, RuntimeError):
+                self.close()
+            if time.time() - t0 > ms / 1000 + wait:
+                raise RuntimeError(f"not back in {wait:.0f} s after a sleep of {ms} ms")
+        seconds = time.time() - t0 - self.others_s
+        up, t = self.up()["ms"], time.time()
+        r = {"seconds": round(seconds, 2), "up_ms": up, "last": self.last()}
+        if not how:
+            r["clock"] = round(abs((up - before) / ((t - t0) * 1000) - 1) * 100, 2)
+        return r
+
     def _gone_and_back(self, command, wait):
         if self.probe or self.host:
             return self._restarted(command, wait)
