@@ -57,5 +57,6 @@ computer reached with ssh, with the suites in [examples/hello-stm32l4/tests](../
   again 3.8 to 3.9 s after the command), 5000 lines of 48 bytes back whole (median 0.7 ms, slowest 19 ms), and an hour
   asked every ten seconds without a missing answer or a restart.
 - The J-Link attached under reset to a program that slept with the debug port off, and wrote hello over it.
+- The battery and the USB cable taken out and put back: `++last` says power on, and the log kept its entries and went on.
 
-Not run yet: the supply cut, PWM, the UARTs, SPI and I2C on a wire, `++dfu`, a program from the browser's compiler.
+Not run yet: the supply cut in the middle of a write, PWM, the UARTs, SPI and I2C on a wire, `++dfu`, a program from the browser's compiler.
