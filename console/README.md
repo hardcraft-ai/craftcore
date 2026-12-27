@@ -47,7 +47,7 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   STM32F103 (32 kB read in 0.2 s, written in 2.9 s). On a
   MAX32657EVKIT through its J-Link: 8 kB written in 0.5 s, 200 kB in 12 s. On a SAM E51 Curiosity Nano through its nEDBG: 12 kB written in 2.7 s, 200 kB in 42 s; on a
   PIC32CM MC00 one 19 kB in 8 s. On a NUCLEO-H563ZI through its ST-LINK: 11 kB written in 0.2 s, 2 MB in 9 s; on a
-  NUCLEO-G071RB 10 kB in 0.5 s. Tried on an nRF5340 DK through its J-Link too (20 kB). Not yet tested on a target: the nRF52, STM32F0, STM32WBA and STM32WL3 flash drivers,
+  NUCLEO-G071RB 10 kB in 0.5 s. Tried on an nRF52 DK (17 kB) and an nRF5340 DK (20 kB) through their J-Links. Not yet tested on a target: the STM32F0, STM32WBA and STM32WL3 flash drivers,
   and the RP2040 (multi-drop SWD, no flash writing).
 - **Run in RAM** (the [IDE](ide)): on a board with a debug probe the browser's compiler can link the program to run from
   the RAM, and the probe loads and starts it (`t.runFromRam()` in swd.js). The flash is not touched, which is quicker

@@ -21,7 +21,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   started the chip (the watchdog, a software reset, the reset pin, power on); after a fault, the address of the
   instruction too. `++hang [fault]` stops the program on purpose (over USB or an encrypted link);
 - a log of events over its restarts: `++log`, the newest 16, in RAM that neither a start nor the UF2 bootloader
-  clears; power off empties it, and on an nRF5340 the reset pin too, which takes its RAM's contents
+  clears; power off empties it, and on an nRF5340 and an nRF52832 the reset pin too, which takes the RAM's contents
   ([how it works](../fw-stm32g0/README.md#the-log-of-events)).
 
 The bootloader keeps Nordic's SoftDevice (S140 7.3) in flash up to 0x27000, and the program starts there. With
@@ -43,7 +43,8 @@ board no bootloader:
   the DK's own J-Link (the console's *Debug probe*, or the IDE's *Build and write*): the build writes a `.bin` from 0
   and a `.hex`, no `.uf2`;
 - LED1 on P0.17 is the device's LED; LED2–LED4 (P0.18–P0.20) and buttons 1–4 (P0.13–P0.16, with the pin's pull-up)
-  are the program's; P0.21 is reset;
+  are the program's; P0.21 is reset: the program makes it that at its first start, in a UICR that says nothing of it
+  yet (a chip fully erased, or new), as the chip has it as an ordinary pin until then;
 - the crystal is started at power-up, so the baud rate is right.
 
 ## Nordic's nRF5340 DK

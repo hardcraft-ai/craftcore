@@ -73,7 +73,7 @@ test  Round and round  [merge]
     ${l} =         dev.log
     should-contain  ${l.text}       note 1199
 
-# The reset pin is in the log as such. On an nRF5340 the log starts from it: the pin takes the RAM's contents.
+# The reset pin is in the log as such. The log starts from it: the pin takes the RAM's contents.
 test  Reset pin  [merge]
     dev.reset_pin  20
     ${l} =         dev.log
