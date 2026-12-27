@@ -587,6 +587,7 @@ class Device:
         """A board on its debugger's serial port, which stays through the restart, or on another computer, where the
         bridge ends with the port and is made again. The device answers again, and `++up` says it started after the
         command."""
+        self.others_s = 0.0         # of this restart alone
         t0 = time.time()            # before the line goes: _send waits a moment after it
         self._send(command)
         return self._answers_again(command, t0, wait)

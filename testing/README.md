@@ -16,7 +16,7 @@ plugged into another computer of the bench.
 |---|---|---|
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32g0](../examples/hello-stm32g0/tests) | ST NUCLEO-G071RB | health, provision, endurance, log |
-| [examples/hello-stm32l4](../examples/hello-stm32l4/tests) | a board with an STM32L432 on USB, a J-Link on its debug port | health, provision, endurance, log (not run yet) |
+| [examples/hello-stm32l4](../examples/hello-stm32l4/tests) | a board with an STM32L432 on USB, a J-Link on its debug port | health, provision, endurance, log |
 | [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C), Pimoroni Tiny 2040 | health, provision, endurance, log |
 | [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840; Nordic nRF52 DK and nRF5340 DK (the `dk-` ones) | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |

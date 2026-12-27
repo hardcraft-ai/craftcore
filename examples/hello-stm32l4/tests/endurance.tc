@@ -11,7 +11,7 @@
 suite         hello-stm32l4 endurance
 tests         hello-stm32l4
 board         a board with an STM32L432 on USB
-poc           written from the firmware by its developer (an AI), not run on a board yet
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
 designed-by   the firmware's developer (an AI), from the code and fw-stm32l4/README.md
 requirements  fw-stm32l4/README.md; examples/hello-stm32l4/README.md
 

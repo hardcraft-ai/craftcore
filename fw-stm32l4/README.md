@@ -46,5 +46,16 @@ Only the pages that change are erased. `tools/reset.sh PROBE core|pin` starts th
 
 ## Tested
 
-It builds; nothing of it has run on a board yet. The suites for it are in
-[examples/hello-stm32l4/tests](../examples/hello-stm32l4/tests).
+On one board with an STM32L432KC, a battery and a USB socket, its debug port on a J-Link and both plugged into another
+computer reached with ssh, with the suites in [examples/hello-stm32l4/tests](../examples/hello-stm32l4/tests) (0.1.0):
+
+- `provision.tc` 4 of 4, `health.tc` 8 of 8 (the pulls, the LED, the supply and the temperature, the reset pin and the
+  debugger's reset each named by `++last`), `log.tc` 13 of 13, ten times the reset pin pulled while events were
+  written among them, after which no entry was false.
+- `endurance.tc` 47 of 47: 20 restarts (answering again in 0.9 to 1.1 s, the USB port gone and back), 20 pulls of the reset
+  pin, 5 faults on purpose each with the address of its instruction in `++last`, 5 hangs (the watchdog starts the chip
+  again 3.8 to 3.9 s after the command), 5000 lines of 48 bytes back whole (median 0.7 ms, slowest 19 ms), and an hour
+  asked every ten seconds without a missing answer or a restart.
+- The J-Link attached under reset to a program that slept with the debug port off, and wrote hello over it.
+
+Not run yet: the supply cut, PWM, the UARTs, SPI and I2C on a wire, `++dfu`, a program from the browser's compiler.

@@ -28,3 +28,6 @@ PA11 and PA12 (USB), PA13 and PA14 (the debug port) and the LED's pin are refuse
 - **The USB pins stay off until the chip is told that their supply is there** (USV in PWR_CR2).
 - **For probe tools:** the identity is at 0xE0042000. The flash is written 8 bytes at a time, each once between erases of
   its 2 kB page. The core's caches keep what they read from the flash before a write: they are emptied after it.
+- **A program that sleeps deeply can leave the debug port dead** (no answer, or only now and then while it is awake).
+  `tools/flash.sh` then attaches with the reset pin held low and stops the core at its first instruction; the J-Link
+  needs the reset pin wired for that.
