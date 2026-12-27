@@ -26,5 +26,6 @@ ten seconds without a missing answer or a restart. For Nordic's nRF52 DK
 pulled and put back were tried by hand: `++last` names each, and the log stays over the button and starts empty after the cable.
 
 On an nRF5340 DK (0.1.1, the application core), with the suites whose names begin with `dk-`: `dk-provision.tc` (written
-through the kit's J-Link), `dk-health.tc` with the reset pin and a debugger's reset, and `dk-log.tc`. The log starts
+through the kit's J-Link), `dk-health.tc` with the reset pin and a debugger's reset, `dk-log.tc`, and `dk-endurance.tc`: 20 restarts, the reset pin
+20 times, 5 faults and 5 hung programs, 5000 lines back whole, and an hour without a missing answer or a restart. The log starts
 again after the reset pin, which takes this chip's RAM contents. Power on was not tried.
