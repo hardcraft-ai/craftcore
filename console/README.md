@@ -57,6 +57,11 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   page's Reset goes back. For EFR32, SiXG301, CC26x2, MAX32657, SAM E51, PIC32CM MC, STM32H563, STM32G071, STM32L432, STM32WBA55, STM32WL33 and the nRF52 DK
   (tried on the SiMG301, the CC2652R, the MAX32657, the SAM E51, the PIC32CM MC, the STM32H563, the STM32G071 and the STM32L432); not for an STM32F0, whose interrupt table cannot
   be moved the same way, nor a Pico yet.
+- **i.MX boards:** a page of their own, [imx/](imx/index.html), brings up an i.MX 6 or i.MX 7 Linux board: U-Boot goes into its
+  memory through the chip's boot ROM over WebHID ([sdp.js](sdp.js)), and then its storage is written and its system
+  started through U-Boot's fastboot over WebUSB ([fastboot.js](fastboot.js)). It takes U-Boot's own `u-boot.imx`, or a
+  board's package ([tools/imx](../tools/imx), [imx.js](imx.js)). Tested on an i.MX 7Dual board: U-Boot in memory in
+  0.8 s, 64 MB to the board in 2.1 s. The i.MX 6 chips speak the same protocol and are not yet tested.
 - **Over Wi-Fi:** a Pico W or Pico 2 W on the network serves this same page itself at `http://NAME.local/`
   (gzipped into its firmware, about 11 kB) and a WebSocket at `/ws`, one more link of the line protocol. As on the
   TCP socket, nothing that changes the device (Wi-Fi settings, firmware, BOOTSEL) is taken over it. When the console
