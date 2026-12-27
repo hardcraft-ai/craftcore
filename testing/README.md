@@ -24,7 +24,7 @@ plugged into another computer of the bench.
 | [examples/hello-esp32](../examples/hello-esp32/tests) | Cytron Maker ESP32, Adafruit ESP32-S3 Feather | health, provision, endurance, log |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance, log; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 | [examples/hello-cc26x2](../examples/hello-cc26x2/tests) | Texas Instruments CC26x2R LaunchPad | health, provision, endurance, log |
-| [examples/hello-sam](../examples/hello-sam/tests) | Microchip PIC32CM MC00 and SAM E51 Curiosity Nano | health, provision, endurance; log (a build with `CRAFT_LOG=ram`) |
+| [examples/hello-sam](../examples/hello-sam/tests) | Microchip PIC32CM MC00 and SAM E51 Curiosity Nano | health, provision, endurance; log and power (a build with `CRAFT_LOG=ram`) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
 
@@ -81,7 +81,7 @@ takes the number a command answers (`++radio rssi`) for a check; `tell` sends a 
 `soak` counts the restarts a device made on its own, from `++up`. `hang` stops the program on purpose (`++hang`, in C on an STM32 or a Pico) and times
 the watchdog's restart, with what `++last` says after it; with `how=fault` it stops in a fault. `reset_pin` pulls the chip's reset pin low through the ST-LINK
 (OpenOCD where the board is), for the restart a button makes; not every board has that line wired (a NUCLEO-WBA55CG does not answer to it). `power_cut` cuts the chip's
-supply for some seconds where the debugger can (`tools/power.sh`: a Curiosity Nano). `ble` reads `++ble` (state, name, bonds), and
+supply for some seconds where the debugger can (`tools/power.sh`: a Curiosity Nano on a Linux computer). `ble` reads `++ble` (state, name, bonds), and
 with `until=advertising` asks again until a link the central closed has ended on the device's side too.
 `ble_find` looks for the device's advertisement by that name, `ble_ask` connects and sends a line over the line
 service (the first write from a computer with no bond pairs them), `ble_echo` is `echo` over one connection.

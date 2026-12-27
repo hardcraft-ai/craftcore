@@ -45,11 +45,6 @@ test  Watchdog  [nightly]  repeat 5
     check          ${h.restarted_s}  >= 3 s             # the watchdog's twice 2 s
     check          ${h.restarted_s}  <= 6 s
 
-# Power cuts one after another, some short: the chip starts each time.
-test  Power cuts  [nightly]  repeat 20
-    ${r} =         dev.power_cut     0.5
-    should-contain  ${r.last}        power on
-
 # Lines by the thousand come back whole.
 test  Serial lines, many  [nightly]
     ${e} =         dev.echo          5000    48

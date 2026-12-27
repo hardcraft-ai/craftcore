@@ -10,7 +10,7 @@
 //
 // PROBE: the nEDBG's serial number, always. CRAFT_HOST: the computer the board is plugged into, reached with ssh; without
 // it, this one. That computer runs Linux or macOS and has Python 3: a few lines of it (nedbg_bridge.py) carry the debugger's HID
-// reports, and `power` uses the debugger's own USB drive, which must be mounted. Node 20 or later is needed here alone.
+// reports, and `power`, on Linux only, uses the debugger's own USB drive, which must be mounted. Node 20 or later is needed here alone.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

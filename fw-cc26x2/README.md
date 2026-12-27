@@ -96,3 +96,7 @@ serial port, and the watchdog restarting a core left in a loop. Built and writte
 The radio, on the same board: a Zigbee network's secured commands and their acknowledgements received, beacon requests
 sent and answered by a Zigbee coordinator each time, all sixteen channels scanned for a second each with the watchdog
 running, and `++rst` with the radio on, with JTAG on and off.
+
+The suites of [examples/hello-cc26x2](../examples/hello-cc26x2/tests): provisioning, health, the log, and endurance (a hundred
+restarts, five faults and five hangs brought back by the watchdog, 5000 lines, an hour of questions every ten seconds without
+a missing answer or a restart). `++last` tells `++rst`, the reset pin, the watchdog and a fault apart.

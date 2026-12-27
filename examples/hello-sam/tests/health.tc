@@ -1,7 +1,7 @@
 # hello on a Curiosity Nano (SAM E51 or PIC32CM MC), in C: does a board that runs it do everything it says it does?
 #
 # Nothing needs to be wired to the board. Its serial port is the one of its own nEDBG. The reset pin goes through
-# fw-sam/tools/reset.sh and the power cut through power.sh, which need Node 20 or later here.
+# fw-sam/tools/reset.sh, which needs Node 20 or later here. Cuts of the supply have a suite of their own, power.tc.
 #
 #   testcraft run health.tc --set probe=MC020123456ABC000001 --set host=
 #
@@ -63,11 +63,6 @@ test  Reset pin  [merge]
     ${r} =         dev.reset_pin     15
     check          ${r.up_ms}        <= 3000 ms          # counts from the pin's release, the tool's end included
     should-contain  ${r.last}        the reset pin
-
-# The chip's supply cut for three seconds by the nEDBG, which itself stays on: the chip starts again and says why.
-test  Power cut  [merge]
-    ${r} =         dev.power_cut     3
-    should-contain  ${r.last}        power on
 
 # The LED's state follows ++led.
 test  LED  [commit]

@@ -21,7 +21,7 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - No update bootloader: a program goes in through the debug port. The console's **Debug probe** section writes the
   `.bin` at the start of the flash, or the `.hex`: choose **A Curiosity Nano…** in its list of probes, then
   *nEDBG CMSIS-DAP* in the browser's. From the command line, `CRAFT_HOST=bench-pc node fw-sam/tools/nedbg.mjs PROBE
-  flash build/hello.hex` does the same for a board on another computer, and without `CRAFT_HOST` for one on this (`info`, `reset pin` and `power` too).
+  flash build/hello.hex` does the same for a board on another computer, and without `CRAFT_HOST` for one on this (`info`, `reset pin` and, on Linux, `power` too).
 
 A SAM E51's core runs at 120 MHz from a PLL on the chip's own 48 MHz oscillator, its parts at 48 MHz; a PIC32CM MC runs
 at 48 MHz altogether. No crystal is needed.
@@ -60,7 +60,7 @@ The same on a PIC32CM MC00 Curiosity Nano: 19 kB written in 8 s; PWM measured to
 low and high, and the chip's core supply; the button.
 
 The suites of [examples/hello-sam](../examples/hello-sam/tests) on both boards: provisioning, health and,
-with `CRAFT_LOG=ram`, the log. `++last` tells `++rst`, the reset pin, the watchdog, a fault and a cut of the supply apart; the
+with `CRAFT_LOG=ram`, the log and cuts of the supply. `++last` tells `++rst`, the reset pin, the watchdog, a fault and a cut of the supply apart; the
 RAM keeps the log through every one of them but the last, after which it begins again.
 
 Not tested: I2C and SPI with a device, the SAM E51 board's button, ADC1, the low-power modes.

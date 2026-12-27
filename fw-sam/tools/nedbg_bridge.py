@@ -132,9 +132,12 @@ elif what == "hid":
                 os.write(fd, b"\0" + held[:64])     # report 0
                 held = held[64:]
 else:
+    # Not on macOS: its FAT driver hung on this drive for minutes when cuts came one after another, and with it every
+    # program that asked for the computer's open files
+    if not sys.platform.startswith("linux"):
+        end("the supply is cut from a Linux computer only")
     # The debugger's drive says its serial number itself
-    places = glob.glob("/Volumes/*") if sys.platform == "darwin" else [
-        m.split()[1] for m in text("/proc/mounts").splitlines() if m.split()[2] == "vfat"]
+    places = [m.split()[1] for m in text("/proc/mounts").splitlines() if m.split()[2] == "vfat"]
     where = next((p for p in places if serial in text(p + "/KIT-INFO.TXT").split()), None)
     where or end(f"the drive of the nEDBG {serial} is not mounted on this computer")
 

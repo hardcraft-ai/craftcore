@@ -73,15 +73,6 @@ test  Round and round  [merge]
     ${l} =         dev.log
     should-contain  ${l.text}       note 1499
 
-# A power cut takes it: the log begins again, with that start and the program's version, and nothing broken in it.
-test  Power cut  [merge]
-    dev.ask        ++note 7 3
-    dev.power_cut  3
-    ${l} =         dev.log
-    check          ${l.lines}       == 2
-    should-contain  ${l.text}       start: power on
-    should-contain  ${l.last}       version
-
 teardown
     dev.close
 
