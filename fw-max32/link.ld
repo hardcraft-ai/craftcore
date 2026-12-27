@@ -19,6 +19,8 @@ SECTIONS
     } > FLASH
     .ARM.exidx : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > FLASH
     .eh_frame : { KEEP(*(.eh_frame .eh_frame.*)) } > FLASH
+    /* first in RAM, so that the next version of a program finds it where the last one had it */
+    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > RAM
     _sidata = LOADADDR(.data);
     .data : {
         _sdata = .;
@@ -27,7 +29,6 @@ SECTIONS
         . = ALIGN(4);
         _edata = .;
     } > RAM AT > FLASH
-    .noinit (NOLOAD) : { *(.noinit .noinit.*) . = ALIGN(4); } > RAM
     .bss (NOLOAD) : {
         _sbss = .;
         *(.bss .bss.*)

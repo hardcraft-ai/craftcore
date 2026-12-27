@@ -12,9 +12,14 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
 - The name and serial number (`++id`) from the chip's own serial number, `++ver`, `++led`, `++up` (milliseconds since the start), `++rst`, `++help`.
 - The watchdog, fed in `craft_poll()`: a device that stops calling it restarts within some five seconds. It counts on
   while a debugger holds the core, so the console's debug page turns it off for that time.
+- `++last`: what started the chip (the watchdog, `++rst`, power on, the reset pin); after a fault, the address of the
+  instruction too (`arm-none-eabi-addr2line -e hello.elf ADDRESS` names the line). `++hang` stops the program on purpose,
+  `++hang fault` in a fault. How it is told: [NOTES.md](NOTES.md).
+- A log of events over its restarts: `++log`, the newest 64 ([common/log.h](../common/log.h)), in RAM, so not over a power cut.
 - `max32_flash_read()`, for the flash's error correction (below).
 - No update bootloader: a program goes in through the debug port. The console's **Debug probe** section, with the
-  kit's J-Link, writes the `.bin` at the start of the flash (0x11000000), or the `.hex`.
+  kit's J-Link, writes the `.bin` at the start of the flash (0x11000000), or the `.hex`; from the command line,
+  `sh fw-max32/tools/flash.sh build/hello.bin PROBE`, with the J-Link's serial number.
 
 The core runs at 50 MHz from the chip's own oscillator, so no crystal is needed. The program runs in the secure state,
 where the chip starts it, and has the whole chip: flash and RAM go by their secure addresses (0x11000000 and
@@ -48,7 +53,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_UART` | `P0.9,P0.5` | TX and RX pins of the UART |
 
 The defaults are the kit's: the green LED on P0.13, the J-Link's serial port on P0.9 (TX) and P0.5 (RX). Its button SW2
-is on P0.12.
+is on P0.12. `-DCRAFT_LOG=OFF` leaves the log out (2 kB of flash, 1 kB of RAM).
 
 The build fetches Arm's CMSIS core headers and Analog Devices' register headers, file by file, each checked against
 its SHA-256; see NOTICE.
@@ -62,3 +67,8 @@ On a MAX32657EVKIT, through its own J-Link: the program written to flash (8 kB i
 `++ver`, `++id`, `++fw`, `++led`, `++pin`, `++flash`, `++watch` and `++rst` over its serial port, the watchdog
 restarting a core left in a loop, blank flash told from written, and the same built by the browser's compiler. Not
 tested: the chip's low-power modes, its radio, and the non-secure state.
+
+The suites of [examples/hello-max32](../examples/hello-max32/tests): provisioning, health, the log, and endurance (a hundred
+restarts, five faults and five hangs brought back by the watchdog, 5000 lines, an hour of questions every ten seconds without
+a missing answer or a restart). A cut of the
+supply: `++last` says power on, and the log begins again.

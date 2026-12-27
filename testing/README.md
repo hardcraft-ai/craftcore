@@ -17,13 +17,14 @@ plugged into another computer of the bench.
 | [rust/hello-pico-w](../rust/hello-pico-w/tests) | Raspberry Pi Pico W | health, provision, endurance |
 | [examples/hello-stm32g0](../examples/hello-stm32g0/tests) | ST NUCLEO-G071RB | health, provision, endurance, log |
 | [examples/hello](../examples/hello/tests) | Raspberry Pi Pico W (C), Pimoroni Tiny 2040 | health, provision, endurance, log |
-| [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840 | health, provision, endurance, log |
+| [examples/hello-nrf52](../examples/hello-nrf52/tests) | Seeed XIAO nRF52840; Nordic nRF5340 DK (the `dk-` ones) | health, provision, endurance, log |
 | [examples/hello-stm32h5](../examples/hello-stm32h5/tests) | ST NUCLEO-H563ZI | health, provision, endurance; net (the build with the network) |
 | [examples/hello-stm32wl3](../examples/hello-stm32wl3/tests) | ST NUCLEO-WL33CC1 | health, provision, endurance, log |
 | [examples/hello-efr32](../examples/hello-efr32/tests) | Silicon Labs SixG301 Explorer Kit, xG24 Pro Kit | health, provision, endurance, log; radio154 (SixG301) |
 | [examples/hello-esp32](../examples/hello-esp32/tests) | Cytron Maker ESP32, Adafruit ESP32-S3 Feather | health, provision, endurance, log |
 | [examples/hello-stm32wba](../examples/hello-stm32wba/tests) | ST NUCLEO-WBA55CG | health, provision, endurance, log; radio154 (the 802.15.4 build); ble (the Bluetooth build) |
 | [examples/hello-cc26x2](../examples/hello-cc26x2/tests) | Texas Instruments CC26x2R LaunchPad | health, provision, endurance, log |
+| [examples/hello-max32](../examples/hello-max32/tests) | Analog Devices MAX32657EVKIT | health, provision, endurance, log |
 | [examples/hello-sam](../examples/hello-sam/tests) | Microchip PIC32CM MC00 and SAM E51 Curiosity Nano | health, provision, endurance; log and power (a build with `CRAFT_LOG=ram`) |
 
 The others follow the same shape, with tests of their own for what their board has (a radio, a sensor).
@@ -54,11 +55,14 @@ testcraft run health.tc --set probe=0026003A3433511037363934 --set host=bench-pc
 `++id`. `host` is the computer the board is plugged into, empty for this one: the library runs a few lines of
 Python there through ssh (key login, Python 3 with pyserial), which carry the port's bytes over ssh's own streams.
 Nothing listens on the network. A platform whose debugger is no ST-LINK brings a
-`tools/reset.sh` of its own beside `flash.sh`: fw-efr32 for a kit's J-Link and fw-cc26x2 for a LaunchPad's XDS110 (both on this computer only), fw-sam for a Curiosity Nano's nEDBG (its
+`tools/reset.sh` of its own beside `flash.sh`: fw-efr32, fw-max32 and fw-nrf52 for a kit's J-Link and fw-cc26x2 for a LaunchPad's XDS110 (both on this computer only), fw-sam for a Curiosity Nano's nEDBG (its
 tools run here and reach the board's computer themselves, which `CRAFT_HOST` in a script says to the library), fw-esp32 for a board
 behind a USB serial chip, or an ESP32-S3 on USB itself, which is the `probe` then. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
 the start) for its proof that the chip started again; `flash` writes a program with the port's own tool,
 `fw-PLATFORM/tools/flash.sh`, copied to that computer for the run.
+
+A board that answers on its own USB port but has a debugger as well, an nRF5340 DK say, is named by `serial`, and the
+debugger by `debugger`: `flash` and the resets go through it, and the port is found again after each.
 
 A board on its own USB port, a Pico say, is reached there the same way: `serial` and `host`. `install` then runs the
 updater on that computer.

@@ -9,6 +9,7 @@
 //   node jlink.mjs PROBE reset core|pin       starts the chip again: through its core, or by the reset pin
 //
 // PROBE: the J-Link's serial number, always: no other J-Link of the computer is opened, not even to ask its name.
+// Another platform's flash.sh says in CRAFT_CHIPS which chip families it writes; without it, Silicon Labs' own.
 // It needs Node 20 or later and the package `usb` (npm install usb), found from here or in CRAFT_NODE_MODULES.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -62,7 +63,13 @@ try {
   const device = await WebUSBDevice.createInstance(found);
   const { open } = await import(join(CONSOLE, 'jlink.js'));
   const { attach, look, lookText } = await import(join(CONSOLE, 'swd.js'));
-  probe = await open(device);
+  // Another program that looks through every J-Link of the computer has it for a moment: a few seconds are waited
+  for (const end = Date.now() + 5000; !probe;) {
+    try { probe = await open(device); } catch (e) {
+      if (!/in use/.test(e.message) || Date.now() > end) throw e;
+      await sleep(300);
+    }
+  }
   if (bare(probe.serial) !== bare(serial)) throw new Error(`the probe says it is ${probe.serial}`);
   if (what === 'reset' && arg === 'pin') {
     await probe.reset(true); await sleep(50); await probe.reset(false);
@@ -73,7 +80,7 @@ try {
     else if (what === 'reset') await t.write32(0xe000ed0c, 0x05fa0004).catch(() => {});     // AIRCR: some chips go before they answer
     else {
       const bytes = new Uint8Array(readFileSync(arg));
-      if (!['efr32s2', 'efr32s3'].includes(t.chip.family)) throw new Error(`${t.chip.name}: not a chip of this folder`);
+      if (!(process.env.CRAFT_CHIPS ?? 'efr32s2 efr32s3').split(' ').includes(t.chip.family)) throw new Error(`${t.chip.name}: not a chip of this folder`);
       if (what === 'ram') {
         await t.runFromRam(0x20000000, bytes);
         console.log(`${bytes.length} bytes in RAM, started`);

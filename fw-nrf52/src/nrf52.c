@@ -45,12 +45,14 @@ static void clock_init(void) {
 
 #ifdef NRF5340_XXAA_APPLICATION
 #define REASONS NRF_RESET->RESETREAS
+#define PIN_CLEARS_RAM true             // measured: after the reset pin every part of the RAM reads as after power on
 #define REASON_PIN RESET_RESETREAS_RESETPIN_Msk
 #define REASON_WDT (RESET_RESETREAS_DOG0_Msk | RESET_RESETREAS_DOG1_Msk)
 #define REASON_SOFT RESET_RESETREAS_SREQ_Msk
 #define REASON_LOCKUP RESET_RESETREAS_LOCKUP_Msk
 #else
 #define REASONS NRF_POWER->RESETREAS
+#define PIN_CLEARS_RAM false
 #define REASON_PIN POWER_RESETREAS_RESETPIN_Msk
 #define REASON_WDT POWER_RESETREAS_DOG_Msk
 #define REASON_SOFT POWER_RESETREAS_SREQ_Msk
@@ -69,7 +71,7 @@ static void start_cause_read(void) {
         else craft_log_start(CRAFT_START_WATCHDOG, 0, 0, false);
     } else if (start_flags & REASON_LOCKUP) craft_log_start(CRAFT_START_OTHER, start_flags, 0, false);
     else if (start_flags & REASON_SOFT) craft_log_start(CRAFT_START_ASKED, 0, 0, false);
-    else if (start_flags & REASON_PIN) craft_log_start(CRAFT_START_PIN, 0, 0, false);
+    else if (start_flags & REASON_PIN) craft_log_start(CRAFT_START_PIN, 0, 0, PIN_CLEARS_RAM);
     else if (start_flags) craft_log_start(CRAFT_START_OTHER, start_flags, 0, false);
     else craft_log_start(CRAFT_START_POWER, 0, 0, true);
 #endif

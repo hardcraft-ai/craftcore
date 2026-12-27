@@ -21,6 +21,11 @@ drive that appeared. After that the console's *Build and install* does it all.
 On a Seeed XIAO nRF52840 Sense (0.1.1), with the suites in [tests](tests): `provision.tc` (installed through the
 bootloader's drive), `health.tc`, `log.tc`, and of `endurance.tc` 20 restarts, 5 faults on purpose each with the address of its
 instruction in `++last`, 5 hung programs started again, 5000 lines of 48 bytes back whole, and an hour asked every
-ten seconds without a missing answer or a restart. `++last`, `++hang` and the log are only built
-for Nordic's two DKs. The reset button and the USB cable
+ten seconds without a missing answer or a restart. For Nordic's nRF52 DK
+`++last`, `++hang` and the log are only built. The reset button and the USB cable
 pulled and put back were tried by hand: `++last` names each, and the log stays over the button and starts empty after the cable.
+
+On an nRF5340 DK (0.1.1, the application core), with the suites whose names begin with `dk-`: `dk-provision.tc` (written
+through the kit's J-Link), `dk-health.tc` with the reset pin and a debugger's reset, `dk-log.tc`, and `dk-endurance.tc`: 20 restarts, the reset pin
+20 times, 5 faults and 5 hung programs, 5000 lines back whole, and an hour without a missing answer or a restart. The log starts
+again after the reset pin, which takes this chip's RAM contents. Both cables pulled and put back: `++last` says power on.

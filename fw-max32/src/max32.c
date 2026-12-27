@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The MAX32657's part of craftcore (common/platform.h): the clock, time, the watchdog, the serial number, the LED,
-// ++fw, and the UART as the link of the line protocol.
+// ++fw, why it started (++last), and the UART as the link of the line protocol.
 //
 // The core runs at 50 MHz from the chip's own oscillator (IPO), the peripherals at half of it. The UART (115200 baud,
 // 8N1) takes received bytes into a ring in its interrupt, so that a long reply sent meanwhile loses none. The
@@ -9,7 +9,9 @@
 #include <string.h>
 
 #include "craft.h"
+#include "fault.h"
 #include "line.h"
+#include "log.h"
 #include "max32.h"
 #include "platform.h"
 
@@ -64,6 +66,42 @@ static void watchdog_init(void) {
     wdt_pair(0xfe, 0xed);                                           // on
     MXC_WDT->ctrl |= MXC_F_WDT_CTRL_EN;
 }
+
+// ---- why the chip started (++last). The chip has no register that says it, only the watchdog's flag for a restart of
+// its own. The rest is told by RAM, which every restart leaves and a loss of the supply does not: a word that says
+// this program ran here, and another that it asked for the restart itself.
+
+#define RAN   0x5afe57a7u
+#define ASKED 0xa5cedf02u
+static struct { uint32_t ran, asked; } kept __attribute__((section(".noinit")));
+static enum { BY_POWER, BY_WATCHDOG, BY_ASKING, BY_PIN } start_by;
+
+static void start_cause_read(void) {
+    const bool late = MXC_WDT->ctrl & MXC_F_WDT_CTRL_RST_LATE;       // (RST_EARLY reads as one always)
+    start_by = kept.ran != RAN ? BY_POWER : late ? BY_WATCHDOG : kept.asked == ASKED ? BY_ASKING : BY_PIN;
+    MXC_WDT->ctrl &= ~MXC_F_WDT_CTRL_RST_LATE;
+    kept.ran = RAN;
+    kept.asked = 0;
+    craft_fault_read();
+}
+
+static const char *start_cause(void) {
+    switch (start_by) {
+    case BY_POWER:    return "power on";
+    case BY_WATCHDOG: return "the watchdog (the program stopped calling craft_poll)";
+    case BY_ASKING:   return "a software reset (++rst)";
+    default:          return "the reset pin (the button, or a debugger)";
+    }
+}
+
+#if CRAFT_LOG
+static void start_log(void) {
+    if (start_by == BY_POWER) craft_log_start(CRAFT_START_POWER, 0, 0, true);
+    else if (start_by == BY_WATCHDOG && fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, false);
+    else if (start_by == BY_WATCHDOG) craft_log_start(CRAFT_START_WATCHDOG, 0, 0, false);
+    else craft_log_start(start_by == BY_ASKING ? CRAFT_START_ASKED : CRAFT_START_PIN, 0, 0, false);
+}
+#endif
 
 // ---- the flash. Read from RAM, with the cache off and interrupts held: the flash controller keeps the correction bits
 // of what was read last, and code fetched from the flash in between would change them.
@@ -161,10 +199,26 @@ bool craft_led_state(void) { return false; }
 static uint8_t rx[512];
 static volatile uint32_t rx_head, rx_tail;
 
+// The J-Link holds the line low for a moment when its port is first opened. The UART takes that for a zero byte, says
+// only after it that its stop bit was missing (RX_FERR), and then gives one or two of all ones as the line rises: none is taken.
 void UART_IRQHandler(void) {
+    static uint32_t broken_at;
+    static bool broken;
     MXC_UART->intfl = MXC_UART->intfl;
     while (!(MXC_UART->status & MXC_F_UART_STATUS_RX_EM)) {
         uint8_t c = (uint8_t)MXC_UART->fifo;
+        if (!c) {                                                   // two bits' time for the flag: no text has a zero
+            const uint32_t from = SysTick->VAL, wait = 2 * CORE_HZ / BAUD;
+            while (!(MXC_UART->intfl & MXC_F_UART_INTFL_RX_FERR) && (from - SysTick->VAL + (from < SysTick->VAL ? SysTick->LOAD + 1 : 0)) < wait) {}
+            if (MXC_UART->intfl & MXC_F_UART_INTFL_RX_FERR) {
+                MXC_UART->intfl = MXC_F_UART_INTFL_RX_FERR;
+                broken_at = ms;
+                broken = true;
+                continue;
+            }
+        }
+        if (ms - broken_at >= 100) broken = false;
+        if (c == 0xff && broken) continue;
         if (rx_head - rx_tail < sizeof rx) rx[rx_head++ % sizeof rx] = c;
     }
 }
@@ -200,14 +254,30 @@ static void uart_write(const void *data, size_t n) {
 void craft_platform_reboot(void) {
     while (MXC_UART->status & MXC_F_UART_STATUS_TX_BUSY) {}
     wait_ms(5);
+    kept.asked = ASKED;
     NVIC_SystemReset();
 }
 
-const char craft_platform_help[] = "";
+const char craft_platform_help[] =
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-    (void)trusted;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (start_by != BY_WATCHDOG || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again within 6 s
+        if (!trusted) { craft_reply("error: over the serial port only\n"); return true; }
+        craft_reply("ok, hanging: the watchdog restarts the chip within 6 s\n");
+        while (MXC_UART->status & MXC_F_UART_STATUS_TX_BUSY) {}
+        __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        for (;;) {}
+    }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -226,15 +296,23 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
+    MXC_GCR->pclkdis1 &= ~MXC_F_GCR_PCLKDIS1_WDT;                   // its flag is read before it is set up again
+    start_cause_read();
     craft_set_device(device);
     clock_init();
     watchdog_init();
     uart_init();
+#if CRAFT_LOG
+    start_log();
+#endif
 }
 
 void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
     while (rx_tail != rx_head) craft_feed(&uart_in, rx[rx_tail++ % sizeof rx]);
 }

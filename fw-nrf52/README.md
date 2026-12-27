@@ -21,7 +21,8 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   started the chip (the watchdog, a software reset, the reset pin, power on); after a fault, the address of the
   instruction too. `++hang [fault]` stops the program on purpose (over USB or an encrypted link);
 - a log of events over its restarts: `++log`, the newest 16, in RAM that neither a start nor the UF2 bootloader
-  clears; power off empties it ([how it works](../fw-stm32g0/README.md#the-log-of-events)).
+  clears; power off empties it, and on an nRF5340 the reset pin too, which takes its RAM's contents
+  ([how it works](../fw-stm32g0/README.md#the-log-of-events)).
 
 The bootloader keeps Nordic's SoftDevice (S140 7.3) in flash up to 0x27000, and the program starts there. With
 Bluetooth on (the default) the program enables the SoftDevice: it keeps RAM below 0x20006000, the radio, RTC0,
@@ -60,6 +61,17 @@ The line protocol is on the chip's own USB, as on an nRF52840 board, but there i
   full erase through the probe;
 - LED1 on P0.28 is the device's LED; LED2–LED4 (P0.29–P0.31) and buttons 1–4 (P0.23, P0.24, P0.08, P0.09) are the
   program's.
+
+## Nordic's DKs from the command line
+
+```sh
+sh fw-nrf52/tools/flash.sh build/hello.bin 000960123456     # writes a program, checks it and starts it
+sh fw-nrf52/tools/reset.sh 000960123456 pin                 # or core
+```
+
+The number is the J-Link's serial number. The tools need Node 20 or later with the package `usb`
+([jlink.mjs](../fw-efr32/tools/jlink.mjs)). They erase only the pages the program needs: the UICR and the nRF5340's
+network core stay as they are.
 
 ## The radio as an nRF24L01+ talks
 
