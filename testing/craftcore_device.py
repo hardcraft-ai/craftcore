@@ -584,12 +584,13 @@ class Device:
                "-c", prepare,
                "-c", do + "; echo {reset: done}; shutdown"]
         there = None
+        away = self.host and not (own and self._reaches(tool))      # the tool is to run on the bench computer
         if own:
-            if self.host:
+            if away:
                 there = self._tools_there(os.path.dirname(tool))
                 tool = there + "/reset.sh"
             cmd = ["sh", tool, self.probe, "pin" if name == "reset_pin" else "core"]
-        if self.host:
+        if away:
             cmd = ["ssh", "-o", "BatchMode=yes", self.host, shlex.join(cmd)]
         try:
             if first:               # a command to be under way when the pin goes down
@@ -607,6 +608,32 @@ class Device:
         back["last"] = self.last()
         return back
 
+    def power_cut(self, seconds=3.0, wait=30.0):
+        """Cuts the chip's supply for some seconds, where the board's debugger can (fw-PLATFORM/tools/power.sh PROBE
+        MILLISECONDS). Its serial port stays. Returns what reset_pin does: `++last` says power on."""
+        if not self.probe:
+            raise RuntimeError("power_cut: only a board on its debugger (attach probe=DEBUGGER)")
+        firmware = self.identity()["firmware"]
+        tool = os.path.join(REPO, firmware, "tools", "power.sh")
+        if not os.path.exists(tool):
+            raise RuntimeError(f"power_cut: no power.sh for {firmware}")
+        if self.host and not self._reaches(tool):
+            raise RuntimeError("power_cut: this tool works on the board's own computer only")
+        t0 = time.time()
+        r = subprocess.run(["sh", tool, self.probe, str(int(float(seconds) * 1000))], capture_output=True, text=True,
+                           timeout=30 + float(seconds), env=self._tool_env())
+        if r.returncode != 0:
+            raise RuntimeError("power_cut: " + ((r.stdout + r.stderr).strip().splitlines() or ["the tool said nothing"])[-1])
+        back = self._answers_again("the power cut", t0, wait)
+        back["last"] = self.last()
+        return back
+
+    @staticmethod
+    def _reaches(tool):
+        """Whether a platform's tool runs here and goes to the bench computer itself: then it names CRAFT_HOST."""
+        with open(tool) as f:
+            return "CRAFT_HOST" in f.read()
+
     def _tools_there(self, tools, *files):
         """A platform's tools ("": none), the updater over ++fw and `files`, copied to a new folder on the bench computer."""
         there = subprocess.run(["ssh", "-o", "BatchMode=yes", self.host, "mktemp -d"], capture_output=True, text=True, check=True).stdout.strip()
@@ -617,7 +644,7 @@ class Device:
     def _tool_env(self):
         """For a platform's tool on this computer: the port, which on a Mac does not always have the serial number in its name."""
         if self.host:
-            return os.environ
+            return {**os.environ, "CRAFT_HOST": self.host}
         # Nobody else may open the port while the library has it (_open): the tool gets it open
         return {**os.environ, "CRAFT_PORT": self.port(), **({"CRAFT_PORT_FD": str(self.fd)} if self.fd is not None else {})}
 
@@ -1069,7 +1096,7 @@ class Device:
             raise RuntimeError(f"no flash tool for {firmware}: {tools}/flash.sh")
         self.close()
         t0 = time.time()
-        if self.host:
+        if self.host and not self._reaches(os.path.join(tools, "flash.sh")):
             # the tool and the program to a folder of their own there, run, and the folder taken away
             there = self._tools_there(tools, file)
             try:

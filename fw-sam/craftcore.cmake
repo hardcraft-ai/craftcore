@@ -13,6 +13,7 @@
 #   CRAFT_CHIP    its chip: same51j20a or pic32cm1216mc00032
 #   CRAFT_LED     the LED's pin, e.g. PA14, or PA14- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PB16,PB17 (any the chip has on one SERCOM, TX on its pad 0)
+#   CRAFT_LOG     the log of events (++log): off (the default), or ram: the newest 8, over a restart but not a power cut
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, and the chip's register
 # headers from Microchip's device pack, each at a fixed release, checked against its SHA-256.
@@ -32,6 +33,14 @@ endif()
 set(CRAFT_CHIP "${BOARD_CHIP}" CACHE STRING "same51j20a or pic32cm1216mc00032")
 set(CRAFT_LED "${BOARD_LED}" CACHE STRING "LED pin (PA14, or PA14- when it lights low); empty for none")
 set(CRAFT_UART "${BOARD_UART}" CACHE STRING "UART TX,RX pins")
+set(CRAFT_LOG "off" CACHE STRING "The log of events: ram or off")
+if(CRAFT_LOG STREQUAL "ram")
+    set(LOG_DEFS CRAFT_LOG=1)
+elseif(CRAFT_LOG STREQUAL "off")
+    set(LOG_DEFS "")
+else()
+    message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': ram or off")
+endif()
 
 if(CRAFT_CHIP STREQUAL "same51j20a")
     set(SAM_CPU -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard)
@@ -103,14 +112,14 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_SAM}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_COMMON}/log.c
         ${CRAFTCORE_SAM}/src/startup.c ${CRAFTCORE_SAM}/src/sam.c ${CRAFTCORE_SAM}/src/pins.c ${CRAFTCORE_SAM}/src/hal.c
         ${CRAFTCORE_SAM}/src/periph.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_SAM}/src)
     target_include_directories(${TARGET} SYSTEM PRIVATE ${SAM_INCLUDE} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-sam" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0 CRAFT_UARTS=2
-        ${SAM_DEFINE} CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" CRAFT_CHIP_PINS="pins_${CRAFT_CHIP}.h" ${PIN_DEFS})
+        ${SAM_DEFINE} CRAFT_CHIP_HEADER="${CRAFT_CHIP}.h" CRAFT_CHIP_PINS="pins_${CRAFT_CHIP}.h" ${PIN_DEFS} ${LOG_DEFS})
     target_compile_options(${TARGET} PRIVATE ${SAM_CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${SAM_CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs
         -T${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,--print-memory-usage

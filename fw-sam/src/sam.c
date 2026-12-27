@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The SAM and PIC32CM part of craftcore (common/platform.h): the clocks, time, the watchdog, the serial number, the
-// LED, ++fw, and a SERCOM as the link of the line protocol.
+// LED, ++fw, why it started (++last), and a SERCOM as the link of the line protocol.
 //
 // A SAM E51's core runs at 120 MHz from a PLL on the chip's own 48 MHz oscillator, its parts at 48 MHz; a PIC32CM MC
 // runs at 48 MHz altogether. The UART (115200 baud, 8N1) takes received bytes into a ring in its interrupt, so that a
@@ -9,7 +9,9 @@
 #include <string.h>
 
 #include "craft.h"
+#include "fault.h"
 #include "line.h"
+#include "log.h"
 #include "platform.h"
 #include "sam.h"
 
@@ -59,6 +61,38 @@ static void watchdog_init(void) {
     WDT_REGS->WDT_CTRLA = WDT_CTRLA_ENABLE_Msk;
     while (WDT_REGS->WDT_SYNCBUSY) {}
 }
+
+// ---- why the chip started (++last): one bit of the reset controller for the last reset, there until the next
+
+static uint8_t start_flags;
+
+static const char *start_cause(void) {
+    if (start_flags & RSTC_RCAUSE_WDT_Msk) return "the watchdog (the program stopped calling craft_poll)";
+    if (start_flags & RSTC_RCAUSE_SYST_Msk) return "a software reset (++rst, or a debugger)";
+    if (start_flags & RSTC_RCAUSE_EXT_Msk) return "the reset pin (the button, or a debugger)";
+    if (start_flags & (RSTC_RCAUSE_BODCORE_Msk | RSTC_RCAUSE_BODVDD_Msk)) return "the supply dipped";
+    if (start_flags & RSTC_RCAUSE_POR_Msk) return "power on";
+#ifdef RSTC_RCAUSE_NVM_Msk
+    if (start_flags & RSTC_RCAUSE_NVM_Msk) return "the flash controller (banks swapped)";
+#endif
+#ifdef RSTC_RCAUSE_BACKUP_Msk
+    if (start_flags & RSTC_RCAUSE_BACKUP_Msk) return "woken from its deepest sleep";
+#endif
+    return "nothing it knows";
+}
+
+#if CRAFT_LOG
+static void start_log(void) {
+    const uint8_t f = start_flags;
+    const bool power = f & (RSTC_RCAUSE_POR_Msk | RSTC_RCAUSE_BODCORE_Msk | RSTC_RCAUSE_BODVDD_Msk);
+    if (power) craft_log_start(CRAFT_START_POWER, 0, 0, true);
+    else if ((f & RSTC_RCAUSE_WDT_Msk) && fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, false);
+    else if (f & RSTC_RCAUSE_WDT_Msk) craft_log_start(CRAFT_START_WATCHDOG, 0, 0, false);
+    else if (f & RSTC_RCAUSE_SYST_Msk) craft_log_start(CRAFT_START_ASKED, 0, 0, false);
+    else if (f & RSTC_RCAUSE_EXT_Msk) craft_log_start(CRAFT_START_PIN, 0, 0, false);
+    else craft_log_start(CRAFT_START_OTHER, f, 0, false);
+}
+#endif
 
 size_t craft_platform_uid(uint8_t *out, size_t max) {
 #if SAM_E5X
@@ -134,11 +168,27 @@ void craft_platform_reboot(void) {
     NVIC_SystemReset();
 }
 
-const char craft_platform_help[] = "";
+const char craft_platform_help[] =
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-    (void)trusted;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (!(start_flags & RSTC_RCAUSE_WDT_Msk) || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again in 4 s
+        if (!trusted) { craft_reply("error: over the serial port only\n"); return true; }
+        craft_reply("ok, hanging: the watchdog restarts the chip in 4 s\n");
+        uint32_t t = ms;
+        while (ms - t < 5) {}                                       // the last bytes out
+        __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        for (;;) {}
+    }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
         return true;
@@ -157,15 +207,23 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
+    craft_fault_read();
+    start_flags = (uint8_t)RSTC_REGS->RSTC_RCAUSE;
     craft_set_device(device);
     clock_init();
     watchdog_init();
     uart_init();
+#if CRAFT_LOG
+    start_log();
+#endif
 }
 
 void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     watchdog_feed();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
     while (rx_tail != rx_head) craft_feed(&uart_in, rx[rx_tail++ % sizeof rx]);
 }
