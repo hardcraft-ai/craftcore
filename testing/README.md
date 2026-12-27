@@ -54,13 +54,15 @@ testcraft run health.tc --set probe=0026003A3433511037363934 --set host=bench-pc
 
 `probe` is the debugger's USB serial number; the chip's own serial number, which names the results, comes from
 `++id`. `host` is the computer the board is plugged into, empty for this one: the library runs a few lines of
-Python there through ssh (key login, Python 3 with pyserial), which carry the port's bytes over ssh's own streams.
+Python there through ssh (key login, Python 3; pyserial is used where there is one), Linux or macOS, which carry the port's bytes over ssh's own streams.
 Nothing listens on the network. A platform whose debugger is no ST-LINK brings a
 `tools/reset.sh` of its own beside `flash.sh`: fw-efr32, fw-max32 and fw-nrf52 for a kit's J-Link and fw-cc26x2 for a LaunchPad's XDS110 (both on this computer only), fw-sam for a Curiosity Nano's nEDBG (its
 tools run here and reach the board's computer themselves, which `CRAFT_HOST` in a script says to the library), fw-esp32 for a board
 behind a USB serial chip, or an ESP32-S3 on USB itself, which is the `probe` then. Such a port stays through a restart, so `restart` takes `++up` (milliseconds since
 the start) for its proof that the chip started again; `flash` writes a program with the port's own tool,
-`fw-PLATFORM/tools/flash.sh`, copied to that computer for the run.
+`fw-PLATFORM/tools/flash.sh`, copied to that computer for the run. fw-stm32l4's J-Link tool goes there by itself: when
+Node is not on the path of an ssh command there, name it in `CRAFT_HOST_NODE`, and the `node_modules` folder that has
+`usb` in `CRAFT_HOST_NODE_MODULES`.
 
 A board that answers on its own USB port but has a debugger as well, an nRF5340 DK say, is named by `serial`, and the
 debugger by `debugger`: `flash` and the resets go through it, and the port is found again after each.

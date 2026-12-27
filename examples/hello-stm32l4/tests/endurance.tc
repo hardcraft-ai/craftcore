@@ -1,11 +1,12 @@
 # hello on a board with an STM32L432 on USB, in C: does it keep working, start after start and hour after hour?
 #
 # Nothing needs to be wired to the board but its USB cable and a J-Link on its debug port. The J-Link writes the program
-# and pulls the reset pin (fw-stm32l4/tools), which needs Node 20 or later here; both are on this computer.
+# and pulls the reset pin (fw-stm32l4/tools), which needs Node 20 or later.
 #
-#   testcraft run endurance.tc --set serial=0123456789ABCDEF01234567 --set debugger=000123456789
+#   testcraft run endurance.tc --set serial=0123456789ABCDEF01234567 --set debugger=000123456789 --set host=
 #
-# serial: the chip's own, which is its USB serial number too. debugger: the J-Link's.
+# serial: the chip's own, which is its USB serial number too. debugger: the J-Link's. host: the computer both are plugged
+# into, empty for this one.
 
 suite         hello-stm32l4 endurance
 tests         hello-stm32l4
@@ -14,12 +15,12 @@ poc           written from the firmware by its developer (an AI), not run on a b
 designed-by   the firmware's developer (an AI), from the code and fw-stm32l4/README.md
 requirements  fw-stm32l4/README.md; examples/hello-stm32l4/README.md
 
-input         serial  debugger
+input         serial  debugger  host
 library       dev       testcraft py dev:Device
 
 setup
     # Every result belongs to the chip: its own serial number, from ++id
-    ${s} =         dev.attach        ${serial}    debugger=${debugger}
+    ${s} =         dev.attach        ${serial}    debugger=${debugger}    host=${host}
     ${id} =        dev.identity
     unit           ${id.serial}
     record         version    ${id.version}

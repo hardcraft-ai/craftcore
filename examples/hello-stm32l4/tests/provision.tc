@@ -1,12 +1,13 @@
 # hello on a board with an STM32L432 on USB, in C: putting a board into use, and the test that says it is fit for it.
 #
 # Nothing needs to be wired to the board but its USB cable and a J-Link on its debug port. The J-Link writes the program
-# and pulls the reset pin (fw-stm32l4/tools), which needs Node 20 or later here; both are on this computer.
+# and pulls the reset pin (fw-stm32l4/tools), which needs Node 20 or later.
 #
-#   testcraft run provision.tc --set serial=0123456789ABCDEF01234567 --set debugger=000123456789 \
+#   testcraft run provision.tc --set serial=0123456789ABCDEF01234567 --set debugger=000123456789 --set host= \
 #       --set firmware=hello.bin --set version=0.1.0
 #
-# serial: the chip's own, which is its USB serial number too. debugger: the J-Link's. firmware: a released
+# serial: the chip's own, which is its USB serial number too. debugger: the J-Link's. host: the computer both are plugged
+# into, empty for this one. firmware: a released
 # hello.bin, so that a board in use runs a version that can be found again. The board runs hello already: one that
 # does not is written once with fw-stm32l4/tools/flash.sh.
 
@@ -17,12 +18,12 @@ poc           written from the firmware by its developer (an AI), not run on a b
 designed-by   the firmware's developer (an AI), from the code and fw-stm32l4/README.md
 requirements  fw-stm32l4/README.md; examples/hello-stm32l4/README.md
 
-input         serial  debugger  firmware  version
+input         serial  debugger  host  firmware  version
 library       dev       testcraft py dev:Device
 
 setup
     # Every result belongs to the chip: its own serial number, from ++id
-    ${s} =         dev.attach        ${serial}    debugger=${debugger}
+    ${s} =         dev.attach        ${serial}    debugger=${debugger}    host=${host}
     ${id} =        dev.identity
     unit           ${id.serial}
     record         before     ${id.version}
