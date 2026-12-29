@@ -12,8 +12,8 @@ publish = false
 # The board, one of them
 pico = []
 tiny2040 = []
-# Its LED is on the radio chip: the radio's driver comes with it
-pico_w = ["dep:cyw43"]
+# Its LED is on the radio chip: the radio's driver comes with it, and Wi-Fi
+pico_w = ["dep:cyw43", "dep:craftcore-store", "dep:embassy-net", "dep:embassy-sync", "dep:embedded-storage"]
 
 [dependencies]
 craftcore = { path = "../craftcore" }
@@ -27,10 +27,18 @@ embassy-futures = "0.1"
 cortex-m = "0.7"
 cortex-m-rt = "0.7"
 cyw43 = { version = "0.7", optional = true }
+craftcore-store = { path = "../craftcore-store", features = ["seal"], optional = true }
+embassy-net = { version = "0.9", features = ["tcp", "udp", "dns", "dhcpv4", "medium-ethernet", "proto-ipv4", "multicast", "auto-icmp-echo-reply"], optional = true }
+embassy-sync = { version = "0.8", optional = true }
+embedded-storage = { version = "0.3", optional = true }
 
 [build-dependencies]
 # SHA-256, for the radio's firmware
 craftcore = { path = "../craftcore" }
+
+[[example]]
+name = "get"
+required-features = ["pico_w"]
 
 [profile.release]
 opt-level = "s"

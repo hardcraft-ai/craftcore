@@ -39,6 +39,8 @@
 mod rp2040;
 #[cfg(feature = "pico_w")]
 mod radio;
+#[cfg(feature = "pico_w")]
+mod net;
 
 pub use core::cell::{Cell, RefCell};
 pub use core::fmt::Write;
@@ -51,6 +53,11 @@ pub use embassy_rp;
 pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
 
 pub use rp2040::*;
+
+#[cfg(feature = "pico_w")]
+pub use embassy_net;
+#[cfg(feature = "pico_w")]
+pub use net::{ip, net};
 
 /// Milliseconds since the start.
 pub fn ms() -> u32 {

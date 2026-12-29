@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Pico W's radio chip (CYW43439), for the LED that hangs on it. It takes its firmware at every start, which is
+//! The Pico W's radio chip (CYW43439): Wi-Fi, and the board's LED, which hangs on it. It takes its firmware at every start, which is
 //! some tenths of a second in which the rest of the program already runs; the LED follows once the chip is up.
-use core::future::poll_fn;
-use core::task::Poll;
+use core::mem::MaybeUninit;
+use core::ptr::addr_of_mut;
 
 use embassy_futures::join::join;
+use embassy_net::StackResources;
+use embassy_rp::clocks::RoscRng;
 use embassy_rp::gpio::{Level, Output};
 use embassy_rp::peripherals::{DMA_CH0, PIN_23, PIN_24, PIN_25, PIN_29, PIO0};
 use embassy_rp::pio::{self, Pio};
@@ -18,6 +20,9 @@ bind_interrupts!(struct Irqs {
     DMA_IRQ_0 => dma::InterruptHandler<DMA_CH0>;
 });
 
+/// DHCP, names, the line protocol's two, the console page's three, `++id`'s and mDNS, and four for the program
+const SOCKETS: usize = 13;
+
 /// What the radio takes of the RP2040
 pub struct Parts {
     pub pio: Peri<'static, PIO0>,
@@ -30,7 +35,16 @@ pub struct Parts {
 
 /// Starts the radio and keeps its LED as `led` has it. A chip that does not answer keeps this waiting, and the rest
 /// of the program goes on without its LED; one that answers wrong ends in a panic, and the next start tries again.
-pub async fn run(p: Parts, led: impl Fn() -> bool) {
+///
+/// To be called once: what the network keeps is in statics of its own. `name` is the board's on the network, `id` the
+/// answer to who is there.
+pub async fn run(p: Parts, name: &str, id: &str, led: impl Fn() -> bool) {
+    static mut RADIO: MaybeUninit<cyw43::State> = MaybeUninit::uninit();
+    static mut NET: MaybeUninit<StackResources<SOCKETS>> = MaybeUninit::uninit();
+    // SAFETY: the one call of this function has them to itself
+    let (radio, resources) = unsafe {
+        ((*addr_of_mut!(RADIO)).write(cyw43::State::new()), (*addr_of_mut!(NET)).write(StackResources::new()))
+    };
     let mut pio = Pio::new(p.pio, Irqs);
     let spi = radio_spi::RadioSpi::new(
         &mut pio.common,
@@ -42,23 +56,26 @@ pub async fn run(p: Parts, led: impl Fn() -> bool) {
         p.clock,
         dma::Channel::new(p.dma, Irqs),
     );
-    let mut state = cyw43::State::new();
-    let (_net, mut control, runner) = cyw43::new(
-        &mut state,
+    let (device, mut control, runner) = cyw43::new(
+        radio,
         Output::new(p.power, Level::Low),
         spi,
         cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0.bin")),
         cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/nvram_rp2040.bin")),
     )
     .await;
-    let follow = async {
+    // DHCP asks again after 2 s, not 10: the first DISCOVER after a join is lost now and then (one start in ten on
+    // the board tried), and the address then came 11 s after the join
+    let mut dhcp = embassy_net::DhcpConfig::default();
+    dhcp.retry_config.discover_timeout /= 5;
+    dhcp.retry_config.initial_request_timeout /= 2;
+    let online = async {
         control.init(cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0_clm.bin"))).await;
-        let mut shown = false;
-        loop {
-            // no waker is kept: led() wakes the core, and the program's futures are then all looked at
-            shown = poll_fn(|_| if led() != shown { Poll::Ready(!shown) } else { Poll::Pending }).await;
-            control.gpio_set(0, shown).await;
-        }
+        // Powered from USB: the radio stays awake, for answers without delay
+        control.set_power_management(cyw43::PowerManagementMode::None).await;
+        let (stack, mut stack_runner) =
+            embassy_net::new(device, embassy_net::Config::dhcpv4(dhcp), resources, RoscRng.next_u64());
+        join(stack_runner.run(), crate::net::run(control, stack, name, id, led)).await;
     };
-    join(runner.run(), follow).await;
+    join(runner.run(), online).await;
 }

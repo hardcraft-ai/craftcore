@@ -12,7 +12,7 @@ use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
 use craftcore_boot::BootSlots;
 use embassy_futures::join::join3;
-use embassy_futures::select::{select3, Either3};
+use embassy_futures::select::{select4, Either4};
 use embassy_rp::adc::{self, Adc};
 use embassy_rp::flash::{Blocking, Flash};
 use embassy_rp::gpio::{AnyPin, Flex, Pull};
@@ -165,6 +165,10 @@ struct Board<'a> {
     /// Asked for by `++bootsel`: done once the answer has gone out
     bootsel: bool,
     update: Update<BootSlots<'a, PicoFlash>>,
+    #[cfg(feature = "pico_w")]
+    wifi: crate::net::Settings<craftcore_boot::Part<'a, PicoFlash>>,
+    #[cfg(feature = "pico_w")]
+    host: Str<32>,
 }
 
 impl Platform for Board<'_> {
@@ -187,14 +191,26 @@ impl Platform for Board<'_> {
         Some(crate::ms())
     }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
+        #[cfg(feature = "pico_w")]
+        if let Some(a) = is_cmd(line, "wifi") {
+            self.wifi.command(a, self.host.as_str(), reply).await;
+            return true;
+        }
         if is_cmd(line, "bootsel").is_none() {
             return false;
+        }
+        if !reply.trusted() {
+            reply.text("error: over USB only\n");
+            return true;
         }
         reply.text("ok, the board's drive comes up in a moment\n");
         self.bootsel = true;
         true
     }
     fn help(&self) -> &str {
+        #[cfg(feature = "pico_w")]
+        return "++wifi [NAME PASSWORD | off]  ++bootsel (to the board's own USB drive)  ";
+        #[cfg(not(feature = "pico_w"))]
         "++bootsel (to the board's own USB drive)  "
     }
     async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
@@ -266,7 +282,32 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     // SAFETY: written above, once, and never again
     let version: &'static str = unsafe { (*VERSION.0.as_ptr()).as_str() };
     let info = Info { name, title: name, what: name, fw: FW, version };
-    let mut craft = Craft::new(info, Board { dog: &dog, uid, bootsel: false, update }, device);
+    #[cfg(feature = "pico_w")]
+    let wifi = {
+        let mut wifi = crate::net::Settings::new(craftcore_boot::Part::new(&flash, LAYOUT.settings, &feed), &uid);
+        wifi.start().await;
+        wifi
+    };
+    let board = Board {
+        dog: &dog,
+        uid,
+        bootsel: false,
+        update,
+        #[cfg(feature = "pico_w")]
+        wifi,
+        #[cfg(feature = "pico_w")]
+        host: Str::new(),
+    };
+    let mut craft = Craft::new(info, board, device);
+    // What the network calls the board, and its answer to who is there
+    #[cfg(feature = "pico_w")]
+    let (host, id) = {
+        let (mut host, mut id) = (Str::<32>::new(), Str::<96>::new());
+        let _ = host.write_str(craft.name());
+        let _ = craft.id_line(&mut id);
+        craft.platform.host = host;
+        (host, id)
+    };
 
     // USB: one serial port, numbered by the board's id as `++id` gives it
     let mut serial = Str::<32>::new();
@@ -275,7 +316,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     config.manufacturer = Some("Hardcraft");
     config.product = Some(name);
     config.serial_number = Some(serial.as_str());
-    config.max_power = 100;
+    config.max_power = if cfg!(feature = "pico_w") { 250 } else { 100 };
     let (mut config_desc, mut bos_desc, mut control_buf) = ([0u8; 128], [0u8; 16], [0u8; 64]);
     let mut state = cdc_acm::State::new();
     let mut builder =
@@ -288,6 +329,8 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
         let mut input = Input::<512>::new(true);
         let mut out = Out { buf: [0; 1024], len: 0 };
         let mut bytes = [0u8; PACKET];
+        #[cfg(feature = "pico_w")]
+        let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
         loop {
             feed();
             if !going.get() && Instant::now().as_ticks() >= GOING.as_ticks() {
@@ -304,20 +347,34 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
                 rx.wait_connection().await;
                 rx.read_packet(&mut bytes).await
             };
-            match select3(packet, Timer::after_millis(500), control.control_changed()).await {
-                Either3::First(Ok(n)) => {
+            #[cfg(feature = "pico_w")]
+            let network = crate::net::read(&mut link_bytes);
+            #[cfg(not(feature = "pico_w"))]
+            let network = core::future::pending::<()>();
+            match select4(packet, Timer::after_millis(500), control.control_changed(), network).await {
+                Either4::First(Ok(n)) => {
                     for &c in &bytes[..n] {
                         craft.feed(&mut input, c, &mut out).await;
                     }
                 }
                 // the computer has let go of it
-                Either3::First(Err(_)) => Timer::after_millis(100).await,
-                Either3::Second(()) => {}
-                Either3::Third(()) => {
+                Either4::First(Err(_)) => Timer::after_millis(100).await,
+                Either4::Second(()) => {}
+                Either4::Third(()) => {
                     if rx.line_coding().data_rate() == BOOTSEL_BAUD {
                         bootsel();
                     }
                 }
+                #[cfg(feature = "pico_w")]
+                Either4::Fourth((from, n)) => {
+                    for &c in &link_bytes[..n] {
+                        craft.feed(links.input(from), c, &mut out).await;
+                    }
+                    crate::net::reply(from, &out.buf[..out.len]).await;
+                    out.len = 0;
+                }
+                #[cfg(not(feature = "pico_w"))]
+                Either4::Fourth(()) => {}
             }
             if out.len > 0 {
                 // a computer that has stopped reading does not stop the device: what it did not take is dropped
@@ -351,6 +408,8 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
                 select: p.PIN_25,
                 clock: p.PIN_29,
             },
+            host.as_str(),
+            id.as_str(),
             led_state,
         ),
     );

@@ -21,7 +21,7 @@ impl Device for Hello {
             }
             "temp" => {
                 let t = temperature(); // tenths of a degree
-                writeln!(reply, "{}", t as f32 / 10.0)
+                writeln!(reply, "{}.{}", t / 10, t.abs() % 10)
             }
             "button" => writeln!(reply, "{}", button() as u8),
             "pin" => match arg.and_then(pin) {

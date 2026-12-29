@@ -30,6 +30,9 @@ b = BOARDS[a.board]
 
 env = {k: v for k, v in os.environ.items() if k not in ("RUSTFLAGS", "RUSTC_WRAPPER")}
 env["RUSTC"] = os.path.abspath(a.rustc)
+# Panics without their file names and lines, which nothing reads on a board and which take 25 kB on a Pico W: an
+# option of compilers built from source. The linker's options are .cargo/config.toml's, which this variable replaces
+env["RUSTFLAGS"] = "-Zlocation-detail=none -Clink-arg=--nmagic -Clink-arg=-Tlink.x"
 env["CARGO_PROFILE_RELEASE_STRIP"] = "false"   # a compiler built from source has no rust-objcopy beside it
 run = subprocess.run(["cargo", "build", "--release", "--locked", "--lib", "--features", a.board, "--message-format=json"],
                      cwd=CRAFT, env=env, stdout=subprocess.PIPE, text=True)
@@ -97,7 +100,7 @@ meta = {
     "board": a.board, "language": "rust", "source": "/example/main.rs", "chip": b["chip"], "version": version, "craftTarget": b["name"],
     # where the parts go, from the start of the flash: craftcore-boot's layout RP2040_2M
     "flash": {"state": [0x8000, 0x1000], "program": [0x10000, 0x7F000], "manifest": 0x8F000},
-    "rustflags": ["--edition", "2021", "--target", b["target"], "-Copt-level=s", "-Cpanic=abort", "-Ccodegen-units=1",
+    "rustflags": ["--edition", "2021", "--target", b["target"], "-Copt-level=s", "-Cpanic=abort", "-Ccodegen-units=1", "-Zlocation-detail=none",
                   "-Clinker-flavor=ld.lld", "-Clinker=rust-lld", "-L", "dependency=/deps", "-L", "/link",
                   "--extern", f"craft={main}", "-Clink-arg=--nmagic", "-Clink-arg=-Tlink.x"],
     "files": files,

@@ -46,6 +46,6 @@ craftcore contains parts of them:
   rust/boot-rp2040 and rust/hello-pico. cyw43 and embassy-net (each MIT or Apache-2.0), smoltcp and
   managed (0BSD), static_cell and portable-atomic (MIT or Apache-2.0), trouble-host and bt-hci (each MIT or
   Apache-2.0), p256, aes, cmac, rand and rand_chacha of the RustCrypto and rust-random projects (each MIT or
-  Apache-2.0), heapless (MIT or Apache-2.0): rust/hello-pico-w. The CYW43439's firmware, its Wi-Fi and Bluetooth
+  Apache-2.0), heapless (MIT or Apache-2.0): rust/hello-pico-w, and but for Bluetooth's rust/craft on a Pico W. The CYW43439's firmware, its Wi-Fi and Bluetooth
   parts (Infineon, Permissive Binary License 1.0), is not in this repository: rust/hello-pico-w/firmware.rs fetches it,
   for rust/hello-pico-w and for rust/craft on a Pico W, and a program built from them carries it.
