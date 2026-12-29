@@ -38,7 +38,7 @@ HEADERS = (".h", ".hpp", ".hh", ".inc", ".def")
 p = argparse.ArgumentParser()
 p.add_argument("build")
 p.add_argument("--target", required=True)
-p.add_argument("--source", default="main.c")
+p.add_argument("--source", default="main.c", help="from the project's folder, and it may be outside it")
 p.add_argument("--board", required=True)
 p.add_argument("--webcc", required=True)
 p.add_argument("--out", required=True)
@@ -63,8 +63,8 @@ IDF = os.path.realpath(ESP["idf_path"]) if ESP else None
 cmds = subprocess.run(["ninja", "-C", B, "-t", "commands", a.target + ".elf"], capture_output=True, text=True,
                       check=True).stdout.splitlines()
 source = os.path.realpath(os.path.join(APP, a.source))
-compile_cmd = next(c for c in cmds if " -c " in c and c.split()[-1].endswith(a.source)
-                   and os.path.realpath(os.path.join(B, c.split()[-1])) == source)
+compile_cmd = next(c for c in cmds if " -c " in c and os.path.realpath(os.path.join(B, c.split()[-1])) == source)
+own_obj = os.path.normpath(compile_cmd.split(" -o ")[1].split()[0])
 link_cmd = next(part for part in cmds[-1].split("&&") if a.target + ".elf" in part).strip()
 
 
@@ -259,14 +259,12 @@ def linker_script(path, libdirs):
 la = expand(shlex.split(link_cmd))
 if ESP:
     # SOURCE is the whole of its component's archive (main): the browser's objects stand in its place
-    own_obj = os.path.normpath(compile_cmd.split(" -o ")[1].split()[0])
     archive = next(c for c in cmds if re.search(r"-ar qc \S+\.a ", c) and own_obj in c.split())
     own = re.search(r"-ar qc (\S+\.a) ", archive).group(1)
     if len([x for x in next(c for c in archive.split("&&") if " qc " in c).split() if x.endswith((".o", ".obj"))]) != 1:
         sys.exit(f"bundle: {own} has more objects than {a.source}'s: the browser cannot stand in for it")
 else:
-    # by its whole name: lwIP's mdns_domain.c ends in main.c too
-    own = next(x for x in la if x.endswith(("/" + a.source + ".o", "/" + a.source + ".obj")))
+    own = next(x for x in la if os.path.normpath(x) == own_obj)
 r = subprocess.run([x for x in la if x != "-fno-lto"] + ["-###"], cwd=B, capture_output=True, text=True)
 line = next(l for l in r.stderr.splitlines() if "collect2" in l)
 ca = shlex.split(line)[1:]

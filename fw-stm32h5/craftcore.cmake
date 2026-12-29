@@ -11,6 +11,7 @@
 #   CRAFT_BOARD   the board: nucleo_h563zi (the default), or a name of your own; ++id says it (the console's build
 #                 with CRAFT_NET is nucleo_h563zi_net)
 #   CRAFT_LED     the LED's pin, e.g. PB0, or PB0- for one that lights when the pin is low; empty for none
+#   CRAFT_BUTTON  the button's pin, e.g. PC13, or PC13- for one that is low when pressed; empty for none
 #   CRAFT_NET     the network on the board's Ethernet (off): ++net, the line protocol on TCP port 5025, NAME.local
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PD8,PD9 (any the chip has on one UART)
 #
@@ -22,6 +23,7 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "nucleo_h563zi" CACHE STRING "nucleo_h563zi, or a name of your own")
 set(CRAFT_CHIP "stm32h563z" CACHE STRING "stm32h563z")
 set(CRAFT_LED "PB0" CACHE STRING "LED pin (PB0, or PB0- when it lights low); empty for none")
+set(CRAFT_BUTTON "PC13" CACHE STRING "Button pin (PC13, or PC13- when it is low pressed); empty for none")
 option(CRAFT_NET "The network on the board's Ethernet (lwIP)" OFF)
 set(CRAFT_UART "PD8,PD9" CACHE STRING "UART TX,RX pins")
 
@@ -68,6 +70,13 @@ function(craft_firmware TARGET)
     endif()
 
     set(PIN_DEFS "")
+    if(CRAFT_BUTTON)
+        string(REGEX REPLACE "-$" "" BUTTON ${CRAFT_BUTTON})
+        list(APPEND PIN_DEFS CRAFT_BUTTON="${BUTTON}")
+        if(CRAFT_BUTTON MATCHES "-$")
+            list(APPEND PIN_DEFS CRAFT_BUTTON_LOW=1)
+        endif()
+    endif()
     if(CRAFT_LED)
         string(REGEX REPLACE "-$" "" LED ${CRAFT_LED})
         craft_h5_pin(N ${LED})

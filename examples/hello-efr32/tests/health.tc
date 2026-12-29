@@ -78,10 +78,10 @@ test  LED  [commit]
 test  Pin pulls  [commit]
     dev.ask        ++pin PC5 up
     ${u} =         dev.ask           ++pin PC5
-    check          ${u}              == PC5 1
+    check          ${u}              == 1
     dev.ask        ++pin PC5 down
     ${d} =         dev.ask           ++pin PC5
-    check          ${d}              == PC5 0
+    check          ${d}              == 0
     dev.ask        ++pin PC5 in
 
 teardown

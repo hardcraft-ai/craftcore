@@ -50,6 +50,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | --- | --- | --- |
 | `CRAFT_BOARD` | `max32657` | the board's name in `++fw` and `++id` |
 | `CRAFT_LED` | `P0.13` | the LED's pin, `P0.13-` for one that lights low, empty for none |
+| `CRAFT_BUTTON` | `P0.12-` | the button's pin for `craft_button()`, with `-` for one that is low when pressed, empty for none |
 | `CRAFT_UART` | `P0.9,P0.5` | TX and RX pins of the UART |
 
 The defaults are the kit's: the green LED on P0.13, the J-Link's serial port on P0.9 (TX) and P0.5 (RX). Its button SW2

@@ -97,7 +97,7 @@ craft_firmware(mydevice-pico VERSION 0.1.0)
 static bool command(const char *line) { /* "++" commands of the device; false if unknown */ }
 static void line(const char *data, size_t len) { /* every other line */ }
 
-int main(void) {
+CRAFT_MAIN {
     static const craft_device_t device = { .name = "mydevice", .title = "MyDevice", .what = "MyDevice adapter",
                                            .command = command, .line = line, .help = "++mine ...\n" };
     craft_init(&device);
@@ -105,7 +105,9 @@ int main(void) {
 }
 ```
 
-[common/craft.h](common/craft.h) is the whole interface, the same on every platform.
+[common/craft.h](common/craft.h) is the whole interface, the same on every platform, and
+[common/hal.h](common/hal.h) the hardware: a program written to the two is one file for every board, as
+[hello](examples/hello/main.c) is. `CRAFT_MAIN` is `int main(void)`, or `void app_main(void)` where ESP-IDF calls that.
 
 ## Rust first
 

@@ -64,10 +64,10 @@ test  Debugger's reset  [merge]
 test  Pin pulls  [commit]
     dev.ask        ++pin P0.25 up
     ${u} =         dev.ask           ++pin P0.25
-    check          ${u}              == P0.25 1
+    check          ${u}              == 1
     dev.ask        ++pin P0.25 down
     ${d} =         dev.ask           ++pin P0.25
-    check          ${d}              == P0.25 0
+    check          ${d}              == 0
     dev.ask        ++pin P0.25 in
 
 # The LED's state follows ++led. That it lights is for the operator's eye or a camera on the bench.

@@ -78,10 +78,10 @@ test  LED  [commit]
 test  Pin pulls  [commit]
     dev.ask        ++pin DIO21 up
     ${u} =         dev.ask           ++pin DIO21
-    check          ${u}              == DIO21 1
+    check          ${u}              == 1
     dev.ask        ++pin DIO21 down
     ${d} =         dev.ask           ++pin DIO21
-    check          ${d}              == DIO21 0
+    check          ${d}              == 0
     dev.ask        ++pin DIO21 in
 
 teardown

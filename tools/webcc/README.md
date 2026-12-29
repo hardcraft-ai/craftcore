@@ -37,7 +37,7 @@ ESP32 or ESP32-S3, 9 to 10 MB for an ESP32-C3 or C6: most of it ESP-IDF's librar
 ```sh
 sh tools/webcc/build.sh ~/webcc                     # once; ESP=1 sh tools/webcc/build.sh ~/webcc for the ESP chips
 python3 tools/webcc/bundle.py examples/hello/build-pico_w --target hello --board pico_w --webcc ~/webcc --out site/cc
-python3 tools/webcc/bundle.py build-maker_esp32 --target hello --source main/main.c --board maker_esp32 --webcc ~/webcc --out site/cc
+python3 tools/webcc/bundle.py build-maker_esp32 --target hello --source ../hello/main.c --board maker_esp32 --webcc ~/webcc --out site/cc
 gzip -9 -c ~/webcc/wasm/bin/llvm > site/cc/llvm.wasm.gz
 gzip -9 -c ~/webcc/wasm-esp/bin/llvm > site/cc/llvm-esp.wasm.gz
 ```

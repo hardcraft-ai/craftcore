@@ -1,8 +1,6 @@
 # hello for an STM32
 
-[main.c](main.c): an STM32F042 or STM32F072 board with USB, to try craftcore with. Besides craftcore's own commands
-(`++id`, `++ver`, `++led`, `++dfu`) it has `++blink`, `++temp` (the chip's own sensor, with its factory calibration),
-`++vdd`, `++pin PA5 [0|1|in|up|down]` and `++watch`; any other line is answered with "hello, " and the line.
+[The same program](../hello) as on every other board, for an STM32F042 or STM32F072 board with USB, to try craftcore with.
 
 ```sh
 cmake -S examples/hello-stm32 -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-stm32/toolchain.cmake -DCRAFT_CHIP=stm32f072xb

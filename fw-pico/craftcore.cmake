@@ -64,7 +64,7 @@ function(craft_firmware TARGET)
         set_target_properties(${TARGET} PROPERTIES CRAFT_CPU
             "-mcpu=cortex-m33;-mthumb;-march=armv8-m.main+fp+dsp;-mfloat-abi=softfp")
     endif()
-    target_link_libraries(${TARGET} pico_stdlib pico_flash pico_unique_id hardware_watchdog
+    target_link_libraries(${TARGET} pico_stdlib pico_flash pico_unique_id pico_bootrom hardware_watchdog
         hardware_adc hardware_pwm hardware_spi hardware_uart hardware_timer hardware_irq hardware_clocks)
     if(RADIO)
         # The console, served by the device itself at http://NAME.local/ (src/web.c): gzipped into a header

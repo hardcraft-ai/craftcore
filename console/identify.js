@@ -63,11 +63,12 @@ export const fromLoader = (d) => LOADERS.find((l) => l.vid === d.vendorId && l.p
 // The boards this file knows by their port, and by their program (for the tests: every board of the IDE is here)
 export const known = () => ({ ports: PORTS.flatMap((p) => p.boards), programs: Object.values(FW).flat() });
 
+const usbId = (vid, pid) => `${vid.toString(16).padStart(4, '0')}:${(pid ?? 0).toString(16).padStart(4, '0')}`;
 export function fromPort(info = {}) {
   const { usbVendorId: vid, usbProductId: pid } = info;
   if (vid == null) return null;
   const hit = PORTS.find((x) => x.vid === vid && (x.pid == null || x.pid === pid) && (!x.pids || x.pids.includes(pid)));
-  const usb = `${vid.toString(16).padStart(4, '0')}:${(pid ?? 0).toString(16).padStart(4, '0')}`;
+  const usb = usbId(vid, pid);
   return hit ? { usb, what: hit.what, boards: hit.boards } : { usb, what: `a USB serial port (${usb})`, boards: [] };
 }
 
@@ -100,7 +101,7 @@ function registry() {
   }
   return r;
 }
-const shown = (serial, d) => ({ serial, board: d.ideBoard, project: d.project, name: d.nick || '', probe: d.probe, device: d.name, fw: d.fw, seen: d.seen });
+const shown = (serial, d) => ({ serial, board: d.ideBoard, project: d.project, name: d.nick || '', probe: d.probe, parts: d.parts || [], device: d.name, fw: d.fw, seen: d.seen });
 export function recall(serial) { const d = serial && registry().devices[serial]; return d ? shown(serial, d) : null; }
 export const devices = () => Object.entries(registry().devices).map(([k, d]) => shown(k, d)).sort((a, b) => (b.seen || '').localeCompare(a.seen || ''));
 // The user's own names for the devices, the ones on their stickers: whose a name is, and the next free one for a board
@@ -108,13 +109,21 @@ export const named = (name) => devices().find((d) => d.name.toLowerCase() === na
 export function nextName(board) {
   for (let n = 1; ; n++) { const name = `${board.replace(/_/g, '-')}-${n}`; if (!named(name)) return name; }
 }
-// data: { board, project, name (the nickname), id (what parseId gave), probe }, any of them
-export function remember(serial, { board, project, name, id, probe } = {}) {
+// The other devices a board is to the computer: the port its program shows, the loader it restarts into, its debugger.
+// The browser gives leave for each on its own, so each is kept with the board: { role, usb, name, serial }
+export function part(role, d) {
+  const i = d.getInfo ? d.getInfo() : d, vid = i.usbVendorId ?? i.vendorId, pid = i.usbProductId ?? i.productId;
+  if (vid == null) return null;
+  return { role, usb: usbId(vid, pid), ...(d.productName ? { name: d.productName } : {}), ...(d.serialNumber ? { serial: d.serialNumber } : {}) };
+}
+// data: { board, project, name (the nickname), id (what parseId gave), probe, parts (of part()) }, any of them
+export function remember(serial, { board, project, name, id, probe, parts = [] } = {}) {
   if (!serial) return;
   const r = registry(), d = (r.devices[serial] ||= { name: serial, serial, first: day() });
   if (id) { d.name = id.name; d.fw = `${id.fw} ${id.version}`; }
   if (board) d.ideBoard = board;
   if (probe) d.probe = probe;          // the debugger on it, by its USB serial number (probes.js, key)
+  for (const p of parts) if (p) d.parts = [...(d.parts || []).filter((x) => x.role !== p.role || x.usb !== p.usb), p];
   if (project) d.project = project;
   if (name) d.nick = name;
   if (board || id || !d.seen) d.seen = day();     // a name or a project can be given while it is not plugged in

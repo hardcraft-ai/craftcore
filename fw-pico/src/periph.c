@@ -23,14 +23,24 @@ void craft_hal_alarm(uint32_t us) {
         hardware_alarm_force_irq((uint)alarm);          // it went by meanwhile
 }
 
-int craft_hal_adc(int pin) {                            // GP26 to GP28 (a Tiny 2040 also GP29), against the 3.3 V supply
+static uint32_t adc_sum(uint input) {                   // 16 readings: 65536 is the 3.3 V supply
     static bool ready;
     uint32_t sum = 0;
-    if (pin < 26) return -1;
     if (!ready) { adc_init(); ready = true; }
-    adc_select_input((uint)pin - 26);
+    adc_set_temp_sensor_enabled(input == ADC_TEMPERATURE_CHANNEL_NUM);
+    adc_select_input(input);
     for (int i = 0; i < 16; i++) sum += adc_read();
-    return (int)(sum * 3300 / (16 * 4096));
+    return sum;
+}
+
+int craft_hal_adc(int pin) {                            // GP26 to GP28 (a Tiny 2040 also GP29)
+    return pin < 26 ? -1 : (int)(adc_sum((uint)pin - 26) * 3300 / 65536);
+}
+
+bool craft_temperature(int *tenths) {                   // the datasheets' formula: 0.706 V at 27 C, 1.721 mV less a degree
+    const int uv = (int)((uint64_t)adc_sum(ADC_TEMPERATURE_CHANNEL_NUM) * 3300000 / 65536);
+    *tenths = 270 - (uv - 706000) * 10 / 1721;
+    return true;
 }
 
 bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty) {       // two pins a timer: GP0 and 1, GP2 and 3 ...

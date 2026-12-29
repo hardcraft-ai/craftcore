@@ -19,7 +19,7 @@
 <header class="bar">
   <a class="merkki" href="https://github.com/hardcraft-ai/craftcore" title="craftcore on GitHub">craftcore <small>IDE</small></a>
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
-  <select id="buildsel" hidden title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
+  <select id="buildsel" hidden title="The board to build for and write to" aria-label="The board"></select>
   <select id="board" hidden title="The board this build is for (kept in its build.toml)"></select>
   <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
@@ -142,7 +142,7 @@
 <dialog id="newdlg">
   <form method="dialog" id="newform">
     <h3>New project</h3>
-    <fieldset id="newmine"><legend>For which board?</legend><div id="newlist"></div></fieldset>
+    <fieldset id="newmine" class="omat"><legend>For which board?</legend><div id="newlist"></div></fieldset>
     <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
     <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
@@ -163,10 +163,11 @@
 
 <dialog id="builddlg">
   <form method="dialog">
-    <h3>A new build</h3>
-    <p class="huom">The same program on other hardware: a board of its own, and later the modules wired to it.</p>
-    <label>Board <select id="buildboard"></select></label>
-    <div class="rivi"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="paa">Add</button></div>
+    <h3 id="buildtitle"></h3>
+    <fieldset id="buildmine" class="omat"><legend>Which one?</legend><div id="buildlist"></div></fieldset>
+    <button type="button" id="buildfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
+    <label id="buildboardrow">Board <select id="buildboard"></select></label>
+    <div class="rivi"><button type="button" id="buildcancel">Cancel</button><button value="ok" class="paa">OK</button></div>
   </form>
 </dialog>
 
@@ -552,16 +553,33 @@ async function listProjects(selectId) {
   if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
   return all;
 }
-// The builds of the project in the list beside it; the one in use chosen
+// The boards the project is for, in the list beside it, by their nicknames: each known board of a kind it has a build
+// for. A build none of them is of goes by its board's name; of two builds for one kind of board, the build's name too.
+const aimKey = () => 'craft-ide.aim.' + proj.id;
+function aimedAt() {      // the board meant: the one waited for, the one on the port, the one chosen last
+  const fits = (s) => s && ident.recall(s)?.board === board && s;
+  return fits(waiting) || (port && fits(ident.parseId(lastId)?.serial)) || fits(localStorage.getItem(aimKey())) ||
+    (ident.devices().filter((d) => d.board === board).sort((x, y) => (y.project === proj.id) - (x.project === proj.id) || online.has(y.serial) - online.has(x.serial))[0]?.serial ?? '');
+}
+let buildsShown = '';
 function drawBuilds() {
   const sel = $('buildsel'), now = proj && projectLayout() ? desc.builds.find((b) => b.id === build) : null;
-  // the project says its board: a list only where there is something to choose, several builds or no board yet
-  sel.hidden = !now || desc.builds.length < 2;
   $('board').hidden = !proj || !!now?.board;
   $('where').textContent = !proj ? 'no project open' : `${proj.where === 'disk' ? `folder ${proj.name} on the disk` : `${proj.name}, in this browser`}, for ${boardOf(board).name}`;
-  if (!now) return;
-  sel.replaceChildren(...desc.builds.map((b) => new Option(`${b.id}${b.board ? '' : ' (no board)'}`, b.id)), new Option('New build…', '+new'));
-  sel.value = build || '';
+  if (!now) { sel.hidden = true; return; }
+  const known = ident.devices(), title = (d) => d.name || d.device;
+  const rows = desc.builds.flatMap((b) => {
+    const twin = b.board && desc.builds.filter((x) => x.board === b.board).length > 1 ? ` · ${b.id}` : '';
+    const mine = known.filter((d) => b.board && d.board === b.board).sort((x, y) => title(x).localeCompare(title(y)));
+    return mine.length ? mine.map((d) => [title(d) + twin, `${b.id}|${d.serial}`]) : [[b.board ? boardOf(b.board).name + twin : `${b.id} (no board)`, `${b.id}|`]];
+  });
+  sel.hidden = rows.length < 2;      // a list only where there is something to choose
+  const shown = JSON.stringify(rows);
+  if (shown !== buildsShown || !sel.options.length) {      // not under the user's hand for nothing
+    buildsShown = shown;
+    sel.replaceChildren(...rows.map(([t, v]) => new Option(t, v)), new Option('Another board…', '+new'));
+  }
+  sel.value = `${build}|${aimedAt()}`;
 }
 async function useBuild(id, { quiet = false } = {}) {
   const b = desc.builds.find((x) => x.id === id) || desc.builds[0];
@@ -632,18 +650,24 @@ async function templateFiles(b, id) {
 }
 // The boards this browser has met come first, by the names on their stickers: the one plugged in, or else the one seen
 // last, is chosen already, and its name is offered for the project. want: { board, serial }, one just found
-let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
-function newBoards(want, taken) {
+// The rows of a dialog that asks for a board; says: what more a row tells of its board
+function myRows(list, group, pick, says = () => '') {
   const mine = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), at = ident.parseId(lastId)?.serial;
   const on = (d) => (d.serial === at ? 2 : online.has(d.serial) ? 1 : 0);
   mine.sort((x, y) => on(y) - on(x));
-  const pick = want ? want.serial || '' : mine[0]?.serial || '';
+  const chosen = pick(mine);
   const row = (value, name, small) => {
-    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: 'mine', value, checked: value === pick });
+    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: group, value, checked: value === chosen });
     l.append(i, Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: small }));
     return l;
   };
-  $('newlist').replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, boardOf(d.board).name + (on(d) ? ' · plugged in' : ''))), row('', 'Another board', 'pick it from the list'));
+  list.replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, [boardOf(d.board).name, on(d) && 'plugged in', says(d)].filter(Boolean).join(' · '))), row('', 'Another board', 'pick it from the list'));
+  return mine;
+}
+const rowOf = (list) => list.querySelector('input:checked')?.value || '';
+let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
+function newBoards(want, taken) {
+  const mine = myRows($('newlist'), 'mine', (all) => (want ? want.serial || '' : all[0]?.serial || ''));
   $('newmine').hidden = !mine.length;
   if (want) $('newboard').value = want.board;
   const chosen = () => {
@@ -661,10 +685,12 @@ function newBoards(want, taken) {
   $('newlist').onchange = chosen;
   chosen();
 }
-const newSerial = () => $('newlist').querySelector('input:checked')?.value || '';
+const newSerial = () => rowOf($('newlist'));
 $('newcancel').onclick = () => $('newdlg').close('');
 $('newfind').onclick = () => $('newdlg').close('find');
-$('newfind').hidden = !navigator.serial || !navigator.usb;
+$('buildcancel').onclick = () => $('builddlg').close('');
+$('buildfind').onclick = () => $('builddlg').close('find');
+$('newfind').hidden = $('buildfind').hidden = !navigator.serial || !navigator.usb;
 async function newProject(given = null) {
   $('newname').value = newNamed = '';
   const taken = (await pfs.projects()).map((p) => p.name);
@@ -757,13 +783,39 @@ $('board').onchange = async () => {
 };
 $('buildsel').onchange = async () => {
   const v = $('buildsel').value;
-  if (v !== '+new') return useBuild(v);
-  $('buildsel').value = build || '';
-  return anotherBuild();
+  if (v === '+new') { drawBuilds(); return anotherBuild(); }
+  const cut = v.lastIndexOf('|'), id = v.slice(0, cut), serial = v.slice(cut + 1);
+  waiting = null;
+  if (id !== build) await useBuild(id);
+  if (serial) await waitFor(serial);
 };
+// The open project on another board: one of those this browser knows, by its nickname, or any from the list. A known
+// board of a kind the project has a build for takes that build; the list always makes a new one.
 async function anotherBuild() {
-  const id = await newBuild();
-  if (id) await useBuild(id);
+  const p = proj;
+  if (!p || !projectLayout()) return;
+  const has = (b) => desc.builds.find((x) => x.board === b);
+  $('buildtitle').textContent = `${p.name} on another board`;
+  let answer = 'find', serial = '', b = board;
+  for (let want = null; answer === 'find';) {
+    const mine = myRows($('buildlist'), 'buildmine', (all) => (want ? want.serial || '' : (all.find((d) => !has(d.board)) || all.find((d) => d.board !== board))?.serial || ''),
+      (d) => (d.board === board ? 'open now' : has(d.board) ? 'in the project' : ''));
+    $('buildmine').hidden = !mine.length;
+    $('buildboard').value = want?.board || board;
+    ($('buildlist').onchange = () => { $('buildboardrow').hidden = !!mine.length && !!rowOf($('buildlist')); })();
+    $('builddlg').returnValue = '';
+    $('builddlg').showModal();
+    (mine.length ? $('buildlist').querySelector('input:checked') : $('buildboard')).focus();
+    answer = await new Promise((ok) => ($('builddlg').onclose = () => ok($('builddlg').returnValue)));
+    if (answer === 'find') { want = (await findBoard(true)) || null; continue; }
+    serial = mine.length ? rowOf($('buildlist')) : '';
+    b = serial ? mine.find((d) => d.serial === serial).board : $('buildboard').value;
+  }
+  if (answer !== 'ok' || proj?.id !== p.id) return;
+  const id = (serial && (b === board ? build : has(b)?.id)) || await newBuild(b);
+  if (!id) return;
+  await useBuild(id);
+  if (serial) { ident.remember(serial, { project: p.id }); await waitFor(serial); }
 }
 
 // ------------------------------------------------------------------ the compiler (webcc.js in a worker)
@@ -847,23 +899,30 @@ async function buildNow(ram = false) {
 let busy = false;
 async function buildAndWrite(ram = false) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
+  // the debugger first: while the click is fresh, the browser's list opens by itself
+  if (isProbeBoard(board)) {
+    busy = true;
+    try { if (!(await needProbe())) { status('not written', 'virhe'); return false; } } finally { busy = false; }
+  }
   const r = !ram && built && built.board === board ? built : await buildNow(ram);
   if (!r.ok) throw new Error('did not build');
   busy = true;
-  const details = [], t0 = performance.now();
+  const details = [], met = [], t0 = performance.now();
   try {
     await settle();      // on its port a board restarts into its loader by itself
-    const other = misfit();
-    if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not a ${boardOf(board).name}: left alone.`, 'i');
+    const kind = misfit(), other = kind || unwaited();      // of the right kind, but another was chosen
+    if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not ${kind ? `a ${boardOf(board).name}` : ident.recall(waiting)?.name || 'the one chosen'}: left alone.`, 'i');
     const ctx = {
       log: (t, k) => (k === 'd' ? details.push(t) : log(t, k === 'e' ? 'e' : 'i')),
       status: (t) => status(t),
       progress,
+      met: (role, d) => met.push(ident.part(role, d)),
       pick: pickStep,
       link: other ? null : serialLink(),
       target,
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
     };
+    const was = !other && ident.parseId(lastId)?.serial;
     const ok = await install(ctx, r);
     if (ok) {
       waiting = null;
@@ -871,6 +930,8 @@ async function buildAndWrite(ram = false) {
       status(done, 'ok'); log(done, 'ok', null, [`${boardOf(board).name}, ${((performance.now() - t0) / 1000).toFixed(1)} s`, ...details].join('\n'));
       if (!port) await autoOpen();
       if (!port) serialHint();
+      const at = ident.parseId(lastId)?.serial || was;
+      if (met.length && ident.recall(at)?.board === board) ident.remember(at, { parts: met });
     }
     return ok;
   } finally { busy = false; progress(null); refreshOnline(); }
@@ -960,6 +1021,7 @@ async function greet(id) {
   if (port) {     // what it is, when that is sure without asking
     const pid = ident.parseId(lastId);
     onPort.set(port, pid?.serial || ''); refreshOnline();
+    if (ident.recall(pid?.serial)) ident.remember(pid.serial, { parts: [ident.part('program', port)] });
     const f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
     if (f.board) showDevice(f.board, pid);
   }
@@ -1098,10 +1160,11 @@ let opening = null;
 function autoOpen() {
   return (opening ??= (async () => {
     if (port || shut || !navigator.serial) return false;
-    if (method(boardOf(board).chip, !!boardOf(board).probe) === 'probe') return target && serialMiss !== target ? matchSerial() : false;
+    if (method(boardOf(board).chip, !!boardOf(board).probe) === 'probe') return probeFits() && serialMiss !== target ? matchSerial() : false;
     const can = (await there()).filter((x) => ident.fromPort(x.getInfo())?.boards.includes(board));
     // of several, the one of the device this project was made for
-    const mine = can.length > 1 ? can.filter((x) => { const d = ident.recall(onPort.get(x)); return d && d.board === board && d.project === proj?.id; }) : can;
+    let mine = can.length > 1 ? can.filter((x) => { const d = ident.recall(onPort.get(x)); return d && d.board === board && d.project === proj?.id; }) : can;
+    if (mine.length > 1 && proj) mine = mine.filter((x) => onPort.get(x) === localStorage.getItem(aimKey()));
     if (mine.length !== 1 || port) return false;
     try { await serialOpen(mine[0]); return true; } catch { return false; }      // another program holds it
   })().finally(() => { opening = null; }));
@@ -1180,6 +1243,12 @@ async function lookOnline() {
     const i = probes.info(d);
     for (const x of all) if (isProbeBoard(x.board) && (x.probe === i.key || (i.name && i.name === x.name))) now.set(x.serial, { ...now.get(x.serial), probe: d });
   }
+  // a kit whose debugger this page may not use yet: there, when its serial port is, and could be no other board's.
+  // Nothing is sent to it. A J-Link's tells too little: they are used for other things too
+  for (const p of ports.filter((x) => x.getInfo().usbVendorId !== 0x1366 && ![...now.values()].some((y) => y.port === x))) {
+    const f = ident.fromPort(p.getInfo()), fits = all.filter((d) => isProbeBoard(d.board) && f?.boards.includes(d.board));
+    if (fits.length === 1 && !now.has(fits[0].serial) && ports.filter((x) => ident.fromPort(x.getInfo())?.usb === f.usb).length === 1) now.set(fits[0].serial, {});
+  }
   online = now;
   drawBoards();
 }
@@ -1204,6 +1273,7 @@ function drawBoards() {
     box.append(b, off);
     return box;
   }));
+  drawBuilds();
 }
 // One of them pressed: its project, a new one for it, its name
 async function boardStep(serial) {
@@ -1246,6 +1316,7 @@ async function removeBoard(d) {
   status(`${name} removed`);
 }
 // The port open now is some other board's than the one the build is for
+const unwaited = () => { const at = port && ident.recall(ident.parseId(lastId)?.serial); return !!at && !!waiting && at.serial !== waiting; };
 function misfit() {
   if (!port) return false;
   const known = ident.recall(ident.parseId(lastId)?.serial)?.board, can = ident.fromPort(port.getInfo())?.boards || [];
@@ -1260,7 +1331,7 @@ async function settle() {
     if (port) await serialClose();
     await serialOpen(want).catch(() => {});
   } else if (misfit()) {
-    const right = isProbeBoard(board) ? target : (await there()).some((x) => x !== port && ident.fromPort(x.getInfo())?.boards.includes(board));
+    const right = isProbeBoard(board) ? probeFits() : (await there()).some((x) => x !== port && ident.fromPort(x.getInfo())?.boards.includes(board));
     if (right) { await serialClose(); await autoOpen(); }
   } else if (!port) await autoOpen();
 }
@@ -1268,7 +1339,14 @@ async function settle() {
 let waiting = null;
 async function waitFor(serial) {
   waiting = serial;
+  if (proj) localStorage.setItem(aimKey(), serial);
+  drawBuilds();
   await refreshOnline();
+  // written through a debugger this page may use: that is connected too, and it finds the board's serial port
+  if (isProbeBoard(board) && !probeFits() && ident.recall(serial)?.board === board) {
+    const d = await knownProbe().catch(() => null);
+    if (d) try { await probeConnect(d); await matching; } catch (e) { log('probe: ' + e.message, 'e'); }
+  }
   await settle(); toldWaiting();
 }
 function toldWaiting() {
@@ -1361,6 +1439,7 @@ function showDevice(b, id) {
   d.onclick = id ? () => rename(id, b) : null; d.style.cursor = id ? 'pointer' : '';
   if (id) d.title += '\nPress to rename';
   d.hidden = false;
+  drawBuilds();
 }
 async function demoProject(b) {
   const all = await pfs.projects();
@@ -1374,14 +1453,6 @@ async function demoProject(b) {
 }
 async function newBuild(b) {
   if (!proj || !projectLayout()) return null;
-  if (!b) {
-    $('buildboard').value = board;
-    $('builddlg').returnValue = '';
-    $('builddlg').showModal();
-    const answer = await new Promise((ok) => ($('builddlg').onclose = () => ok($('builddlg').returnValue)));
-    if (answer !== 'ok') return null;
-    b = $('buildboard').value;
-  }
   const id = await prj.addBuild(proj, listed, b);
   desc = await prj.describe(proj);
   await drawTree(true);
@@ -1428,12 +1499,12 @@ function findStep({ title, steps = [], text = '', items = [], note = '', buttons
 }
 // A write needs the board picked in the browser's list: in its loader the board is another device to the browser. The
 // list opens from a click only, but one some seconds old will do: then it opens by itself, with this beside it
-async function pickStep({ name, pick, hand, sent }, settle, found) {
+async function pickStep({ name, pick, hand, sent, why }, settle, found) {
   let self = sent && navigator.userActivation?.isActive, note = '', got = null;
   status('waiting for you');
   while (!got) {
     const step = findStep({ title: sent ? `Pick ${pick} in the browser's list` : `The ${name} is not connected`, note,
-      text: sent ? 'The board has restarted to be written, and the browser takes it for a new device. It asks this once.' : '',
+      text: why || (sent ? 'The board has restarted to be written, and the browser takes it for a new device. It asks this once.' : ''),
       steps: sent ? [`The list is at the top of the window. Click ${pick} there.`, 'Press Connect.']
         : [`${hand[0].toUpperCase()}${hand.slice(1)}.`, `Press Show the list, click ${pick} there, and press Connect.`],
       buttons: [QUIT, { label: 'Show the list', value: 'look', act: settle, main: true }] });
@@ -1462,6 +1533,8 @@ function keepName(serial, r) {
   keepStore(); drawBoards();
   if (target && !probes.info(target.probe.device).name) { probes.setName(target.probe.device, r.text, false); probeRefresh(); }
 }
+// What the browser's lists call the devices that do not tell a page their names
+const LISTED = { '2e8a:0003': 'RP2 Boot', '2e8a:000f': 'RP2350 Boot', '2e8a:000a': 'Hardcraft hello', '2886:0045': 'XIAO nRF52840', '03eb:2175': 'nEDBG CMSIS-DAP', '0483:374b': 'STM32 STLink' };
 const QUIT = { label: 'Close', value: null };
 const isProbeBoard = (b) => method(boardOf(b).chip, !!boardOf(b).probe) === 'probe';
 const boardsOfChip = (chips) => BOARDS.filter((b) => chips.includes(b.chip)).map((b) => b.id);
@@ -1615,7 +1688,10 @@ async function myBoards() {
   $('finddlg').close();
 }
 async function oneBoard(d) {
-  const e = await findStep({ title: d.name || d.device, text: `serial ${d.serial}`, ask: askName(d.serial, d.board || 'board'),
+  const ROLES = { program: 'its program', loader: 'its loader', debugger: 'its debugger' };
+  const e = await findStep({ title: d.name || d.device, text: `serial ${d.serial}`,
+    note: d.parts.length ? `In the browser's lists it is also:\n${d.parts.map((p) => `${ROLES[p.role]}: ${p.name || LISTED[p.usb] || 'USB'} (${p.usb})`).join('\n')}` : '',
+     ask: askName(d.serial, d.board || 'board'),
     buttons: [{ label: 'Remove', value: 'other' }, { label: 'Back', value: null }, { label: 'Save', value: 'ok', main: true }] });
   if (e.value === 'other') await removeBoard(d); else keepName(d.serial, e);
 }
@@ -1659,7 +1735,8 @@ async function boardFound({ boards, id, what }, again, pick) {
     if (!r.value || r.value === 'other') return r.value;
     b = r.value;
   }
-  if (serial) ident.remember(serial, { board: b, id, ...(target && isProbeBoard(b) ? { probe: probes.info(target.probe.device).key } : {}) });
+  if (serial) ident.remember(serial, { board: b, id, ...(target && isProbeBoard(b) ? { probe: probes.info(target.probe.device).key } : {}),
+    parts: [port && id && ident.part('program', port), target && isProbeBoard(b) && ident.part('debugger', target.probe.device)] });
   showDevice(b, id);
   const ask = () => (nameless ? askName(serial, b) : null), known = kept?.name ? `${kept.name} · ` : '';
   localStorage.setItem('craft-ide.board', b);
@@ -1766,6 +1843,30 @@ $('pname').onclick = async () => {
   probes.setName(d, $('probename').value, $('probehide').checked);
   await probeRefresh();
 };
+// The probe connected now is on a chip like the board's
+const probeFits = () => !!target && !!BOARD_CHIP[board]?.test(target.chip.name);
+// The board's debugger among those this page may use: the one it was written through before, else the only one that was
+// last on such a chip, else (all of a kind look the same over HID) a Curiosity Nano's
+async function knownProbe() {
+  const all = (await probes.list({ prefer: preferred() })).filter((d) => !probes.info(d).hidden), mine = ident.recall(aimedAt())?.probe;
+  const one = (l) => (l.length === 1 ? l[0] : null);
+  return all.find((d) => probes.info(d).key === mine) || one(all.filter((d) => BOARD_CHIP[board]?.test(probes.info(d).chip || ''))) ||
+    one(all.filter((d) => 'collections' in d && probes.KIT_PROBE[board]?.startsWith('nEDBG')));
+}
+// A write that goes through the board's debugger: connected if it is not, asked of the browser if this page may not use
+// it yet. False when the user gave up
+async function needProbe() {
+  if (probeFits()) return true;
+  const pick = `"${probes.KIT_PROBE[board] || 'the probe'}"`;
+  const d = await knownProbe() || await pickStep({ name: 'board', pick, sent: true, why: 'The board is written through the debugger on it, a device of its own to the browser. It asks this once.',
+    hand: 'plug the board in with its USB cable' }, () => probes.choose({ board }), knownProbe);
+  if (!d) return false;
+  status('asking the debugger…');
+  await probeConnect(d);
+  await matching;
+  if (!probeFits()) throw new Error(`the debugger picked is on ${target ? target.chip.name : 'no chip'}, not on a ${boardOf(board).name}`);
+  return true;
+}
 let matching = null;      // the serial port being looked for by the chip's serial number
 async function probeConnect(given = null) {
   if (!navigator.usb) throw new Error('This browser has no WebUSB: use Chrome or Edge on a computer.');
@@ -1799,7 +1900,7 @@ async function probeConnect(given = null) {
   log(`probe: ${info}${now ? '; ' + swd.lookText(now) : ''}`, 'ok');
   probes.remember(device, { chip: c.name });
   const serial = await swd.deviceSerial(target).catch(() => null);
-  if (ident.recall(serial)) { ident.remember(serial, { probe: probes.info(device).key }); refreshOnline(); }
+  if (ident.recall(serial)) { ident.remember(serial, { probe: probes.info(device).key, parts: [ident.part('debugger', device)] }); refreshOnline(); }
   $('probetila').textContent = `${probe.serial} → ${c.name}`; $('probetila').className = 'ok';
   $('preset').disabled = false;
   updateMethod(); probeRefresh();

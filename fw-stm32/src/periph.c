@@ -44,29 +44,55 @@ static uint32_t sample(uint32_t channel) {
     return ADC1->DR;
 }
 
-int craft_hal_adc(int pin) {
+static void adc_on(void) {
     static bool ready;
+    if (ready) return;
+    RCC->APB2ENR |= RCC_APB2ENR_ADCEN;
+    RCC->CR2 |= RCC_CR2_HSI14ON;
+    while (!(RCC->CR2 & RCC_CR2_HSI14RDY)) {}
+    ADC1->CR = ADC_CR_ADCAL;
+    while (ADC1->CR & ADC_CR_ADCAL) {}
+    craft_wait_us(5);
+    do ADC1->CR |= ADC_CR_ADEN; while (!(ADC1->ISR & ADC_ISR_ADRDY));
+    ADC1->SMPR = 7;                                     // 239.5 clocks: the reference and the sensor want 4 us
+    ADC->CCR = ADC_CCR_VREFEN | ADC_CCR_TSEN;
+    craft_wait_us(20);
+    ready = true;
+}
+
+// A channel's millivolts, times max / 4095: the sum of eight, each beside the reference
+static int against_reference(uint32_t channel, uint32_t max) {
+    uint32_t ref = 0, v = 0;
+    for (int i = 0; i < 8; i++) { v += sample(channel); ref += sample(17); }
+    return ref ? (int)((uint64_t)v * max * *(const uint16_t *)0x1ffff7bau / ((uint64_t)ref * 4095)) : -1;
+}
+
+int craft_hal_adc(int pin) {
     int ch = pin <= PA(7) ? pin : pin == PB(0) || pin == PB(1) ? pin - PB(0) + 8 : pin >= PC(0) && pin <= PC(5) ? pin - PC(0) + 10 : -1;
     if (ch < 0) return -1;
-    if (!ready) {
-        RCC->APB2ENR |= RCC_APB2ENR_ADCEN;
-        RCC->CR2 |= RCC_CR2_HSI14ON;
-        while (!(RCC->CR2 & RCC_CR2_HSI14RDY)) {}
-        ADC1->CR = ADC_CR_ADCAL;
-        while (ADC1->CR & ADC_CR_ADCAL) {}
-        craft_wait_us(5);
-        do ADC1->CR |= ADC_CR_ADEN; while (!(ADC1->ISR & ADC_ISR_ADRDY));
-        ADC1->SMPR = 7;                                 // 239.5 clocks: the reference wants 4 us
-        ADC->CCR = ADC_CCR_VREFEN;
-        craft_wait_us(20);
-        ready = true;
-    }
+    adc_on();
     GPIO_TypeDef *g = PORT(pin);
-    uint32_t was = g->MODER, ref = 0, v = 0;
+    const uint32_t was = g->MODER;
     g->MODER = was | 3u << 2 * (pin & 15);
-    for (int i = 0; i < 8; i++) { v += sample((uint32_t)ch); ref += sample(17); }
+    const int mv = against_reference((uint32_t)ch, 3300);
     g->MODER = was;
-    return ref ? (int)((uint64_t)v * 3300 * *(const uint16_t *)0x1ffff7bau / ((uint64_t)ref * 4095)) : -1;
+    return mv;
+}
+
+int craft_supply(void) {
+    uint32_t ref = 0;
+    adc_on();
+    for (int i = 0; i < 8; i++) ref += sample(17);
+    return ref ? (int)(8u * 3300 * *(const uint16_t *)0x1ffff7bau / ref) : -1;
+}
+
+bool craft_temperature(int *tenths) {                   // between the factory's readings at 30 and 110 C, at 3.3 V too
+    const int low = *(const uint16_t *)0x1ffff7b8u, high = *(const uint16_t *)0x1ffff7c2u;
+    adc_on();
+    const int v = against_reference(16, 4095);
+    if (v < 0 || high == low) return false;
+    *tenths = 300 + (v - low) * 800 / (high - low);
+    return true;
 }
 
 // ---- PWM

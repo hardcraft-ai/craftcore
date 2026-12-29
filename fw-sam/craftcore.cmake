@@ -12,6 +12,7 @@
 #   CRAFT_BOARD   the board: same51_cnano (the default) or pic32cm_cnano. Another name is a board of your own; say then
 #   CRAFT_CHIP    its chip: same51j20a or pic32cm1216mc00032
 #   CRAFT_LED     the LED's pin, e.g. PA14, or PA14- for one that lights when the pin is low; empty for none
+#   CRAFT_BUTTON  the button's pin, e.g. PA15, or PA15- for one that is low when pressed; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PB16,PB17 (any the chip has on one SERCOM, TX on its pad 0)
 #   CRAFT_LOG     the log of events (++log): off (the default), or ram: the newest 8, over a restart but not a power cut
 #
@@ -24,14 +25,17 @@ set(CRAFT_BOARD "same51_cnano" CACHE STRING "same51_cnano, pic32cm_cnano, or a n
 if(CRAFT_BOARD STREQUAL "same51_cnano")
     set(BOARD_CHIP same51j20a)
     set(BOARD_LED PA14)
+    set(BOARD_BUTTON PA15-)
     set(BOARD_UART PB16,PB17)
 elseif(CRAFT_BOARD STREQUAL "pic32cm_cnano")
     set(BOARD_CHIP pic32cm1216mc00032)
     set(BOARD_LED PA23-)
+    set(BOARD_BUTTON PA22-)
     set(BOARD_UART PA00,PA01)
 endif()
 set(CRAFT_CHIP "${BOARD_CHIP}" CACHE STRING "same51j20a or pic32cm1216mc00032")
 set(CRAFT_LED "${BOARD_LED}" CACHE STRING "LED pin (PA14, or PA14- when it lights low); empty for none")
+set(CRAFT_BUTTON "${BOARD_BUTTON}" CACHE STRING "Button pin (PA15, or PA15- when it is low pressed); empty for none")
 set(CRAFT_UART "${BOARD_UART}" CACHE STRING "UART TX,RX pins")
 set(CRAFT_LOG "off" CACHE STRING "The log of events: ram or off")
 if(CRAFT_LOG STREQUAL "ram")
@@ -92,6 +96,13 @@ function(craft_firmware TARGET)
     endif()
 
     set(PIN_DEFS "")
+    if(CRAFT_BUTTON)
+        string(REGEX REPLACE "-$" "" BUTTON ${CRAFT_BUTTON})
+        list(APPEND PIN_DEFS CRAFT_BUTTON="${BUTTON}")
+        if(CRAFT_BUTTON MATCHES "-$")
+            list(APPEND PIN_DEFS CRAFT_BUTTON_LOW=1)
+        endif()
+    endif()
     if(CRAFT_LED)
         string(REGEX REPLACE "-$" "" LED ${CRAFT_LED})
         craft_sam_pin(N ${LED})

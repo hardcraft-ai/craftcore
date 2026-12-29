@@ -147,6 +147,8 @@ int wl3_temperature(void) {                                        // tenths of 
     return (int)((int32_t)(wl3_adc(13) >> 4) - c30 + tck);
 }
 
+bool craft_temperature(int *tenths) { *tenths = wl3_temperature(); return true; }
+
 int craft_hal_adc(int pin) {
     int input = -1;
     for (size_t k = 0; k < sizeof adc_pins / sizeof *adc_pins; k++) if (adc_pins[k][0] == pin) input = adc_pins[k][1];

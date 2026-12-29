@@ -15,6 +15,7 @@
 #endif
 #include "line.h"
 #include "log.h"
+#include "pico/bootrom.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
 #include "platform.h"
@@ -160,7 +161,8 @@ void craft_platform_reboot(void) {
 uint32_t craft_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
 const char craft_platform_help[] = 
-    "++wifi [ssid password | off]  ++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
+    "++wifi [ssid password | off]  ++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  "
+    "++bootsel (restart into the Pico's own USB drive)  ";
 
 #if CRAFT_RADIO
 static void wifi(const char *a, bool trusted) {
@@ -207,6 +209,12 @@ bool craft_platform_command(const char *line, bool trusted) {
     if (craft_is_cmd(line, "hang", &a)) {
         hang(a, trusted);
         return true;
+    }
+    if (craft_is_cmd(line, "bootsel", &a)) {
+        if (!trusted) { craft_reply("error: over USB or Bluetooth only\n"); return true; }
+        craft_reply("ok, the Pico's drive comes up in a moment\n");
+        sleep_ms(100);
+        reset_usb_boot(0, 0);
     }
     if (!craft_is_cmd(line, "wifi", &a)) return false;
 #if CRAFT_RADIO

@@ -10,6 +10,7 @@
 #
 #   CRAFT_BOARD   the board: nucleo_wl33cc1 (the default), or a name of your own
 #   CRAFT_LED     the LED's pin, e.g. PB4, or PB4- for one that lights when the pin is low; empty for none
+#   CRAFT_BUTTON  the button's pin, e.g. PA0, or PA0- for one that is low when pressed; empty for none
 #   CRAFT_LOG     where the log of events is (++log): flash (the last 4 kB of it, the default), ram (the newest 8, over a
 #                 restart but not a power cut) or off
 #   CRAFT_UART    the UART's TX and RX pins, e.g. PA1,PA15 (any the chip has on USART1)
@@ -22,6 +23,7 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "nucleo_wl33cc1" CACHE STRING "nucleo_wl33cc1, or a name of your own")
 set(CRAFT_CHIP "stm32wl33cc" CACHE STRING "stm32wl33cc")
 set(CRAFT_LED "PB4-" CACHE STRING "LED pin (PB4, or PB4- when it lights low); empty for none")
+set(CRAFT_BUTTON "PA0-" CACHE STRING "Button pin (PA0, or PA0- when it is low pressed); empty for none")
 set(CRAFT_LOG "flash" CACHE STRING "The log of events: flash, ram or off")
 set(CRAFT_UART "PA1,PA15" CACHE STRING "UART TX,RX pins")
 
@@ -74,6 +76,13 @@ function(craft_firmware TARGET)
     endif()
 
     set(PIN_DEFS "")
+    if(CRAFT_BUTTON)
+        string(REGEX REPLACE "-$" "" BUTTON ${CRAFT_BUTTON})
+        list(APPEND PIN_DEFS CRAFT_BUTTON="${BUTTON}")
+        if(CRAFT_BUTTON MATCHES "-$")
+            list(APPEND PIN_DEFS CRAFT_BUTTON_LOW=1)
+        endif()
+    endif()
     if(CRAFT_LED)
         string(REGEX REPLACE "-$" "" LED ${CRAFT_LED})
         craft_wl3_pin(N ${LED})

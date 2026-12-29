@@ -125,7 +125,7 @@ jobs:
           tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
           if gh release download "$tag" -p clang-include-esp.tar.gz -D "$RUNNER_TEMP/webcc"; then
             mkdir -p "$RUNNER_TEMP/webcc/wasm-esp/usr" && tar xzf "$RUNNER_TEMP/webcc/clang-include-esp.tar.gz" -C "$RUNNER_TEMP/webcc/wasm-esp/usr"
-            python3 tools/webcc/bundle.py build --target hello --source main/main.c --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
+            python3 tools/webcc/bundle.py build --target hello --source ../hello/main.c --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
           else echo "no release $tag yet: the page goes without the compiler"; fi
       - uses: actions/upload-artifact@v4
         with:
@@ -201,7 +201,7 @@ jobs:
           tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
           if gh release download "$tag" -p clang-include.tar.gz -D "$RUNNER_TEMP/webcc"; then
             mkdir -p "$RUNNER_TEMP/webcc/wasm/usr" && tar xzf "$RUNNER_TEMP/webcc/clang-include.tar.gz" -C "$RUNNER_TEMP/webcc/wasm/usr"
-            python3 tools/webcc/bundle.py build --target hello --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
+            python3 tools/webcc/bundle.py build --target hello --source ../hello/main.c --board ${{ matrix.board }} --webcc "$RUNNER_TEMP/webcc" --out cc
           else echo "no release $tag yet: the page goes without the compiler"; fi
       - uses: actions/upload-artifact@v4
         with:
