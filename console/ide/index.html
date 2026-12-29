@@ -19,8 +19,8 @@
 <header class="bar">
   <a class="merkki" href="https://github.com/hardcraft-ai/craftcore" title="craftcore on GitHub">craftcore <small>IDE</small></a>
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
-  <select id="buildsel" title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
-  <select id="board" title="The board this build is for (kept in its build.toml)"></select>
+  <select id="buildsel" hidden title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
+  <select id="board" hidden title="The board this build is for (kept in its build.toml)"></select>
   <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
@@ -548,15 +548,18 @@ async function listProjects(selectId) {
   const all = await pfs.projects();
   const sel = $('projsel');
   sel.replaceChildren(...all.map((p) => new Option(`${p.name}${p.where === 'disk' ? '  (folder)' : ''}`, p.id)),
-    new Option('New project…', '+new'), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
+    new Option('New project…', '+new'), ...(proj && projectLayout() ? [new Option('This project on another board…', '+build')] : []), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
   if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
   return all;
 }
 // The builds of the project in the list beside it; the one in use chosen
 function drawBuilds() {
-  const sel = $('buildsel');
-  sel.hidden = !proj || !projectLayout();
-  if (sel.hidden) return;
+  const sel = $('buildsel'), now = proj && projectLayout() ? desc.builds.find((b) => b.id === build) : null;
+  // the project says its board: a list only where there is something to choose, several builds or no board yet
+  sel.hidden = !now || desc.builds.length < 2;
+  $('board').hidden = !proj || !!now?.board;
+  $('where').textContent = !proj ? 'no project open' : `${proj.where === 'disk' ? `folder ${proj.name} on the disk` : `${proj.name}, in this browser`}, for ${boardOf(board).name}`;
+  if (!now) return;
   sel.replaceChildren(...desc.builds.map((b) => new Option(`${b.id}${b.board ? '' : ' (no board)'}`, b.id)), new Option('New build…', '+new'));
   sel.value = build || '';
 }
@@ -590,12 +593,11 @@ async function useProject(p, { build: want } = {}) {
   if (projectLayout()) {
     await useBuild(want || localStorage.getItem('craft-ide.build.' + p.id), { quiet: true });
   } else {
-    build = null; drawBuilds();
+    build = null;
     const s = await p.settings();
     board = boardOf(s.board || localStorage.getItem('craft-ide.board') || 'pico_w').id;
-    $('board').value = board;
+    $('board').value = board; drawBuilds();
   }
-  $('where').textContent = p.where === 'disk' ? `folder ${p.name} on the disk` : `${p.name}, in this browser`;
   $('zip').hidden = false; $('forget').hidden = false;
   $('tervetuloa').hidden = true;
   await listProjects(p.id);
@@ -706,6 +708,7 @@ $('projsel').onchange = async () => {
   const v = $('projsel').value;
   if (v === '+new') return newProject();
   if (v === '+folder') return openFolder();
+  if (v === '+build') { $('projsel').value = proj.id; return anotherBuild(); }
   try { await useProject(await pfs.open(v)); } catch (e) { log(e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 };
 $('wnew').onclick = () => newProject();
@@ -725,7 +728,7 @@ $('forget').onclick = async () => {
   await pfs.forget(proj.id);
   proj = null; files.clear(); current = null; listed = [];
   localStorage.removeItem('craft-ide.project');
-  $('src').value = ''; drawTabs(); drawTree(); $('tervetuloa').hidden = false; $('where').textContent = 'no project open';
+  $('src').value = ''; drawTabs(); drawTree(); $('tervetuloa').hidden = false; drawBuilds();
   await listProjects();
 };
 $('board').onchange = async () => {
@@ -756,9 +759,12 @@ $('buildsel').onchange = async () => {
   const v = $('buildsel').value;
   if (v !== '+new') return useBuild(v);
   $('buildsel').value = build || '';
+  return anotherBuild();
+};
+async function anotherBuild() {
   const id = await newBuild();
   if (id) await useBuild(id);
-};
+}
 
 // ------------------------------------------------------------------ the compiler (webcc.js in a worker)
 let cc = null, ccWaiting = null, ccQueue = Promise.resolve(), built = null;
@@ -1183,8 +1189,8 @@ function drawBoards() {
   $('boards').replaceChildren($('connect'), ...all.map((d) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = on(d) ? 'on' : '';
-    b.append(Object.assign(document.createElement('b'), { textContent: title(d) }), ' ' + boardOf(d.board).name);
-    b.title = `${on(d) ? 'Plugged in' : `Not plugged in, last seen ${d.seen}`}. Press for its projects and its name`;
+    b.textContent = title(d);
+    b.title = `${boardOf(d.board).name}, ${on(d) ? 'plugged in' : `not plugged in, last seen ${d.seen}`}. Press for its projects and its name`;
     b.onclick = () => boardStep(d.serial);
     const off = Object.assign(document.createElement('button'), { type: 'button', className: 'pois', textContent: '−', title: `Remove ${title(d)}: its name, and the browser's leave to use it` });
     off.setAttribute('aria-label', `Remove ${title(d)}`);
@@ -1194,6 +1200,7 @@ function drawBoards() {
       if ($('finddlg').open) $('finddlg').close();
     };
     const box = document.createElement('span');
+    box.className = on(d) ? 'kiinni' : '';
     box.append(b, off);
     return box;
   }));
