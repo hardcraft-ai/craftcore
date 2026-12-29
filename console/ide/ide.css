@@ -15,7 +15,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--tausta); color: var(--teksti); display: grid; grid-template-rows: auto auto 1fr; overflow: hidden;
+body { margin: 0; background: var(--tausta); color: var(--teksti); display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden;
        font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--korostus); }
 button, select, input { font: 13px/1.2 var(--mono); color: var(--teksti); background: var(--pinta); border: 1px solid var(--viiva);
@@ -40,6 +40,13 @@ button:disabled { opacity: .45; cursor: default; }
 #status.virhe { color: var(--virhe); } #status.ok { color: var(--korostus); }
 #status button { padding: 3px 8px; }
 #progress { width: 120px; height: 6px; accent-color: var(--korostus); }
+
+/* the boards this browser knows: green ones are plugged in */
+#boards { grid-row: 3; display: flex; gap: 6px; padding: 5px 12px; overflow-x: auto; border-bottom: 1px solid var(--viiva); background: var(--pinta); }
+#boards button { flex: none; padding: 3px 9px; font-size: 12px; color: var(--himmea); border-radius: 99px; opacity: .7; }
+#boards button::before { content: "○ "; } #boards button b { font-weight: 600; }
+#boards button.on { color: var(--teksti); opacity: 1; } #boards button.on::before { content: "● "; color: var(--korostus); }
+.penkki { grid-row: 4; }
 
 /* the workbench: files | editor over the output | Claude */
 .penkki { display: grid; grid-template-columns: 15rem minmax(0, 1fr) 24rem; min-height: 0; }
