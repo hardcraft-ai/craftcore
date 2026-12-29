@@ -21,7 +21,6 @@
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
   <select id="buildsel" title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
   <select id="board" title="The board this build is for (kept in its build.toml)"></select>
-  <button id="connect" title="Plug a board in and press this: the page finds out which board it is, step by step">Find my board</button>
   <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
@@ -35,6 +34,9 @@
   <a id="dl" hidden download title="The program, to keep or to write some other way">download</a>
   <button id="chattoggle" title="Show or hide Claude">Claude</button>
 </header>
+<nav id="boards" aria-label="Your boards: a filled dot is plugged in">
+  <button id="connect" aria-label="Find my board" title="Find my board: plug it in and press this, and the page finds out which it is, step by step">+</button>
+</nav>
 
 <div class="penkki" id="penkki">
   <aside class="sivu">
@@ -574,7 +576,7 @@ async function useBuild(id, { quiet = false } = {}) {
 }
 async function useProject(p, { build: want } = {}) {
   if (anyDirty() && !confirm('Some files have changes that are not saved. Leave them?')) { $('projsel').value = proj ? proj.id : ''; return; }
-  askDone(false);
+  askDone(false); waiting = null;
   proj = p; files.clear(); current = null; diagnostics = []; built = null; wstate = null; hideWiring();
   localStorage.setItem('craft-ide.project', p.id);
   desc = await prj.describe(p);
@@ -603,7 +605,7 @@ async function useProject(p, { build: want } = {}) {
   const first = ['app/main.c', 'main.c'].find((x) => listed.includes(x)) || listed.find((x) => /\.c$/.test(x)) || listed[0];
   if (first) await openFile(first); else drawTabs();
   updateMethod();
-  autoOpen();
+  autoOpen().then((ok) => ok || refreshOnline().then(settle));      // of two alike, once each has said who it is
   status(`${p.name}${build ? ' · ' + build : ''} · ${boardOf(board).name}`);
 }
 async function example(b) {
@@ -632,15 +634,16 @@ async function templateFiles(b, id) {
 // last, is chosen already, and its name is offered for the project. want: { board, serial }, one just found
 let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
 function newBoards(want, taken) {
-  const mine = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), on = ident.parseId(lastId)?.serial;
-  mine.sort((x, y) => (y.serial === on) - (x.serial === on));
+  const mine = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), at = ident.parseId(lastId)?.serial;
+  const on = (d) => (d.serial === at ? 2 : online.has(d.serial) ? 1 : 0);
+  mine.sort((x, y) => on(y) - on(x));
   const pick = want ? want.serial || '' : mine[0]?.serial || '';
   const row = (value, name, small) => {
     const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: 'mine', value, checked: value === pick });
     l.append(i, Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: small }));
     return l;
   };
-  $('newlist').replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, boardOf(d.board).name + (d.serial === on ? ' · plugged in' : ''))), row('', 'Another board', 'pick it from the list'));
+  $('newlist').replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, boardOf(d.board).name + (on(d) ? ' · plugged in' : ''))), row('', 'Another board', 'pick it from the list'));
   $('newmine').hidden = !mine.length;
   if (want) $('newboard').value = want.board;
   const chosen = () => {
@@ -662,11 +665,11 @@ const newSerial = () => $('newlist').querySelector('input:checked')?.value || ''
 $('newcancel').onclick = () => $('newdlg').close('');
 $('newfind').onclick = () => $('newdlg').close('find');
 $('newfind').hidden = !navigator.serial || !navigator.usb;
-async function newProject() {
+async function newProject(given = null) {
   $('newname').value = newNamed = '';
   const taken = (await pfs.projects()).map((p) => p.name);
   let answer = 'find';
-  for (let want = null; answer === 'find';) {
+  for (let want = given; answer === 'find';) {
     newBoards(want, taken);
     $('newdlg').returnValue = '';      // Esc leaves the last answer in place
     $('newdlg').showModal();
@@ -693,11 +696,7 @@ async function newProject() {
     if (from) showWiring();
     if (serial) {
       ident.remember(serial, { project: p.id });
-      await autoOpen();
-      const mine = ident.recall(serial).name || 'the board', on = ident.parseId(lastId)?.serial, other = on && ident.recall(on)?.name;
-      if (on === serial) status('press Write', 'ok');
-      else if (on) status(`${other || 'another board'} is plugged in, not ${mine}: change it, then press Write`, 'virhe');
-      else status(`plug in ${mine}, then press Write`);
+      await waitFor(serial);
     }
   } catch (e) { log('new project: ' + e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 }
@@ -711,7 +710,7 @@ $('projsel').onchange = async () => {
   if (v === '+folder') return openFolder();
   try { await useProject(await pfs.open(v)); } catch (e) { log(e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 };
-$('wnew').onclick = newProject;
+$('wnew').onclick = () => newProject();
 $('wfolder').onclick = openFolder;
 if (!pfs.canOpenFolders) $('wfolder').hidden = true;
 $('zip').onclick = async () => {
@@ -865,25 +864,28 @@ async function buildAndWrite(ram = false, guided = false) {
   const details = [], t0 = performance.now();
   let said = '';
   try {
-    if (!port) await autoOpen();      // on its port a board restarts into its loader by itself
+    await settle();      // on its port a board restarts into its loader by itself
+    const other = misfit();
+    if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not a ${boardOf(board).name}: left alone.`, 'i');
     const ctx = {
       log: (t, k) => { if (k === 'd') details.push(t); else { said = t; log(t, k === 'e' ? 'e' : 'i'); } },
       status: (t) => status(t),
       progress,
       choose: guided ? (label) => askStep(label, said) : askClick,
-      link: serialLink(),
+      link: other ? null : serialLink(),
       target,
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
     };
     const ok = await install(ctx, r);
     if (ok) {
+      waiting = null;
       const done = ram ? '✓ running in RAM' : '✓ written';
       status(done, 'ok'); log(done, 'ok', null, [`${boardOf(board).name}, ${((performance.now() - t0) / 1000).toFixed(1)} s`, ...details].join('\n'));
       if (!port) await autoOpen();
       if (!port) serialHint();
     }
     return ok;
-  } finally { busy = false; askDone(false); progress(null); }
+  } finally { busy = false; askDone(false); progress(null); refreshOnline(); }
 }
 $('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
 $('buildwrite').onclick = () => {
@@ -945,6 +947,7 @@ async function sendRaw(line, quiet = false) {
   await write(enc.encode(line + '\n'));
 }
 async function serialOpen(p, bare = false) {
+  await peeking;
   await p.open({ baudRate: +$('baud').value, bufferSize: 65536 });
   port = p; closing = false; shut = false; partial = '';
   $('serial').classList.remove('paa');
@@ -968,7 +971,9 @@ async function greet(id) {
   craft = !!id && /fw-/.test(id);
   lastId = craft ? id : null;
   if (port) {     // what it is, when that is sure without asking
-    const pid = ident.parseId(lastId), f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
+    const pid = ident.parseId(lastId);
+    onPort.set(port, pid?.serial || ''); refreshOnline();
+    const f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
     if (f.board) showDevice(f.board, pid);
   }
   if (craft) {
@@ -1108,8 +1113,10 @@ function autoOpen() {
     if (port || shut || !navigator.serial) return false;
     if (method(boardOf(board).chip, !!boardOf(board).probe) === 'probe') return target && serialMiss !== target ? matchSerial() : false;
     const can = (await there()).filter((x) => ident.fromPort(x.getInfo())?.boards.includes(board));
-    if (can.length !== 1 || port) return false;
-    try { await serialOpen(can[0]); return true; } catch { return false; }      // another program holds it
+    // of several, the one of the device this project was made for
+    const mine = can.length > 1 ? can.filter((x) => { const d = ident.recall(onPort.get(x)); return d && d.board === board && d.project === proj?.id; }) : can;
+    if (mine.length !== 1 || port) return false;
+    try { await serialOpen(mine[0]); return true; } catch { return false; }      // another program holds it
   })().finally(() => { opening = null; }));
 }
 // It could not be: the button that does it stands out, and says why to press it
@@ -1122,8 +1129,137 @@ function serialHint() {
 navigator.serial?.addEventListener('connect', async () => {
   await wait(300);
   while (busy || connecting) await wait(200);
-  if (proj) await autoOpen();
+  await refreshOnline();
+  await settle(); toldWaiting();
 });
+
+// ------------------------------------------------------------------ the boards this browser knows: which are plugged in
+// A serial port tells only its maker, so each port this page may use is asked once who it is (++id) when it appears,
+// and closed again. Not asked: a debugger's port (it can belong to something else on the desk; the debugger's own USB
+// serial number tells its board), and a USB bridge (opening its port restarts the ESP32 behind it; when only one known
+// board fits it, it is taken to be that one).
+const onPort = new Map();      // port -> the serial number that answered there, '' when none did
+let online = new Map();        // a device's serial number -> { port } or { probe }
+let peeking = null, refreshing = null, refreshAgain = false;
+const BRIDGES = [0x1a86, 0x10c4];
+async function peek(p) {
+  let id = '';
+  await p.open({ baudRate: 115200, bufferSize: 65536 });
+  const w = p.writable.getWriter(), rd = p.readable.getReader(), timer = setTimeout(() => rd.cancel().catch(() => {}), 1200);
+  try {
+    await w.write(new TextEncoder().encode('++id\n'));
+    const dec = new TextDecoder();
+    for (let got = ''; !id;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      got = (got + dec.decode(value, { stream: true })).slice(-4096);
+      id = got.split(/\r?\n/).slice(0, -1).map((l) => ident.parseId(l)?.serial).find(Boolean) || '';
+    }
+  } finally {
+    clearTimeout(timer);
+    await rd.cancel().catch(() => {});
+    try { rd.releaseLock(); w.releaseLock(); } catch {}
+    await p.close().catch(() => {});
+  }
+  return id;
+}
+function refreshOnline() {
+  if (refreshing) { refreshAgain = true; return refreshing; }
+  return (refreshing = (async () => {
+    do { refreshAgain = false; await lookOnline().catch(() => {}); } while (refreshAgain);
+  })().finally(() => { refreshing = null; }));
+}
+async function lookOnline() {
+  const ports = navigator.serial ? await there() : [], all = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), now = new Map();
+  for (const p of onPort.keys()) if (!ports.includes(p)) onPort.delete(p);
+  const guess = [];
+  for (const p of ports) {
+    const i = p.getInfo(), boards = ident.fromPort(i)?.boards || [], fits = all.filter((d) => boards.includes(d.board));
+    if (!onPort.has(p) && fits.length && !boards.some(isProbeBoard)) {
+      if (BRIDGES.includes(i.usbVendorId)) guess.push([p, fits]);
+      else for (let n = 0; n < 3 && !onPort.has(p); n++) {      // just plugged in it may not open at once
+        if (n) await wait(400);
+        if (p === port || opening || connecting || busy) break;
+        const look = peek(p);
+        peeking = look.catch(() => {});
+        try { onPort.set(p, await look); } catch { /* another program holds it */ }
+        peeking = null;
+      }
+    }
+    if (onPort.get(p)) now.set(onPort.get(p), { port: p });
+  }
+  if (guess.length === 1 && guess[0][1].length === 1) now.set(guess[0][1][0].serial, { port: guess[0][0] });
+  for (const d of await probes.list().catch(() => [])) {
+    const i = probes.info(d);
+    for (const x of all) if (!now.has(x.serial) && isProbeBoard(x.board) && (x.probe === i.key || (i.name && i.name === x.name))) now.set(x.serial, { probe: d });
+  }
+  online = now;
+  drawBoards();
+}
+function drawBoards() {
+  const all = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), on = (d) => online.has(d.serial), title = (d) => d.name || d.device;
+  all.sort((a, b) => on(b) - on(a) || title(a).localeCompare(title(b)));
+  $('boards').replaceChildren($('connect'), ...all.map((d) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = on(d) ? 'on' : '';
+    b.append(Object.assign(document.createElement('b'), { textContent: title(d) }), ' ' + boardOf(d.board).name);
+    b.title = `${on(d) ? 'Plugged in' : `Not plugged in, last seen ${d.seen}`}. Press for its projects and its name`;
+    b.onclick = () => boardStep(d.serial);
+    return b;
+  }));
+}
+// One of them pressed: its project, a new one for it, its name
+async function boardStep(serial) {
+  if (connecting || busy) return;
+  const d = ident.recall(serial);
+  if (!d) return refreshOnline();
+  const own = d.project && d.project !== proj?.id ? (await pfs.projects()).find((p) => p.id === d.project) : null;
+  const r = await findStep({ title: d.name || d.device, text: `${boardOf(d.board).name}, ${online.has(serial) ? 'plugged in' : `not plugged in, last seen ${d.seen}`}.`,
+    buttons: [QUIT, { label: 'Its name', value: 'name' }, { label: 'New project for it', value: 'new', main: !own }, ...(own ? [{ label: `Open ${own.name}`, value: 'own', main: true }] : [])] });
+  if (r.value === 'name') await oneBoard(d);
+  if ($('finddlg').open) $('finddlg').close();
+  try {
+    if (r.value === 'new') await newProject({ board: d.board, serial });
+    if (r.value === 'own') { await useProject(await pfs.open(own.id)); await waitFor(serial); }
+  } catch (e) { log(e.message, 'e'); }
+}
+// The port open now is some other board's than the one the build is for
+function misfit() {
+  if (!port) return false;
+  const known = ident.recall(ident.parseId(lastId)?.serial)?.board, can = ident.fromPort(port.getInfo())?.boards || [];
+  return known ? known !== board : can.length > 0 && !can.includes(board);
+}
+// The project's own board on the port: when another is there and the right one is plugged in, the port changes to it
+async function settle() {
+  await opening;
+  if (!proj || shut) return;
+  const want = waiting && online.get(waiting)?.port;
+  if (want && want !== port) {
+    if (port) await serialClose();
+    await serialOpen(want).catch(() => {});
+  } else if (misfit()) {
+    const right = isProbeBoard(board) ? target : (await there()).some((x) => x !== port && ident.fromPort(x.getInfo())?.boards.includes(board));
+    if (right) { await serialClose(); await autoOpen(); }
+  } else if (!port) await autoOpen();
+}
+// A project made for a board that is not plugged in: said until it is
+let waiting = null;
+async function waitFor(serial) {
+  waiting = serial;
+  await refreshOnline();
+  await settle(); toldWaiting();
+}
+function toldWaiting() {
+  if (!waiting) return;
+  if (online.has(waiting)) { waiting = null; status('press Write', 'ok'); return; }
+  const name = (s) => ident.recall(s)?.name, on = port && ident.parseId(lastId)?.serial;
+  status(`${on ? `${name(on) || 'another board'} is plugged in, not ${name(waiting) || 'the board'}: ` : ''}plug in ${name(waiting) || 'the board'}, then press Write`, on ? 'virhe' : '');
+}
+for (const bus of [navigator.serial, navigator.usb, navigator.hid]) {
+  bus?.addEventListener('disconnect', (e) => { onPort.delete(e.target); refreshOnline(); });
+  if (bus !== navigator.serial) bus?.addEventListener('connect', async () => { await refreshOnline(); toldWaiting(); });
+}
+window.addEventListener('storage', (e) => { if (e.key === 'craft-registry') refreshOnline(); });
 // the link install.js uses: it closes the port to restart the board into its loader, and opens it again after
 function serialLink() {
   if (!port) return null;
@@ -1282,7 +1418,7 @@ const keepStore = () => navigator.storage?.persist?.().catch(() => {});
 function keepName(serial, r) {
   if (!serial || !r.text || !r.value || r.value === 'other') return;
   ident.remember(serial, { name: r.text });
-  keepStore();
+  keepStore(); drawBoards();
   if (target && !probes.info(target.probe.device).name) { probes.setName(target.probe.device, r.text, false); probeRefresh(); }
 }
 const QUIT = { label: 'Close', value: null };
@@ -1432,12 +1568,15 @@ async function myBoards() {
     if (r.value === 'open') { window.open('../', '_blank', 'noopener'); continue; }
     if (!r.value) break;
     const d = all.find((x) => x.serial === r.value);
-    const e = await findStep({ title: d.name || d.device, text: `serial ${d.serial}`, ask: askName(d.serial, d.board || 'board'),
-      buttons: [{ label: 'Forget it', value: 'other' }, { label: 'Back', value: null }, { label: 'Save', value: 'ok', main: true }] });
-    if (e.value === 'other') ident.forget(d.serial); else keepName(d.serial, e);
+    await oneBoard(d);
     if (!$('finddlg').open) return;
   }
   $('finddlg').close();
+}
+async function oneBoard(d) {
+  const e = await findStep({ title: d.name || d.device, text: `serial ${d.serial}`, ask: askName(d.serial, d.board || 'board'),
+    buttons: [{ label: 'Forget it', value: 'other' }, { label: 'Back', value: null }, { label: 'Save', value: 'ok', main: true }] });
+  if (e.value === 'other') { ident.forget(d.serial); drawBoards(); } else keepName(d.serial, e);
 }
 // pick: only which board it is, for a new project: gives { board, serial }
 let connecting = false;
@@ -1461,6 +1600,7 @@ async function findBoard(pick = false) {
     connecting = false;
     if ($('finddlg').open) $('finddlg').close();
     if ($('status').textContent.startsWith('asking')) status('');
+    refreshOnline();
   }
   return found;
 }
@@ -1478,7 +1618,7 @@ async function boardFound({ boards, id, what }, again, pick) {
     if (!r.value || r.value === 'other') return r.value;
     b = r.value;
   }
-  if (serial) ident.remember(serial, { board: b, id });
+  if (serial) ident.remember(serial, { board: b, id, ...(target && isProbeBoard(b) ? { probe: probes.info(target.probe.device).key } : {}) });
   showDevice(b, id);
   const ask = () => (nameless ? askName(serial, b) : null), known = kept?.name ? `${kept.name} · ` : '';
   localStorage.setItem('craft-ide.board', b);
@@ -1617,6 +1757,8 @@ async function probeConnect(given = null) {
   const now = await swd.look(target).catch(() => null);
   log(`probe: ${info}${now ? '; ' + swd.lookText(now) : ''}`, 'ok');
   probes.remember(device, { chip: c.name });
+  const serial = await swd.deviceSerial(target).catch(() => null);
+  if (ident.recall(serial)) { ident.remember(serial, { probe: probes.info(device).key }); refreshOnline(); }
   $('probetila').textContent = `${probe.serial} → ${c.name}`; $('probetila').className = 'ok';
   $('preset').disabled = false;
   updateMethod(); probeRefresh();
@@ -1801,6 +1943,7 @@ $('aichat-open').onclick = async (ev) => {
 (async () => {
   $('src').readOnly = true;
   $('buildsel').hidden = true;
+  drawBoards(); refreshOnline();
   const all = await listProjects();
   const last = localStorage.getItem('craft-ide.project'), p = all.find((x) => x.id === last);
   if (!p) return;

@@ -100,7 +100,7 @@ function registry() {
   }
   return r;
 }
-const shown = (serial, d) => ({ serial, board: d.ideBoard, project: d.project, name: d.nick || '', device: d.name, fw: d.fw, seen: d.seen });
+const shown = (serial, d) => ({ serial, board: d.ideBoard, project: d.project, name: d.nick || '', probe: d.probe, device: d.name, fw: d.fw, seen: d.seen });
 export function recall(serial) { const d = serial && registry().devices[serial]; return d ? shown(serial, d) : null; }
 export const devices = () => Object.entries(registry().devices).map(([k, d]) => shown(k, d)).sort((a, b) => (b.seen || '').localeCompare(a.seen || ''));
 // The user's own names for the devices, the ones on their stickers: whose a name is, and the next free one for a board
@@ -108,12 +108,13 @@ export const named = (name) => devices().find((d) => d.name.toLowerCase() === na
 export function nextName(board) {
   for (let n = 1; ; n++) { const name = `${board.replace(/_/g, '-')}-${n}`; if (!named(name)) return name; }
 }
-// data: { board, project, name (the nickname), id (what parseId gave) }, any of them
-export function remember(serial, { board, project, name, id } = {}) {
+// data: { board, project, name (the nickname), id (what parseId gave), probe }, any of them
+export function remember(serial, { board, project, name, id, probe } = {}) {
   if (!serial) return;
   const r = registry(), d = (r.devices[serial] ||= { name: serial, serial, first: day() });
   if (id) { d.name = id.name; d.fw = `${id.fw} ${id.version}`; }
   if (board) d.ideBoard = board;
+  if (probe) d.probe = probe;          // the debugger on it, by its USB serial number (probes.js, key)
   if (project) d.project = project;
   if (name) d.nick = name;
   if (board || id || !d.seen) d.seen = day();     // a name or a project can be given while it is not plugged in
