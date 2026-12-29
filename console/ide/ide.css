@@ -119,7 +119,7 @@ button:disabled { opacity: .45; cursor: default; }
 #quick button { font-size: 11.5px; padding: 2px 6px; }
 #log, #serlog { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #log { font-size: 12px; }
-#log .i, #serlog .i { color: var(--himmea); } #log .e, #serlog .e { color: var(--virhe); } #log .w { color: var(--varoitus); } #log .ok { color: var(--korostus); }
+#log .i, #serlog .i { color: var(--himmea); } #log .e, #serlog .e { color: var(--virhe); } #log .w { color: var(--varoitus); } #log .ok, #serlog .ok { color: var(--korostus); }
 #serlog .s { color: var(--c-fn); }
 #log .p { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 #lineform { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--viiva); }

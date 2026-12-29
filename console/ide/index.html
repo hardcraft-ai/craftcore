@@ -25,7 +25,7 @@
   <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
-  <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Build and write</button>
+  <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Write</button>
   <button id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
   <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
   <progress id="progress" max="1" value="0" hidden></progress>
@@ -76,7 +76,7 @@
         <ol class="askeleet">
           <li>Plug the board in with its USB cable.</li>
           <li>Press <b>Connect a device</b> and choose its port: the page finds which board it is and opens its demo.</li>
-          <li>Change the program, and press <b>Build and write</b>.</li>
+          <li>Change the program, and press <b>Write</b>.</li>
         </ol>
         <div class="rivi">
           <button class="paa" id="wconnect">Connect a device</button>
@@ -112,7 +112,7 @@
       </div>
       <div class="lohko">
         <div class="otsake">
-          <b>Build and write</b>
+          <b>Log</b>
           <span class="kasva"></span>
           <button id="clear" title="Clear these messages">Clear</button>
         </div>
@@ -222,16 +222,18 @@ $('newboard').value = localStorage.getItem('craft-ide.board') || 'pico_w';
 
 // ------------------------------------------------------------------ the output
 const logTaps = new Set(), lineTaps = new Set();
-function log(text, kind = '', onclick = null) {
+// detail: what only a pointer held over the line shows (and Claude reads)
+function log(text, kind = '', onclick = null, detail = '') {
   const el = $('log'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const s = document.createElement('span');
   if (kind) s.className = kind;
   if (onclick) { s.classList.add('p'); s.onclick = onclick; }
   s.textContent = text.replace(/\n$/, '') + '\n';
+  if (detail) s.title = detail;
   el.append(s);
   while (el.childNodes.length > 3000) el.firstChild.remove();
   if (atEnd) el.scrollTop = el.scrollHeight;
-  for (const t of logTaps) t.push(text);
+  for (const t of logTaps) t.push(detail ? `${text} (${detail})` : text);
 }
 $('clear').onclick = () => $('log').replaceChildren();
 // the board's serial lines, in the console on the left
@@ -595,6 +597,7 @@ async function useProject(p, { build: want } = {}) {
   const first = ['app/main.c', 'main.c'].find((x) => listed.includes(x)) || listed.find((x) => /\.c$/.test(x)) || listed[0];
   if (first) await openFile(first); else drawTabs();
   updateMethod();
+  autoOpen();
   status(`${p.name}${build ? ' · ' + build : ''} · ${boardOf(board).name}`);
 }
 async function example(b) {
@@ -680,6 +683,7 @@ $('board').onchange = async () => {
   localStorage.setItem('craft-ide.board', board);
   updateMethod();
   if (!target) probeRefresh(true);
+  if (!busy) autoOpen();
   drawTabs();
   if (wview) wiringRefresh();
   if (!proj) return;
@@ -764,15 +768,15 @@ async function buildNow(ram = false) {
     learnHeaders(b);
     diagnostics = parseDiagnostics(r.log || '');
     showMarks();
-    for (const line of (r.log || '').trim().split('\n').filter(Boolean)) {
+    if (!r.ok || diagnostics.length) for (const line of (r.log || '').trim().split('\n').filter(Boolean)) {
       const d = parseDiagnostics(line)[0];
       log(line, d ? (d.kind === 'warning' ? 'w' : 'e') : 'i', d ? () => openFile(d.file, { line: d.line, col: d.col }) : null);
     }
     if (!r.ok) { status(`did not build: ${diagnostics.filter((d) => d.kind === 'error').length || 'see the'} error(s) below`, 'virhe'); built = null; $('dl').hidden = true; return r; }
     const s = ((performance.now() - t0) / 1000).toFixed(1);
     const warn = diagnostics.length ? `, ${diagnostics.length} warning${diagnostics.length > 1 ? 's' : ''}` : '';
-    status(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
-    log(`built for the ${boardOf(b).name}: ${r.size} bytes in ${s} s${warn}`, 'ok');
+    status(`✓ built${warn}`, 'ok');
+    log(`✓ built${warn}`, 'ok', null, `${boardOf(b).name}: ${r.size} bytes in ${s} s`);
     if (ram) { $('dl').hidden = true; built = null; return { ...r, board: b }; }      // nothing to keep: it is only for now
     if ($('dl').href) URL.revokeObjectURL($('dl').href);
     const [ext, data] = r.uf2 ? ['uf2', r.uf2] : r.hex ? ['hex', r.hex] : ['bin', r.bin];
@@ -783,7 +787,7 @@ async function buildNow(ram = false) {
 }
 let busy = false;
 // A write that waits for the user's click (the browser's device chooser opens only from one). The button stands beside
-// the status line, so a new status does not take it away; Build and write pressed again is the same click, and
+// the status line, so a new status does not take it away; Write pressed again is the same click, and
 // another board or project gives the write up.
 let asking = null;
 function askClick(label) {
@@ -801,9 +805,11 @@ async function buildAndWrite(ram = false) {
   const r = !ram && built && built.board === board ? built : await buildNow(ram);
   if (!r.ok) throw new Error('did not build');
   busy = true;
+  const details = [], t0 = performance.now();
   try {
+    if (!port) await autoOpen();      // on its port a board restarts into its loader by itself
     const ctx = {
-      log: (t, k) => log(t, k === 'e' ? 'e' : 'i'),
+      log: (t, k) => (k === 'd' ? details.push(t) : log(t, k === 'e' ? 'e' : 'i')),
       status: (t) => status(t),
       progress,
       choose: askClick,
@@ -812,7 +818,12 @@ async function buildAndWrite(ram = false) {
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
     };
     const ok = await install(ctx, r);
-    if (ok) status(ram ? `running in the RAM of the ${boardOf(board).name}` : `written onto the ${boardOf(board).name}`, 'ok');
+    if (ok) {
+      const done = ram ? '✓ running in RAM' : '✓ written';
+      status(done, 'ok'); log(done, 'ok', null, [`${boardOf(board).name}, ${((performance.now() - t0) / 1000).toFixed(1)} s`, ...details].join('\n'));
+      if (!port) await autoOpen();
+      if (!port) serialHint();
+    }
     return ok;
   } finally { busy = false; askDone(false); progress(null); }
 }
@@ -838,7 +849,8 @@ function updateMethod() {
 }
 
 // ------------------------------------------------------------------ the board's serial port
-let port = null, writer = null, write = null, reader = null, partial = '', waiters = [], craft = false, closing = false, hush = false;
+let port = null, writer = null, write = null, reader = null, partial = '', waiters = [], craft = false, closing = false, hush = false, helping = false;
+let shut = false;     // the user closed the port: it stays closed until the user opens it
 const history = JSON.parse(localStorage.getItem('craft-ide.history') || '[]');
 let back = history.length;
 function serialState(text, ok = false) {
@@ -857,7 +869,7 @@ function received(text) {
     for (const t of lineTaps) t.push(line);
     const w = waiters.find((x) => x.match(line));
     if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); }
-    if (!hush && !w?.quiet) serLog(line, /^error/.test(line) ? 'e' : '');
+    if (!hush && !w?.quiet && !(helping && /\+\+/.test(line))) serLog(line, /^error/.test(line) ? 'e' : '');
   }
 }
 // quiet: neither the line nor its answer goes to the serial lines (the readings sent to live every few seconds)
@@ -876,7 +888,8 @@ async function sendRaw(line, quiet = false) {
 }
 async function serialOpen(p, bare = false) {
   await p.open({ baudRate: +$('baud').value, bufferSize: 65536 });
-  port = p; closing = false; partial = '';
+  port = p; closing = false; shut = false; partial = '';
+  $('serial').classList.remove('paa');
   writer = p.writable.getWriter(); write = probes.writing(p, writer);
   reader = p.readable.getReader();
   const info = p.getInfo();
@@ -888,12 +901,12 @@ async function serialOpen(p, bare = false) {
     catch (e) { if (!closing) serLog('serial: ' + e.message, 'e'); }
     if (reader === mine && !closing) { await serialClose(); serLog('the serial port closed: the board went away', 'i'); }
   })();
-  return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) }) : greet();
+  return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l), quiet: true }) : greet();
 }
 // a craftcore device answers ++id: then its ++help gives a button for each of its commands
 let lastId = null;     // what the device on the port answered to ++id
 async function greet(id) {
-  id ??= await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l) });
+  id ??= await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l), quiet: true });
   craft = !!id && /fw-/.test(id);
   lastId = craft ? id : null;
   if (port) {     // what it is, when that is sure without asking
@@ -902,7 +915,8 @@ async function greet(id) {
   }
   if (craft) {
     serialState(id.split(',')[0], true);
-    const got = []; lineTaps.add(got); await sendRaw('++help'); await wait(600); lineTaps.delete(got);
+    const at = ident.parseId(id); serLog(`✓ ${at ? `${at.app} ${at.version}` : id}`, 'ok');
+    const got = []; lineTaps.add(got); helping = true; try { await sendRaw('++help', true); await wait(600); } finally { helping = false; lineTaps.delete(got); }
     const cmds = [...new Set(got.join(' ').match(/\+\+[a-z0-9_]+/g) || [])];
     deviceCmds = cmds; $('live').hidden = false;
     $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.title = 'Send it (double-click), or put it in the line'; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => sendRaw(c); return b; }));
@@ -1001,7 +1015,7 @@ async function matchSerial() {
     } catch { hush = false; continue; }
     hush = false;
     if (id && id.includes(`serial ${want}`)) {
-      log(`serial port: the one whose program gives this chip's serial number (${want})`, 'ok');
+      log('✓ serial port', 'ok', null, `its program gives this chip's serial number (${want})`);
       const runs = id.replace(/, serial [0-9A-F]+/, '').replace(/,/g, '').trim();   // "hello-5678 fw-efr32 0.1.0"
       probes.remember(target.probe.device, { runs });
       probeRefresh();
@@ -1027,27 +1041,55 @@ async function serialClose() {
   try { await p?.close(); } catch {}
   serialState('closed');
 }
+const there = async () => (await navigator.serial.getPorts()).filter((x) => x.connected !== false);
+// The port opened without a click, whenever the browser lets it: one this page was allowed before, the only one that
+// can be this board. A board on a probe has its port found through the probe; nothing is sent to other probes' ports.
+let opening = null;
+function autoOpen() {
+  return (opening ??= (async () => {
+    if (port || shut || !navigator.serial) return false;
+    if (method(boardOf(board).chip, !!boardOf(board).probe) === 'probe') return target && serialMiss !== target ? matchSerial() : false;
+    const can = (await there()).filter((x) => ident.fromPort(x.getInfo())?.boards.includes(board));
+    if (can.length !== 1 || port) return false;
+    try { await serialOpen(can[0]); return true; } catch { return false; }      // another program holds it
+  })().finally(() => { opening = null; }));
+}
+// It could not be: the button that does it stands out, and says why to press it
+function serialHint() {
+  if (shut || port) return;
+  $('serial').classList.add('paa');
+  $('serialtila').textContent = '← see what the board says';
+}
+// a board plugged in, or back from its loader
+navigator.serial?.addEventListener('connect', async () => {
+  await wait(300);
+  while (busy || connecting) await wait(200);
+  if (proj) await autoOpen();
+});
 // the link install.js uses: it closes the port to restart the board into its loader, and opens it again after
 function serialLink() {
   if (!port) return null;
-  const p = port;
+  const p = port, vid = p.getInfo().usbVendorId, before = there();
   return {
-    port: p, craft, ask,
+    port: p, craft, ask: (line, o) => ask(line, { ...o, quiet: true }),
     hush: (on) => { hush = on; },
     close: () => serialClose(),
+    // back on USB the board can be another port to the browser: the same one, or one of its maker that was not there
     reopen: async (ms) => {
+      const old = await before;
       for (const end = performance.now() + ms; performance.now() < end;) {
         await wait(250);
-        const ports = await navigator.serial.getPorts(), again = ports.find((x) => x === p);
-        if (!again) continue;
-        try { await serialOpen(again); return true; } catch {}
+        const now = await there();
+        for (const x of [...now.filter((y) => y === p), ...now.filter((y) => !old.includes(y) && y.getInfo().usbVendorId === vid)]) {
+          try { await serialOpen(x); return true; } catch {}
+        }
       }
       return false;
     },
   };
 }
 $('serial').onclick = async () => {
-  if (writer) return serialClose();
+  if (writer) { shut = true; return serialClose(); }
   if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
   try {
     // with a probe: the port whose program gives the probe's chip; when none this page may use does, the browser
@@ -1180,8 +1222,7 @@ async function connectDevice() {
     const same = has(b);
     if (same) {
       if (same.id !== build) await useBuild(same.id);
-      log(`${boardOf(b).name} connected: the build ${same.id} of ${proj.name}`, 'ok');
-      status(`${boardOf(b).name}: press Build and write`, 'ok');
+            status(`${boardOf(b).name}: press Write`, 'ok');
       return;
     }
     // the project this device was last opened with, before one more demo is made
@@ -1198,16 +1239,15 @@ async function connectDevice() {
       await useProject(await pfs.open(own.id));
       const mine = has(b);
       if (mine && mine.id !== build) await useBuild(mine.id);
-      status(mine ? 'press Build and write' : `${own.name} has no build for the ${boardOf(b).name}`, mine ? 'ok' : 'virhe');
+      status(mine ? 'press Write' : `${own.name} has no build for the ${boardOf(b).name}`, mine ? 'ok' : 'virhe');
     } else if (r.answer === 'demo') {
       const p = await demoProject(b);
       if (id) ident.remember(id.serial, { project: p.id });
-      log(`${boardOf(b).name}: its demo is open as ${p.name}. Press Build and write to put it on the board.`, 'ok');
-      status('press Build and write', 'ok');
+      status('press Write', 'ok');
     } else if (r.answer === 'build') {
       const nb = await newBuild(b);
       if (nb) await useBuild(nb);
-      log(`${boardOf(b).name}: the build ${nb} of ${proj.name}. Press Build and write.`, 'ok');
+      status('press Write', 'ok');
     } else status('');
   } catch (e) { log('connect: ' + e.message, 'e'); status('not connected', 'virhe'); }
   finally { connecting = false; }
