@@ -931,6 +931,8 @@ async function anotherBuild() {
   if (!id) return;
   await useBuild(id);
   if (serial) { ident.remember(serial, { project: p.id }); await waitFor(serial); }
+  // of a kind only: the board on the port goes on in its own tab, and this one's lines are its own
+  else { if (ofProject(ident.parseId(lastId)?.serial)) await park(); await settle(); listen(); }
 }
 
 // ------------------------------------------------------------------ the compiler (webcc.js in a worker)
@@ -2128,8 +2130,12 @@ async function findBoard(pick = false) {
   connecting = true;
   let found = null;
   try {
-    const seen = port ? [] : await seenDevices();
-    let again = !!port, hit = port ? { port } : seen.length === 1 ? seen[0] : await pickDevice(seen);
+    // not one that is in the project already, nor, for a new project or build, one of those in the list beside the button
+    const old = (s) => !!ident.recall(s)?.name && (pick || targets().some((t) => t.serial === s));
+    const on = port && ident.parseId(lastId)?.serial, skip = !!on && old(on);
+    const seen = skip ? (await there()).filter((x) => x !== port && onPort.get(x) && !old(onPort.get(x))).map((x) => ({ port: x, what: ident.recall(onPort.get(x))?.name || onPort.get(x) }))
+      : port ? [] : await seenDevices();
+    let again = !!port && !skip, hit = port && !skip ? { port } : seen.length === 1 ? seen[0] : await pickDevice(seen);
     while (hit) {
       const f = await askDevice(hit);
       if (!f) break;
