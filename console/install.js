@@ -145,10 +145,22 @@ export async function toBootsel(link) {
 // A board back from its restart, in its loader: the device when this page may use it already, or null. A page that
 // can open the browser's list (ctx.pick) does not wait long for a kind of loader it was never allowed: the list can
 // open without another click only within some five seconds of the last one.
-const allowedOnce = (kind, now) => { try { if (now) localStorage.setItem('craft-loader-' + kind, '1'); return !!localStorage.getItem('craft-loader-' + kind); } catch { return true; } };
+const allowedOnce = (kind, now) => { try { if (now) localStorage.setItem('craft-loader-' + kind, '1'); return localStorage.getItem('craft-loader-' + kind) === '1'; } catch { return true; } };
+// A board removed by the user: a page can give up its leave to use a device only while the device is there, and a
+// loader is there only during a write. So it is noted here, and given up when the loader next appears.
+const LOADER_OF = { bootsel: 'pico', dfu: 'stm32', 'serial dfu': 'nrf52' };
+export function forgetLoader(chip) { const kind = LOADER_OF[method(chip)]; if (kind) localStorage.setItem('craft-loader-' + kind, 'forget'); }
+const unlessForgotten = (kind, find) => async () => {
+  const d = await find();
+  if (!d || localStorage.getItem('craft-loader-' + kind) !== 'forget') return d;
+  localStorage.removeItem('craft-loader-' + kind);
+  await (d.device || d).forget?.();
+  return null;
+};
 async function comesBack(ctx, kind, found, ms) {
   let d = null;
   for (const end = performance.now() + (!ctx.pick ? ms : allowedOnce(kind) ? 3000 : 1000); !d && performance.now() < end;) { await wait(200); d = await found(); }
+  if (d) allowedOnce(kind, true);
   return d;
 }
 
@@ -176,15 +188,16 @@ async function afterWrite(ctx, t0, t1, what) {
 async function installPico(ctx, r) {
   if (!navigator.usb) throw new Error(noUsb + ' Or download the .uf2 and drop it on the drive.');
   const t0 = performance.now(), usbLink = ctx.link && ctx.link.port ? ctx.link : null;
-  let target = await allowedBootsel(), sent = false;
+  const find = unlessForgotten('pico', allowedBootsel);
+  let target = await find(), sent = false;
   if (!target && usbLink) {
     ctx.status('restarting the Pico into BOOTSEL…'); sent = true;
     await toBootsel(usbLink);
-    target = await comesBack(ctx, 'pico', allowedBootsel, 8000);
+    target = await comesBack(ctx, 'pico', find, 8000);
   }
   if (!target) {
     target = await byHand(ctx, sent, { kind: 'pico', name: 'Pico', label: 'Choose the Pico', pick: '"RP2 Boot"',
-      hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice, found: allowedBootsel });
+      hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice, found: find });
     if (!target) { ctx.status('not written'); ctx.log('Nothing written. No "RP2 Boot" in the list? The Pico is not in BOOTSEL.', 'i'); return false; }
   }
   if (target.chip !== r.chip) throw new Error(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico, Pico W or Tiny 2040' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
@@ -197,7 +210,7 @@ async function installPico(ctx, r) {
 async function installStm32(ctx, r) {
   if (!navigator.usb) throw new Error(noUsb);
   const dfu = await import('./dfu.js');
-  const findDfu = async () => (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId));
+  const findDfu = unlessForgotten('stm32', async () => (await navigator.usb.getDevices()).find((d) => dfu.FILTERS.some((f) => d.vendorId === f.vendorId && d.productId === f.productId)));
   const t0 = performance.now(), usbLink = ctx.link && ctx.link.port ? ctx.link : null;
   let device = await findDfu(), sent = false;
   if (!device && usbLink && usbLink.craft) {
@@ -228,7 +241,7 @@ async function installStm32(ctx, r) {
 async function installNrf52(ctx, r) {
   if (!('serial' in navigator)) throw new Error('This browser has no Web Serial: use Chrome or Edge on a computer.');
   const nrf = await import('./nrfdfu.js');
-  const findBoot = async () => (await navigator.serial.getPorts()).find((p) => nrf.FILTERS.some((f) => p.getInfo().usbVendorId === f.usbVendorId));
+  const findBoot = unlessForgotten('nrf52', async () => (await navigator.serial.getPorts()).find((p) => nrf.FILTERS.some((f) => p.getInfo().usbVendorId === f.usbVendorId)));
   const t0 = performance.now(), usbLink = ctx.link && ctx.link.port ? ctx.link : null;
   let boot = await findBoot(), sent = false;
   if (!boot && usbLink) {

@@ -1120,7 +1120,7 @@ navigator.serial?.addEventListener('connect', async () => {
 // serial number tells its board), and a USB bridge (opening its port restarts the ESP32 behind it; when only one known
 // board fits it, it is taken to be that one).
 const onPort = new Map();      // port -> the serial number that answered there, '' when none did
-let online = new Map();        // a device's serial number -> { port } or { probe }
+let online = new Map();        // a device's serial number -> { port, probe }, either or both
 let peeking = null, refreshing = null, refreshAgain = false;
 const BRIDGES = [0x1a86, 0x10c4];
 async function peek(p) {
@@ -1172,7 +1172,7 @@ async function lookOnline() {
   if (guess.length === 1 && guess[0][1].length === 1) now.set(guess[0][1][0].serial, { port: guess[0][0] });
   for (const d of await probes.list().catch(() => [])) {
     const i = probes.info(d);
-    for (const x of all) if (!now.has(x.serial) && isProbeBoard(x.board) && (x.probe === i.key || (i.name && i.name === x.name))) now.set(x.serial, { probe: d });
+    for (const x of all) if (isProbeBoard(x.board) && (x.probe === i.key || (i.name && i.name === x.name))) now.set(x.serial, { ...now.get(x.serial), probe: d });
   }
   online = now;
   drawBoards();
@@ -1186,7 +1186,16 @@ function drawBoards() {
     b.append(Object.assign(document.createElement('b'), { textContent: title(d) }), ' ' + boardOf(d.board).name);
     b.title = `${on(d) ? 'Plugged in' : `Not plugged in, last seen ${d.seen}`}. Press for its projects and its name`;
     b.onclick = () => boardStep(d.serial);
-    return b;
+    const off = Object.assign(document.createElement('button'), { type: 'button', className: 'pois', textContent: '−', title: `Remove ${title(d)}: its name, and the browser's leave to use it` });
+    off.setAttribute('aria-label', `Remove ${title(d)}`);
+    off.onclick = async () => {
+      if (connecting || busy) return;
+      try { await removeBoard(d); } catch (e) { log(`remove: ${e.message}`, 'e'); }
+      if ($('finddlg').open) $('finddlg').close();
+    };
+    const box = document.createElement('span');
+    box.append(b, off);
+    return box;
   }));
 }
 // One of them pressed: its project, a new one for it, its name
@@ -1203,6 +1212,31 @@ async function boardStep(serial) {
     if (r.value === 'new') await newProject({ board: d.board, serial });
     if (r.value === 'own') { await useProject(await pfs.open(own.id)); await waitFor(serial); }
   } catch (e) { log(e.message, 'e'); }
+}
+// A board taken off: its name, and the leave the browser gave to use it, so that it is a stranger again. The leave can
+// be given up only while the device is there
+async function removeBoard(d) {
+  const at = online.get(d.serial), name = d.name || d.device;
+  const r = await findStep({ title: `Remove ${name}?`, text: 'Its name goes, and the browser asks again before this page may use it. Its projects stay.',
+    note: at ? '' : 'It is not plugged in: plug it in first to have the browser forget it too.',
+    buttons: [{ label: 'Back', value: null }, { label: 'Remove', value: 'ok', main: true }] });
+  if (r.value !== 'ok') return;
+  if (at?.port) {
+    if (at.port === port) await serialClose();
+    await at.port.forget?.();
+  }
+  const probe = isProbeBoard(d.board) && (at?.probe || (target && at?.port ? target.probe.device : null));
+  if (probe) {
+    if (target?.probe.device === probe) { await target.probe.close().catch(() => {}); target = null; $('preset').disabled = true; $('probetila').textContent = ''; updateMethod(); }
+    if (probes.info(probe).name === d.name) probes.setName(probe, '', false);
+    await probe.forget?.();
+    probeRefresh(true);
+  }
+  if (d.board) (await import('../install.js')).forgetLoader(boardOf(d.board).chip);
+  ident.forget(d.serial);
+  if (waiting === d.serial) waiting = null;
+  await refreshOnline(); drawBoards();
+  status(`${name} removed`);
 }
 // The port open now is some other board's than the one the build is for
 function misfit() {
@@ -1575,8 +1609,8 @@ async function myBoards() {
 }
 async function oneBoard(d) {
   const e = await findStep({ title: d.name || d.device, text: `serial ${d.serial}`, ask: askName(d.serial, d.board || 'board'),
-    buttons: [{ label: 'Forget it', value: 'other' }, { label: 'Back', value: null }, { label: 'Save', value: 'ok', main: true }] });
-  if (e.value === 'other') { ident.forget(d.serial); drawBoards(); } else keepName(d.serial, e);
+    buttons: [{ label: 'Remove', value: 'other' }, { label: 'Back', value: null }, { label: 'Save', value: 'ok', main: true }] });
+  if (e.value === 'other') await removeBoard(d); else keepName(d.serial, e);
 }
 // pick: only which board it is, for a new project: gives { board, serial }
 let connecting = false;

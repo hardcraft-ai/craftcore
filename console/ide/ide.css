@@ -43,11 +43,14 @@ button:disabled { opacity: .45; cursor: default; }
 
 /* the boards this browser knows: green ones are plugged in */
 #boards { grid-row: 3; display: flex; gap: 6px; padding: 5px 12px; overflow-x: auto; border-bottom: 1px solid var(--viiva); background: var(--pinta); }
-#boards button { flex: none; padding: 3px 9px; font-size: 12px; color: var(--himmea); border-radius: 99px; opacity: .7; }
-#boards button::before { content: "○ "; } #boards #connect::before { content: none; } #boards button b { font-weight: 600; }
-#boards button.on { color: var(--teksti); opacity: 1; }
-#boards #connect { opacity: 1; padding: 3px 10px; font-size: 15px; line-height: 1; font-weight: 600; color: var(--korostus); }
-#boards button.on::before { content: "● "; color: var(--korostus); }
+#boards button { flex: none; padding: 3px 9px; font-size: 12px; border-radius: 99px; }
+#boards #connect { padding: 3px 10px; font-size: 15px; line-height: 1; font-weight: 600; color: var(--korostus); }
+#boards span { flex: none; display: flex; align-items: center; border: 1px solid var(--viiva); border-radius: 99px; }
+#boards span:hover { border-color: var(--himmea); }
+#boards span button { border: 0; background: none; color: var(--himmea); } #boards span b { font-weight: 600; }
+#boards span button:first-child { padding-right: 3px; opacity: .7; } #boards span button:first-child::before { content: "○ "; }
+#boards span button.on { color: var(--teksti); opacity: 1; } #boards span button.on::before { content: "● "; color: var(--korostus); }
+#boards .pois { padding: 3px 9px 3px 5px; font-size: 14px; line-height: 1; } #boards .pois:hover { color: var(--virhe); }
 .penkki { grid-row: 4; }
 
 /* the workbench: files | editor over the output | Claude */
