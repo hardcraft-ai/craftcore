@@ -44,3 +44,11 @@ const char *id_ble_name(void) {
     if (!name[0]) snprintf(name, sizeof name, "%.20s-%06x", craft_device()->title, digits());
     return name;
 }
+
+const char *craft_board(void) {
+#ifdef CRAFT_TARGET
+    return CRAFT_TARGET;
+#else
+    return "";
+#endif
+}

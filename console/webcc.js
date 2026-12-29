@@ -531,7 +531,8 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   const modules = new Map();
   const bundles = new Map();
   const fetched = async (url, what) => {
-    const r = await fetch(url);
+    // the browser asks whether its copy is still the newest: a program is not made with last week's libraries
+    const r = await fetch(url, { cache: 'no-cache' }).catch(() => fetch(url));
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
     const total = +r.headers.get('content-length') || 0, reader = r.body.getReader(), parts = [];
     let got = 0, shown = 0;
