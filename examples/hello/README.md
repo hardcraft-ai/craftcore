@@ -11,6 +11,7 @@ installed:
 
 | command | what it does |
 | --- | --- |
+| `++hello` | says `GREETING`, the first line of [main.c](main.c): something to change |
 | `++blink [ms]` | blinks the LED every ms milliseconds; `0` stops |
 | `++temp` | the chip's own temperature in °C (a few degrees above the room: the chip warms itself) |
 | `++vdd` | the supply voltage, on the chips that measure it (a Pico does not) |
@@ -19,7 +20,7 @@ installed:
 | `++adc PIN` | the voltage of a pin with an analog input, in millivolts; on a Pico GP26 to GP28 |
 | `++watch [ms]` | a line of what the board measures (`temp 24.6`, `button 0`) every ms milliseconds, until `++watch 0` |
 | `++note [N [COUNT]]` | an event of its own into the log (`++log`), or COUNT of them numbered from N |
-| any other line | is answered `hello, ` and the line |
+| any other line | is answered with `GREETING` and the line |
 
 A pin goes by the chip's own name for it: `GP15` on a Pico, `PA5` on an STM32, `P0.13` on an nRF52, `DIO7`, `GPIO5`.
 What a board does not have, it says.

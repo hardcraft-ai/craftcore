@@ -1190,6 +1190,7 @@ function received(text) {
     partial = partial.slice(partial[at] === '\r' ? at + 2 : at + 1);
     for (const t of lineTaps) t.push(line);
     const w = waiters.find((x) => x.match(line));
+    if (!w && !lastId && !hush && ident.parseId(line)) { greet(line).catch(() => {}); continue; }      // it was still starting when it was asked
     if (w) { waiters = waiters.filter((x) => x !== w); clearTimeout(w.timer); w.ok(line); }
     if (!hush && !w?.quiet && !(helping && /\+\+/.test(line))) serLog(line, /^error/.test(line) ? 'e' : '');
   }
@@ -1330,13 +1331,18 @@ function drawQuick(cmds) {
 let lastId = null;     // what the device on the port answered to ++id
 async function greet(id) {
   const p = port;
-  id ??= await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l), quiet: true });
+  // A board can show its port before its program answers (a Pico W starts its radio first): asked a few times more
+  // meanwhile, and the answer is taken whenever it comes (received)
+  if (!id && !(id = await ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l), quiet: true })) && port === p) {
+    for (const ms of [1500, 4000, 8000]) setTimeout(() => { if (port === p && !lastId && !busy) sendRaw('++id', true).catch(() => {}); }, ms);
+  }
   if (port !== p) return id;      // another board was chosen meanwhile
   craft = !!id && /fw-/.test(id);
   lastId = craft ? id : null;
   if (port) {     // what it is, when that is sure without asking
     const pid = ident.parseId(lastId);
-    onPort.set(port, pid?.serial || ''); refreshOnline();
+    if (pid) onPort.set(port, pid.serial); else onPort.delete(port);
+    refreshOnline();
     if (ident.recall(pid?.serial)) ident.remember(pid.serial, { parts: [ident.part('program', port)] });
     const f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
     if (f.board) showDevice(f.board, pid);
@@ -1505,6 +1511,7 @@ navigator.serial?.addEventListener('connect', async () => {
 // serial number tells its board), and a USB bridge (opening its port restarts the ESP32 behind it; when only one known
 // board fits it, it is taken to be that one).
 const onPort = new Map();      // port -> the serial number that answered there, '' when none did
+const silent = new WeakMap();  // port -> how many times it was asked without an answer
 let online = new Map();        // a device's serial number -> { port, probe }, either or both
 let peeking = null, refreshing = null, refreshAgain = false;
 const BRIDGES = [0x1a86, 0x10c4];
@@ -1548,7 +1555,12 @@ async function lookOnline() {
         if (p === port || parked.has(p) || opening || connecting || busy) break;
         const look = peek(p);
         peeking = look.catch(() => {});
-        try { onPort.set(p, await look); } catch { /* another program holds it */ }
+        try {
+          const id = await look, n = id ? 0 : (silent.get(p) || 0) + 1;
+          silent.set(p, n);
+          // it may be starting still: asked again soon, a few times
+          if (id || n > 4) onPort.set(p, id); else { setTimeout(refreshOnline, 1200); peeking = null; break; }
+        } catch { /* another program holds it */ }
         peeking = null;
       }
     }
@@ -1676,7 +1688,7 @@ function toldWaiting() {
   status(`${on ? `${name(on) || 'another board'} is plugged in, not ${name(waiting) || 'the board'}: ` : ''}plug in ${name(waiting) || 'the board'}, then press Write`, on ? 'virhe' : '');
 }
 for (const bus of [navigator.serial, navigator.usb, navigator.hid]) {
-  bus?.addEventListener('disconnect', (e) => { onPort.delete(e.target); refreshOnline(); });
+  bus?.addEventListener('disconnect', (e) => { onPort.delete(e.target); silent.delete(e.target); refreshOnline(); });
   if (bus !== navigator.serial) bus?.addEventListener('connect', async () => { await refreshOnline(); toldWaiting(); });
 }
 window.addEventListener('storage', (e) => { if (e.key === 'craft-registry') refreshOnline(); });
