@@ -21,7 +21,6 @@
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
   <select id="buildsel" title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
   <select id="board" title="The board this build is for (kept in its build.toml)"></select>
-  <button id="connect" title="Plug a board in and press this: the page finds out which board it is, step by step">Find my board</button>
   <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
@@ -35,7 +34,9 @@
   <a id="dl" hidden download title="The program, to keep or to write some other way">download</a>
   <button id="chattoggle" title="Show or hide Claude">Claude</button>
 </header>
-<nav id="boards" hidden aria-label="Your boards: a filled dot is plugged in"></nav>
+<nav id="boards" aria-label="Your boards: a filled dot is plugged in">
+  <button id="connect" aria-label="Find my board" title="Find my board: plug it in and press this, and the page finds out which it is, step by step">+</button>
+</nav>
 
 <div class="penkki" id="penkki">
   <aside class="sivu">
@@ -1198,8 +1199,7 @@ async function lookOnline() {
 function drawBoards() {
   const all = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), on = (d) => online.has(d.serial), title = (d) => d.name || d.device;
   all.sort((a, b) => on(b) - on(a) || title(a).localeCompare(title(b)));
-  $('boards').hidden = !all.length;
-  $('boards').replaceChildren(...all.map((d) => {
+  $('boards').replaceChildren($('connect'), ...all.map((d) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = on(d) ? 'on' : '';
     b.append(Object.assign(document.createElement('b'), { textContent: title(d) }), ' ' + boardOf(d.board).name);
