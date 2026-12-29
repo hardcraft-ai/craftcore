@@ -38,7 +38,7 @@
   <button id="connect" aria-label="Find my board" title="Find my board: plug it in and press this, and the page finds out which it is, step by step">+</button>
 </nav>
 
-<div class="penkki" id="penkki">
+<div class="penkki ilman-chat" id="penkki">
   <aside class="sivu">
     <div class="otsake"><span>Files</span><span class="kasva"></span>
       <button id="newfile" title="A new file in this project">+ file</button>
@@ -106,15 +106,15 @@
         <span id="probetila"></span>
       </div>
       <pre id="serlog"></pre>
+      <div id="quick" aria-label="The board's commands"></div>
       <form id="lineform">
         <input id="line" disabled autocomplete="off"><button disabled id="send">Send</button>
         <button type="button" id="serial" title="Open the board's serial port">Serial port</button>
         <details id="more">
-          <summary title="The serial port, the board's commands, and clearing the lines">⋯</summary>
+          <summary title="The serial port, and clearing the lines">⋯</summary>
           <div>
             <span id="device" hidden title="The device on the serial port"></span>
             <span id="serialtila">closed</span>
-            <span id="quick"></span>
             <div class="rivi">
               <button type="button" id="serialclose" title="Let the serial port go, for another program to use. It stays closed until you open it">Close the port</button>
               <button type="button" id="serialpick" title="Choose the port yourself from the browser's list of every serial port">Another port…</button>
@@ -357,7 +357,10 @@ let listed = [];
 async function drawTree(relist = false) {
   if (!proj) { $('tree').replaceChildren(); return; }
   if (relist) listed = await proj.list();
-  const all = [...new Set([...listed, ...files.keys()])].sort((a, b) => a.localeCompare(b));
+  const every = [...new Set([...listed, ...files.keys()])].sort((a, b) => a.localeCompare(b));
+  // what the page keeps of the project by itself is out of the way: only the boards' settings and the project's name
+  const own = every.filter((p) => /^(craft\.toml|builds\/[^/]+\/build\.toml)$/.test(p) && !files.has(p)), show = localStorage.getItem('craft-ide.allfiles') === '1';
+  const all = show ? every : every.filter((p) => !own.includes(p));
   const items = [], dirs = new Set();
   for (const p of all) {
     const parts = p.split('/');
@@ -384,6 +387,12 @@ async function drawTree(relist = false) {
     };
     return li;
   }));
+  if (!own.length) return;
+  const more = document.createElement('li');
+  more.className = 'lisaa'; more.textContent = show ? 'fewer files' : `${own.length} settings file${own.length > 1 ? 's' : ''}`;
+  more.title = show ? 'Hide the settings files the page keeps by itself' : 'Show the files the page keeps by itself: which boards the project is for, and its name';
+  more.onclick = () => { localStorage.setItem('craft-ide.allfiles', show ? '0' : '1'); drawTree(); };
+  $('tree').append(more);
 }
 let typing = 0;
 $('src').addEventListener('input', () => {
@@ -1169,8 +1178,8 @@ function serialState(text, ok = false) {
   $('serialtila').textContent = text; $('serialtila').className = ok ? 'ok' : '';
   $('line').disabled = $('send').disabled = !writer;
   $('serial').hidden = !!writer; $('serialclose').disabled = !writer;
-  $('line').placeholder = writer ? 'a line to the board (Tab: its commands, ↑: the last ones)' : 'the serial port is closed';
-  if (!writer) { $('quick').replaceChildren(); deviceCmds = []; liveStop(); }
+  $('line').placeholder = writer ? 'a line to the board' : 'the serial port is closed';
+  if (!writer) { $('quick').replaceChildren(); quick = []; deviceCmds = []; liveStop(); }
   $('live').hidden = !writer || !craft;
 }
 function received(text) {
@@ -1208,7 +1217,7 @@ async function park() {
   const serial = ident.parseId(lastId)?.serial;
   if (!port) return;
   if (!serial || !ofProject(serial)) return serialClose();
-  parked.set(port, { serial, reader, writer, write, partial, craft, lastId, cmds: deviceCmds });
+  parked.set(port, { serial, reader, writer, write, partial, craft, lastId, cmds: quick });
   port = writer = reader = null; craft = false; lastId = null; partial = '';
   $('device').hidden = true;
   for (const x of waiters) { clearTimeout(x.timer); x.ok(null); }
@@ -1293,11 +1302,31 @@ async function serialOpen(p, bare = false) {
   pump(p, reader);
   return bare ? ask('++id', { wait: 1200, match: (l) => /fw-|^error/.test(l), quiet: true }) : greet();
 }
-function drawQuick(cmds) {
-  deviceCmds = cmds; $('live').hidden = false;
-  $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.type = 'button'; b.title = 'Put it in the line'; b.onclick = () => { $('more').open = false; $('line').value = c + ' '; $('line').focus(); }; return b; }));
+// The commands in a ++help answer: "++pin PIN [0|1]  ++temp  ++rst (restart)" gives each with its arguments and what
+// it does. The program's own come first: craftcore's stand on the first line
+function commandsIn(lines) {
+  const all = new Map(), of = (l) => [...l.matchAll(/(\+\+[a-z0-9_]+)((?:(?!\+\+).)*)/g)];
+  for (const [, name, rest] of [...lines.filter((l) => l.includes('++')).slice(1), ...lines.filter((l) => l.includes('++')).slice(0, 1)].flatMap(of)) {
+    const what = /\((.*)\)/.exec(rest)?.[1] || '', args = rest.replace(/\(.*/, '').trim();
+    if (name !== '++help' && !all.has(name)) all.set(name, { name, args, what });
+  }
+  return [...all.values()];
 }
-// a craftcore device answers ++id: then its ++help gives a button for each of its commands
+// A pill for each. One press sends it; one that wants an argument, or that would restart the board, goes into the line
+function drawQuick(cmds) {
+  quick = cmds; deviceCmds = cmds.map((c) => c.name); $('live').hidden = false;
+  $('quick').replaceChildren(...cmds.map((c) => {
+    const b = document.createElement('button'), wants = c.args && !c.args.startsWith('['), hold = wants || /^restart/.test(c.what) || ['++rst', '++bootsel', '++dfu', '++fw'].includes(c.name);
+    b.type = 'button'; b.textContent = c.name.slice(2) + (wants ? ' …' : '');
+    b.title = [`${c.name} ${c.args}`.trim(), c.what, hold ? 'Press: into the line, Enter sends it' : 'Press to send it'].filter(Boolean).join('\n');
+    b.onclick = () => {
+      if (!hold) return sendRaw(c.name).catch((e) => serLog(e.message, 'e'));
+      $('line').value = c.name + (wants ? ' ' : ''); $('line').focus();
+    };
+    return b;
+  }));
+}
+// a craftcore device answers ++id: then its ++help gives a pill for each of its commands
 let lastId = null;     // what the device on the port answered to ++id
 async function greet(id) {
   const p = port;
@@ -1317,8 +1346,7 @@ async function greet(id) {
     const at = ident.parseId(id); serLog(`✓ ${at ? `${at.app} ${at.version}` : id}`, 'ok');
     const got = []; lineTaps.add(got); helping = true; try { await sendRaw('++help', true); await wait(600); } finally { helping = false; lineTaps.delete(got); }
     if (port !== p) return id;
-    const cmds = [...new Set(got.join(' ').match(/\+\+[a-z0-9_]+/g) || [])];
-    drawQuick(cmds);
+    drawQuick(commandsIn(got));
   }
   return id;
 }
@@ -1328,7 +1356,7 @@ async function greet(id) {
 // press, and its key kept in this browser by the board's serial number, so the next press sends to the same page.
 const LIVE = localStorage.getItem('craft-ide.live-url') || 'https://live.hardcraft.ai';
 const LIVE_EVERY = 5000;
-let deviceCmds = [], liveRun = null;
+let quick = [], deviceCmds = [], liveRun = null;      // quick: the commands with their arguments; deviceCmds: their names
 function liveButton() {
   $('live').textContent = liveRun ? 'Live ●' : 'Send to live';
   $('live').classList.toggle('ok', !!liveRun); $('more').classList.toggle('ok', !!liveRun);
@@ -2226,8 +2254,9 @@ $('preset').onclick = async () => { try { await target.reset(); log('reset: the 
     const up = () => { removeEventListener('pointermove', move); localStorage.setItem('craft-ide.ala', k.style.getPropertyValue('--ala')); };
     addEventListener('pointermove', move); addEventListener('pointerup', up, { once: true });
   };
-  const showChat = (on) => { $('penkki').classList.toggle('ilman-chat', !on); localStorage.setItem('craft-ide.chat', on ? '1' : '0'); };
-  showChat(localStorage.getItem('craft-ide.chat') !== '0' && innerWidth > 1120);
+  // Claude is there when asked for: closed until the button is pressed, and then as it was left
+  const showChat = (on) => { $('penkki').classList.toggle('ilman-chat', !on); localStorage.setItem('craft-ide.claude', on ? '1' : '0'); };
+  if (localStorage.getItem('craft-ide.claude') === '1' && innerWidth > 1120) showChat(true);
   $('chattoggle').onclick = () => showChat($('penkki').classList.contains('ilman-chat'));
   $('chatclose').onclick = () => showChat(false);
 }
