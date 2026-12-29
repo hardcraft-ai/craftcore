@@ -116,7 +116,7 @@ export function remember(serial, { board, project, name, id } = {}) {
   if (board) d.ideBoard = board;
   if (project) d.project = project;
   if (name) d.nick = name;
-  d.seen = day();
+  if (board || id || !d.seen) d.seen = day();     // a name or a project can be given while it is not plugged in
   localStorage.setItem(KEY, JSON.stringify(r));
 }
 export function forget(serial) { const r = registry(); delete r.devices[serial]; localStorage.setItem(KEY, JSON.stringify(r)); }

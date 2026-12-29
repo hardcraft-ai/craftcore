@@ -141,10 +141,12 @@
 <dialog id="newdlg">
   <form method="dialog" id="newform">
     <h3>New project</h3>
+    <fieldset id="newmine"><legend>For which board?</legend><div id="newlist"></div></fieldset>
+    <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
+    <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
-    <label>Board <select id="newboard"></select></label>
     <label>Start from <select id="newfrom" title="The board's own example, or a set of modules wired on (its wiring and their pins in board_pins.h)"></select></label>
-    <div class="rivi"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="paa">Create</button></div>
+    <div class="rivi"><button type="button" id="newcancel">Cancel</button><button value="ok" class="paa">Create</button></div>
   </form>
 </dialog>
 
@@ -626,12 +628,54 @@ async function templateFiles(b, id) {
   if (w.error) throw new Error(w.error);
   return { 'wiring.toml': text, [w.build.pins_header || 'board_pins.h']: w.header };
 }
+// The boards this browser has met come first, by the names on their stickers: the one plugged in, or else the one seen
+// last, is chosen already, and its name is offered for the project. want: { board, serial }, one just found
+let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
+function newBoards(want, taken) {
+  const mine = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), on = ident.parseId(lastId)?.serial;
+  mine.sort((x, y) => (y.serial === on) - (x.serial === on));
+  const pick = want ? want.serial || '' : mine[0]?.serial || '';
+  const row = (value, name, small) => {
+    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: 'mine', value, checked: value === pick });
+    l.append(i, Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: small }));
+    return l;
+  };
+  $('newlist').replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, boardOf(d.board).name + (d.serial === on ? ' · plugged in' : ''))), row('', 'Another board', 'pick it from the list'));
+  $('newmine').hidden = !mine.length;
+  if (want) $('newboard').value = want.board;
+  const chosen = () => {
+    const d = mine.find((x) => x.serial === newSerial());
+    $('newboardrow').hidden = !!d;
+    if (d) $('newboard').value = d.board;
+    if ($('newname').value === newNamed) {
+      const base = (d?.name || '').replace(/[\/\\:*?"<>|]/g, '-');
+      newNamed = base;
+      for (let n = 2; base && taken.includes(newNamed); n++) newNamed = `${base}-${n}`;
+      $('newname').value = newNamed;
+    }
+    fillFrom();
+  };
+  $('newlist').onchange = chosen;
+  chosen();
+}
+const newSerial = () => $('newlist').querySelector('input:checked')?.value || '';
+$('newcancel').onclick = () => $('newdlg').close('');
+$('newfind').onclick = () => $('newdlg').close('find');
+$('newfind').hidden = !navigator.serial || !navigator.usb;
 async function newProject() {
-  $('newname').value = '';
-  fillFrom();
-  $('newdlg').showModal();
-  const answer = await new Promise((ok) => ($('newdlg').onclose = () => ok($('newdlg').returnValue)));
+  $('newname').value = newNamed = '';
+  const taken = (await pfs.projects()).map((p) => p.name);
+  let answer = 'find';
+  for (let want = null; answer === 'find';) {
+    newBoards(want, taken);
+    $('newdlg').returnValue = '';      // Esc leaves the last answer in place
+    $('newdlg').showModal();
+    $('newname').focus(); $('newname').select();
+    answer = await new Promise((ok) => ($('newdlg').onclose = () => ok($('newdlg').returnValue)));
+    if (answer === 'find') want = (await findBoard(true)) || null;
+  }
   if (answer !== 'ok') { $('projsel').value = proj ? proj.id : ''; return; }
+  const serial = $('newmine').hidden ? '' : newSerial();
   const b = $('newboard').value;
   try {
     let main = await example(b), more = {};
@@ -645,7 +689,16 @@ async function newProject() {
     const p = await pfs.create($('newname').value, prj.layout($('newname').value.trim(), b, main, more).files);
     localStorage.setItem('craft-ide.board', b);
     await useProject(p);
+    if (proj?.id !== p.id) return;
     if (from) showWiring();
+    if (serial) {
+      ident.remember(serial, { project: p.id });
+      await autoOpen();
+      const mine = ident.recall(serial).name || 'the board', on = ident.parseId(lastId)?.serial, other = on && ident.recall(on)?.name;
+      if (on === serial) status('press Write', 'ok');
+      else if (on) status(`${other || 'another board'} is plugged in, not ${mine}: change it, then press Write`, 'virhe');
+      else status(`plug in ${mine}, then press Write`);
+    }
   } catch (e) { log('new project: ' + e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 }
 async function openFolder() {
@@ -804,19 +857,20 @@ function askDone(yes) {
   return true;
 }
 $('ask').onclick = () => askDone(true);
-async function buildAndWrite(ram = false) {
+async function buildAndWrite(ram = false, guided = false) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
   const r = !ram && built && built.board === board ? built : await buildNow(ram);
   if (!r.ok) throw new Error('did not build');
   busy = true;
   const details = [], t0 = performance.now();
+  let said = '';
   try {
     if (!port) await autoOpen();      // on its port a board restarts into its loader by itself
     const ctx = {
-      log: (t, k) => (k === 'd' ? details.push(t) : log(t, k === 'e' ? 'e' : 'i')),
+      log: (t, k) => { if (k === 'd') details.push(t); else { said = t; log(t, k === 'e' ? 'e' : 'i'); } },
       status: (t) => status(t),
       progress,
-      choose: askClick,
+      choose: guided ? (label) => askStep(label, said) : askClick,
       link: serialLink(),
       target,
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
@@ -1164,6 +1218,7 @@ async function newBuild(b) {
   if (!proj || !projectLayout()) return null;
   if (!b) {
     $('buildboard').value = board;
+    $('builddlg').returnValue = '';
     $('builddlg').showModal();
     const answer = await new Promise((ok) => ($('builddlg').onclose = () => ok($('builddlg').returnValue)));
     if (answer !== 'ok') return null;
@@ -1212,6 +1267,12 @@ function findStep({ title, steps = [], text = '', items = [], note = '', buttons
       $('findname').focus(); $('findname').select();
     } else main?.focus();
   });
+}
+// The click a write needs for the browser's list, as a step of the finder: what to pick is what the write just said
+async function askStep(label, text) {
+  const r = await findStep({ title: 'One more list', text, buttons: [QUIT, { label, value: 'ok', main: true }] });
+  $('finddlg').close();
+  return r.value === 'ok';
 }
 // The name on the board's sticker: two boards of a kind look the same to the browser and to the eye
 const askName = (serial, b) => ({ label: 'Give it a nickname, and write that on a sticker on the board', value: ident.recall(serial)?.name || ident.nextName(b),
@@ -1378,18 +1439,21 @@ async function myBoards() {
   }
   $('finddlg').close();
 }
+// pick: only which board it is, for a new project: gives { board, serial }
 let connecting = false;
-async function findBoard() {
-  if (connecting || busy) return;
+async function findBoard(pick = false) {
+  if (connecting || busy) return null;
   if (!navigator.serial || !navigator.usb) return log('This browser cannot talk to boards: open this page in Chrome or Edge on a computer.', 'e');
   connecting = true;
+  let found = null;
   try {
     const seen = port ? [] : await seenDevices();
     let again = !!port, hit = port ? { port } : seen.length === 1 ? seen[0] : await pickDevice(seen);
     while (hit) {
       const f = await askDevice(hit);
       if (!f) break;
-      hit = await boardFound(f, again);
+      hit = await boardFound(f, again, pick);
+      if (hit?.board) { found = hit; break; }
       if (hit === 'other') { if (port) await serialClose(); again = false; hit = await pickDevice(); }
     }
   } catch (e) { log('find my board: ' + e.message, 'e'); status('not found', 'virhe'); }
@@ -1398,9 +1462,10 @@ async function findBoard() {
     if ($('finddlg').open) $('finddlg').close();
     if ($('status').textContent.startsWith('asking')) status('');
   }
+  return found;
 }
 // The board is found, or one of a few: which, then what to do with it. 'other' when it is not the one meant
-async function boardFound({ boards, id, what }, again) {
+async function boardFound({ boards, id, what }, again, pick) {
   const serial = id?.serial || (target ? await (await import('../swd.js')).deviceSerial(target).catch(() => null) : null);
   const OTHER = { label: 'Not this one', value: 'other' };
   const kept = ident.recall(serial), nameless = serial && !kept?.name;
@@ -1417,6 +1482,11 @@ async function boardFound({ boards, id, what }, again) {
   showDevice(b, id);
   const ask = () => (nameless ? askName(serial, b) : null), known = kept?.name ? `${kept.name} · ` : '';
   localStorage.setItem('craft-ide.board', b);
+  if (pick) {
+    const r = await findStep({ title: `✓ ${known}${boardOf(b).name}`, ask: ask(), text: what, buttons: [OTHER, { label: 'Use this board', value: 'ok', main: true }] });
+    keepName(serial, r); if (id && port) showDevice(b, id);
+    return r.value === 'ok' ? { board: b, serial } : r.value;
+  }
   const has = (x) => projectLayout() && desc.builds.find((y) => y.board === x);
   const name = boardOf(b).name, same = proj && has(b);
   if (same) {
@@ -1429,9 +1499,11 @@ async function boardFound({ boards, id, what }, again) {
   }
   // the project this device was last opened with, before one more demo is made
   const own = kept?.project && kept.project !== proj?.id ? (await pfs.projects()).find((x) => x.id === kept.project) : null;
+  // nothing made here yet: one way on, the demo built and written without a choice to make
+  const first = !proj && !(await pfs.projects()).length;
   const r = await findStep({ title: `✓ ${known}${name}`, ask: ask(),
-    text: id ? what : `${what} The demo takes the place of the program on the board.`,
-    buttons: [OTHER,
+    text: id && !first ? what : `${what} The demo takes the place of the program on the board.`,
+    buttons: first ? [OTHER, { label: 'Put the demo on it', value: 'write', main: true }] : [OTHER,
       ...(proj && projectLayout() ? [{ label: `Add it to ${proj.name}`, value: 'build' }] : []),
       ...(id ? [{ label: own ? 'A new demo' : 'Open its demo', value: 'demo', main: !own }] : [{ label: 'Put the demo on it', value: 'write', main: true }]),
       ...(own ? [{ label: `Open ${own.name}`, value: 'own', main: true }] : [])] });
@@ -1450,7 +1522,16 @@ async function boardFound({ boards, id, what }, again) {
     if (serial) ident.remember(serial, { project: p.id });
     if (r.value === 'demo') { status('press Write', 'ok'); return null; }
     $('finddlg').close();
-    if (!(await buildAndWrite())) return null;
+    for (;;) {
+      let why = 'The log says what happened.';
+      if (await buildAndWrite(false, true).catch((e) => { log('write: ' + e.message, 'e'); why = e.message; })) break;
+      if (proj?.id !== p.id) return null;
+      status('not written', 'virhe');
+      const l = await findStep({ title: 'The demo is not on the board yet', text: why, steps: ['Check that the board is plugged in.', 'Press Try again.'],
+        buttons: [QUIT, { label: 'Try again', value: 'again', main: true }] });
+      if (!l.value) return null;
+      $('finddlg').close();
+    }
     // back on USB as a serial port this page has not been allowed yet: the last list
     for (let i = 0; i < 8 && !port; i++) { await wait(250); await autoOpen(); }
     if (!port) {
@@ -1460,15 +1541,16 @@ async function boardFound({ boards, id, what }, again) {
     }
     const now = ident.parseId(lastId);
     if (now) { ident.remember(now.serial, { board: b, project: p.id, id: now }); showDevice(b, now); }
-    if (now && !ident.recall(now.serial).name) {
-      const l = await findStep({ title: '✓ The demo runs', text: 'Its answer is in the serial lines below.', ask: askName(now.serial, b), buttons: [{ label: 'Done', value: 'ok', main: true }] });
+    const unnamed = now && !ident.recall(now.serial).name;
+    if (now && (unnamed || first)) {
+      const l = await findStep({ title: '✓ The demo runs', text: first ? '' : 'Its answer is in the serial lines below.', ask: unnamed ? askName(now.serial, b) : null,
+        steps: first ? ['The board answers in the serial lines below.', 'Change the program: app/main.c, open in the editor.', 'Press Write, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
       keepName(now.serial, l); showDevice(b, now);
     }
   } else return r.value;
   return null;
 }
-$('connect').onclick = findBoard;
-$('wconnect').onclick = findBoard;
+$('connect').onclick = $('wconnect').onclick = () => findBoard();
 
 // ------------------------------------------------------------------ the debug probe
 // The probes in plain words (probes.js): what chip each was found on, what it is, a name of the user's own; the one
