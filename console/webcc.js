@@ -6,13 +6,16 @@
 // device's own build does, and the program is packed the way tools/fwimage.py packs it (an ESP32's as esptool makes
 // its image and fw-esp32/tools/pack.py packs that).
 //
+// A program with a main.rs is Rust: cc/rustc.wasm.gz, on the board's bundle for it (cc/BOARD.rust.pack.gz, made by
+// tools/webrustc/bundle.py).
+//
 // To the page: postMessage({ build: { board, files } }) -> { progress: text } ..., then   (files: { 'main.c': text, … },
 //   or source: main.c's text alone)
 //   { result: { ok, log, times, size, fw, uf2, bin, base, chip } }  (fw, uf2 and bin are Uint8Arrays, missing when it
 //   failed; an STM32's is bin, for DFU at base, an EFR32's bin at base for a debug probe; an nRF52's bin at base and its uf2, or only the bin when
 //   it starts at 0, for a debug probe; an ESP32's fw for ++fw over its serial port, and bin its -full.bin at base,
 //   for its ROM's loader)
-//   postMessage({ example: board }) -> { example: text }   (the board's main.c as the device's build has it)
+//   postMessage({ example: board, rust }) -> { example: text }   (the board's main.c, or main.rs, as the device's build has it)
 //   postMessage({ ls: { board, dir } }) -> { ls: [names, a folder's ending in /] }   (the bundle's files, to read)
 //   postMessage({ cat: { board, path } }) -> { cat: text or null }
 'use strict';
@@ -50,14 +53,14 @@ function normal(path) {
 }
 
 // Runs one tool of the program (clang, ld.lld, llvm-objcopy) to its end: { code, out, err }
-async function run(module, fs, args) {
+async function run(module, fs, args, more = {}) {
   let memory;
   const dv = () => new DataView(memory.buffer), u8 = () => new Uint8Array(memory.buffer);
   const text = (p, n) => new TextDecoder().decode(u8().subarray(p, p + n));
   const dec = [new TextDecoder(), new TextDecoder()], out = ['', ''];
   const fds = new Map([[3, { dir: '/' }]]);
   let next = 4;
-  const env = ['PWD=/'];
+  const env = ['PWD=/', ...Object.entries(more).map(([k, v]) => `${k}=${v}`)];
   const enc = new TextEncoder();
   const strings = (list, ptrs, buf) => {
     let at = buf;
@@ -118,6 +121,23 @@ async function run(module, fs, args) {
       size = Number(size); grow(d.file, size); d.file.size = size; return E.OK;
     },
     fd_filestat_set_times: () => E.OK,
+    // what rustc asks for and clang does not
+    fd_fdstat_set_flags: () => E.OK,
+    fd_sync: () => E.OK,
+    fd_datasync: () => E.OK,
+    fd_advise: () => E.OK,
+    fd_allocate: () => E.OK,
+    fd_tell: (fd, ptr) => { const d = fds.get(fd); if (!d || d.dir) return E.BADF; dv().setBigUint64(ptr, BigInt(d.pos), true); return E.OK; },
+    fd_pwrite: (fd, list, n, off, ptr) => {
+      const d = fds.get(fd); if (!d || d.dir) return E.BADF;
+      let pos = Number(off), put = 0;
+      for (const [p, len] of iovs(list, n)) { grow(d.file, pos + len); d.file.data.set(u8().subarray(p, p + len), pos); pos += len; put += len; }
+      dv().setUint32(ptr, put, true); return E.OK;
+    },
+    fd_renumber: (from, to) => { const d = fds.get(from); if (!d) return E.BADF; fds.delete(from); fds.set(to, d); return E.OK; },
+    path_filestat_set_times: () => E.OK,
+    clock_res_get: (id, ptr) => { dv().setBigUint64(ptr, 1000n, true); return E.OK; },
+    sched_yield: () => E.OK,
     fd_close: (fd) => { if (fd > 2) { if (!fds.has(fd)) return E.BADF; fds.delete(fd); } return E.OK; },
     fd_seek: (fd, off, whence, ptr) => {
       const d = fds.get(fd); if (!d || d.dir) return fd <= 2 ? E.INVAL : E.BADF;
@@ -526,6 +546,41 @@ async function build(module, bundle, files, progress = () => {}, { ram = false }
   return { ok: true, log: logs.join(''), times, size: bin.length, chip: meta.chip, ...packed };
 }
 
+// ---------------------------------------------------------------- a program in Rust
+// files: { 'main.rs': text, 'x.rs': text, … }. rustc compiles main.rs with its modules and links it (it has lld in it)
+// with the board's libraries, which were compiled beforehand (tools/webrustc/bundle.py). A panic ends rustc.wasm where
+// a native one unwinds, so an error in the program ends with a trap: its line is left out of the log.
+async function buildRust(module, bundle, files, progress = () => {}) {
+  const { meta, fs } = bundle, times = {}, enc = new TextEncoder();
+  for (const p of [...fs.files.keys()]) if (p.startsWith('/work/') || p.startsWith('/out/')) fs.files.delete(p);
+  for (const d of ['/work', '/out', '/tmp']) fs.dirs.add(d);
+  for (const [name, text] of Object.entries(files)) {
+    const path = normal('/work/' + name);
+    if (!path.startsWith('/work/')) return { ok: false, log: `${name}: not a path inside the project\n`, times };
+    fs.put(path, typeof text === 'string' ? enc.encode(text) : text);
+  }
+  if (!fs.files.has('/work/main.rs')) return { ok: false, log: 'no main.rs to build\n', times };
+  let t = performance.now();
+  progress('compiling main.rs…');
+  const r = await run(module, fs, ['rustc', '--sysroot', '/sysroot', '/work/main.rs', '--crate-name', 'main', '--crate-type', 'bin',
+    ...meta.rustflags, '--color', 'never', '-Zunstable-options', '--jobs-backend=1', '--out-dir', '/out'], { RUST_BACKTRACE: '0' });
+  const log = (r.out + r.err).replaceAll('/work/', '').replace(/\n*rustc stopped: unreachable\s*$/, '\n');
+  times.compile = performance.now() - t;
+  const elf = fs.get('/out/main');
+  if (r.code || !elf) return { ok: false, log, times };
+  t = performance.now();
+  const { base, bin } = elfToBin(elf), at = base - XIP, [slot, max] = meta.flash.program;
+  if (at !== slot) throw new Error(`the program starts at 0x${base.toString(16)}, not in its slot`);
+  if (bin.length > max) return { ok: false, log: `${log}error: the program is ${bin.length} bytes, the limit is ${max}\n`, times };
+  // the bootloader; its notes empty (an update that was on trial is over); the program, and what describes it
+  const manifest = await described(bin, meta.version, meta.craftTarget, 'BCMF');
+  const header = await described(bin, meta.version, meta.craftTarget, 'BCFW');
+  const fw = new Uint8Array(96 + bin.length); fw.set(header); fw.set(bin, 96);
+  const u = uf2([[0, fs.get('/boot.bin')], [meta.flash.state[0], new Uint8Array(meta.flash.state[1]).fill(0xff)], [slot, bin], [meta.flash.manifest, manifest]], FAMILY[meta.chip]);
+  times.pack = performance.now() - t;
+  return { ok: true, log, times, size: bin.length, chip: meta.chip, fw, uf2: u };
+}
+
 // ---------------------------------------------------------------- as a worker
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   const modules = new Map();
@@ -552,11 +607,11 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       postMessage({ progress: `loading ${board}'s libraries…` });
       bundles.set(board, unpack(await fetched(`cc/${board}.pack.gz`, board)));
     }
-    const bundle = bundles.get(board), which = bundle.meta.compiler || 'arm';
+    const bundle = bundles.get(board), which = bundle.meta.language === 'rust' ? 'rust' : bundle.meta.compiler || 'arm';
     if (!modules.has(which)) {
       const t = performance.now();
-      postMessage({ progress: `loading the compiler (once, about ${which === 'esp' ? 25 : 20} MB)…` });
-      modules.set(which, await WebAssembly.compile(await fetched(`cc/llvm${which === 'esp' ? '-esp' : ''}.wasm.gz`, 'compiler')));
+      postMessage({ progress: `loading the compiler (once, about ${{ rust: 35, esp: 25 }[which] || 20} MB)…` });
+      modules.set(which, await WebAssembly.compile(await fetched(`cc/${{ rust: 'rustc', esp: 'llvm-esp' }[which] || 'llvm'}.wasm.gz`, 'compiler')));
       if (share) postMessage({ module: [which, modules.get(which)] });
       postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
     }
@@ -566,7 +621,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     try {
       for (const [which, m] of data.modules || []) modules.set(which, m);
       if (data.example) {
-        const { meta, fs } = await ready(data.example, data.share);
+        const { meta, fs } = await ready(data.example + (data.rust ? '.rust' : ''), data.share);
         postMessage({ example: new TextDecoder().decode(fs.get(meta.source)) });
       } else if (data.ls) {
         const { fs } = await ready(data.ls.board, data.share), dir = normal(data.ls.dir || '/');
@@ -575,11 +630,12 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
         const { fs } = await ready(data.cat.board, data.share), b = fs.get(normal(data.cat.path));
         postMessage({ cat: b ? new TextDecoder().decode(b) : null });
       } else if (data.build) {
-        const bundle = await ready(data.build.board, data.share);
-        const r = await build(bundle.module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }), { ram: data.build.ram });
+        const rust = typeof data.build.files === 'object' && 'main.rs' in data.build.files;
+        const bundle = await ready(data.build.board + (rust ? '.rust' : ''), data.share);
+        const r = rust ? await buildRust(bundle.module, bundle, data.build.files, (text) => postMessage({ progress: text })) : await build(bundle.module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }), { ram: data.build.ram });
         postMessage({ result: r }, [r.fw, r.uf2, r.bin].filter(Boolean).map((b) => b.buffer));
       }
     } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }
   };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { run, unpack, gunzip, build, elfToBin, pack, espImage, Files };
+if (typeof module !== 'undefined' && module.exports) module.exports = { run, unpack, gunzip, build, buildRust, elfToBin, pack, espImage, Files };

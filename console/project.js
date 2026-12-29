@@ -4,7 +4,8 @@
 // The layout of a project: one program, built for one or more pieces of hardware.
 //
 //   craft.toml                 the project: [project] name, version, what it is
-//   app/                       the program, the same on every build (main.c, more .c and .h, folders)
+//   app/                       the program, the same on every build (main.c, more .c and .h, folders; or, in Rust,
+//                              main.rs and its modules)
 //   lib/                       drivers and other code, kept by their path (#include "lib/sht4x.h")
 //   modules/<id>/module.toml   the project's own modules and boards, read before ModuleCraft's
 //   builds/<build>/build.toml  one way to make the device: board = "pico_w"
@@ -28,7 +29,9 @@ export const CRAFT = 'craft.toml';
 export const buildDir = (id) => `builds/${id}/`;
 export const buildFile = (id) => `builds/${id}/build.toml`;
 export const wiringFile = (id) => `builds/${id}/wiring.toml`;
-const SOURCE = /\.(c|h)$/i;
+const SOURCE = /\.(c|h)$/i, RUST = /\.rs$/i;
+// The language of a project: Rust when its program is a main.rs
+export const isRust = (list) => list.includes('app/main.rs');
 
 export function craftToml({ name, version = '0.1.0', what = '' }) {
   return `# The project: one program (app/), built for each piece of hardware in builds/\n[project]\nname = ${q(name)}\nversion = ${q(version)}\n` +
@@ -72,7 +75,7 @@ export async function describe(p, list, read = (x) => p.read(x)) {
 // edited: Map path -> text of the files open in the editor (changes not saved yet)
 export async function sources(p, list, build, edited = new Map()) {
   const text = async (path) => (edited.has(path) ? edited.get(path) : p.read(path));
-  const all = [...new Set([...list, ...edited.keys()])].filter((x) => SOURCE.test(x));
+  const names = [...new Set([...list, ...edited.keys()])], all = names.filter((x) => (isRust(names) ? RUST : SOURCE).test(x));
   const files = {}, from = {};
   const put = async (name, path) => { files[name] = await text(path); from[name] = path; };
   for (const f of all) if (f.startsWith('app/')) await put(f.slice(4), f);
@@ -83,9 +86,9 @@ export async function sources(p, list, build, edited = new Map()) {
 }
 
 // A new project's files, in the layout
-export function layout(name, board, main, more = {}) {
+export function layout(name, board, main, more = {}, rust = false) {
   const b = buildName(board);
-  const files = { [CRAFT]: craftToml({ name }), 'app/main.c': main, [buildFile(b)]: buildToml({ board }) };
+  const files = { [CRAFT]: craftToml({ name }), [rust ? 'app/main.rs' : 'app/main.c']: main, [buildFile(b)]: buildToml({ board }) };
   for (const [path, t] of Object.entries(more)) files[buildDir(b) + path] = t;   // wiring.toml, board_pins.h
   return { files, build: b };
 }

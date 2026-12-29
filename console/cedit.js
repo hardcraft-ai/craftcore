@@ -8,6 +8,7 @@
 //
 //   const ed = cedit(textarea);       // the textarea keeps working as before: value, events, undo
 //   ed.learn(headerText);              // types, functions, macros and constants of a header
+//   ed.language('rust');              // or 'c': how the text is read from here on
 //   ed.refresh();                      // after something changed the value (setting .value does it by itself)
 
 const CONTROL = new Set(('if else for while do switch case default break continue return goto sizeof typeof ' +
@@ -192,6 +193,36 @@ export function render(text, lib) {
   return h + '\n';
 }
 
+// Rust, coloured by spelling and by what stands beside a name: keywords, types (a capital, or a number's), macros
+// (name!), functions where they are declared and called, members, constants
+const RUST_KW = new Set(('as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod ' +
+  'move mut pub ref return self Self static struct super trait type unsafe use where while').split(' '));
+const RUST_TYPE = /^([iu](8|16|32|64|128|size)|f32|f64|bool|char|str)$/;
+const RUST_LEX = /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*)|(b?r(#*)"[\s\S]*?(?:"\3|$)|b?"(?:\\[\s\S]|[^"\\])*"?|b?'(?:\\(?:x[\da-fA-F]{2}|u\{[\da-fA-F]+\}|.)|[^'\\\n])')|(#!?\[[^\]\n]*\]?|'[a-z_]\w*)|(0[xob][\da-fA-F_]+(?:[iu]\w+)?|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?(?:[iuf]\w+)?)|([A-Za-z_]\w*)|(\s+)|([\s\S])/g;
+export function renderRust(text) {
+  let h = '', before = '', word = '';
+  for (const m of text.matchAll(RUST_LEX)) {
+    const s = m[0], rest = text.slice(m.index + s.length, m.index + s.length + 3);
+    let c = m[1] ? 'com' : m[2] ? 'str' : m[4] ? 'pp' : m[5] ? 'num' : '';
+    if (m[6]) {
+      if (s === 'true' || s === 'false') c = 'num';
+      else if (RUST_KW.has(s)) c = 'kw';
+      else if (RUST_TYPE.test(s)) c = 'typ';
+      else if (word === 'fn') c = 'fn def';
+      else if (/^![^=]/.test(rest)) c = 'mac';
+      else if (isCaps(s)) c = 'mac';
+      else if (/^[A-Z]/.test(s)) c = 'typ';
+      else if (/^(\(|::<)/.test(rest)) c = 'call';
+      else if (before === '.') c = 'mem';
+      else c = 'loc';
+      word = s;
+    }
+    if (!m[7]) before = s;
+    h += c ? `<span class="c-${c.replace(' ', ' c-')}">${esc(s)}</span>` : esc(s);
+  }
+  return h + '\n';
+}
+
 // options.gutter: line numbers beside the text, and marks on lines (marks()), for the IDE
 export function cedit(area, options = {}) {
   const lib = { types: new Set(), funcs: new Set(), macros: new Set(), consts: new Set(), globals: new Set(), bodies: [] };
@@ -214,10 +245,10 @@ export function cedit(area, options = {}) {
     const cs = getComputedStyle(area);
     return { lh: parseFloat(cs.lineHeight) || 20, top: parseFloat(cs.paddingTop) || 0 };
   };
-  let queued = false, lines = 0;
+  let queued = false, lines = 0, language = 'c';
   const draw = () => {
     queued = false;
-    pre.innerHTML = render(area.value, lib);
+    pre.innerHTML = language === 'rust' ? renderRust(area.value) : render(area.value, lib);
     if (gutter) {
       const n = area.value.split('\n').length;
       if (n !== lines || gutter.dataset.m !== String(marked.length)) {
@@ -253,6 +284,7 @@ export function cedit(area, options = {}) {
   refresh();
   return {
     refresh,
+    language(l) { if (l !== language) { language = l; refresh(); } },
     learn(text) {
       const k = study(lex(text));
       for (const key of ['types', 'funcs', 'macros', 'consts']) for (const x of k[key]) lib[key].add(x);

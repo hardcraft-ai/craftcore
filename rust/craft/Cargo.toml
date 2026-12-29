@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "craft"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+description = "A Hardcraft device in a few lines of Rust: craftcore, the board and its USB port, ready to use"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# The board, one of them
+pico = []
+tiny2040 = []
+
+[dependencies]
+craftcore = { path = "../craftcore" }
+craftcore-boot = { path = "../craftcore-boot" }
+# No embassy-executor: its tasks are made by procedural macros, which the browser's compiler does not have. A program's
+# futures run side by side in one (craft::join), and their timers wait in a queue of its own
+embassy-rp = { version = "0.10", default-features = false, features = ["rp2040", "rt", "unstable-pac", "time-driver", "critical-section-impl", "boot2-none", "rom-func-cache", "rom-v2-intrinsics"] }
+embassy-usb = { version = "0.6", default-features = false }
+embassy-time = { version = "0.5", features = ["generic-queue-32"] }
+embassy-futures = "0.1"
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+panic = "abort"
