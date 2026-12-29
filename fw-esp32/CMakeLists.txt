@@ -5,6 +5,7 @@ idf_component_register(
     INCLUDE_DIRS ../common
     PRIV_INCLUDE_DIRS src
     PRIV_REQUIRES app_update bootloader_support bt esp_adc esp_driver_gpio esp_driver_gptimer esp_driver_ledc esp_driver_spi
+        esp_driver_tsens
         esp_driver_uart esp_driver_usb_serial_jtag esp_event esp_hw_support esp_netif esp_partition esp_system esp_timer
         esp_wifi lwip mbedtls nvs_flash)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE

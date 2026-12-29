@@ -67,6 +67,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_g071rb` | its name in `++fw`; another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | `stm32g071rb` | the only one so far |
 | `CRAFT_LED` | `PA5` | the LED's pin, `PA5-` for one that lights low, empty for none |
+| `CRAFT_BUTTON` | `PC13-` | the button's pin for `craft_button()`, with `-` for one that is low when pressed, empty for none |
 | `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
 | `CRAFT_UART` | `PA2,PA3` | TX and RX pins, on one UART |
 

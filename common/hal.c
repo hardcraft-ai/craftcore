@@ -426,9 +426,30 @@ bool craft_pwm(int pin, uint32_t hz, uint32_t duty) {
     return true;
 }
 
+// ---- the board's button: CRAFT_BUTTON is its pin's name, with CRAFT_BUTTON_LOW where pressing it connects it to ground
+
+int craft_button(void) {
+#ifdef CRAFT_BUTTON
+#ifndef CRAFT_BUTTON_LOW
+#define CRAFT_BUTTON_LOW 0
+#endif
+    static int pin = -2;
+    if (pin == -2) {
+        pin = craft_pin(CRAFT_BUTTON);
+        if (pin >= 0) craft_pin_mode(pin, CRAFT_BUTTON_LOW ? CRAFT_PIN_UP : CRAFT_PIN_DOWN);
+        craft_wait_us(50);                  // the pull takes a moment
+    }
+    return pin < 0 ? -1 : craft_pin_read(pin) != CRAFT_BUTTON_LOW;
+#else
+    return -1;
+#endif
+}
+
 // ---- for a chip without the part
 
 #define WEAK __attribute__((weak))
+WEAK bool craft_temperature(int *tenths) { (void)tenths; return false; }
+WEAK int craft_supply(void) { return -1; }
 WEAK int craft_hal_adc(int pin) { (void)pin; return -1; }
 WEAK bool craft_hal_pwm(int pin, uint32_t hz, uint32_t duty) { (void)pin; (void)hz; (void)duty; return false; }
 WEAK int craft_hal_uart_open(int tx, int rx, uint32_t baud) { (void)tx; (void)rx; (void)baud; return -1; }

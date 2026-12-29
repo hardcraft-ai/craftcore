@@ -11,6 +11,7 @@
 #
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default max32657)
 #   CRAFT_LED     the LED's pin, e.g. P0.13, or P0.13- for one that lights when the pin is low; empty for none
+#   CRAFT_BUTTON  the button's pin, e.g. P0.12, or P0.12- for one that is low when pressed; empty for none
 #   CRAFT_UART    the UART's TX and RX pins (the chip has them on P0.9,P0.5)
 #   CRAFT_LOG     ON (the default) for the log of events (++log): the newest 64, over a restart but not a power cut
 #
@@ -21,6 +22,7 @@ set(CRAFTCORE_MAX32 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "max32657" CACHE STRING "board name for ++fw and ++id")
 set(CRAFT_LED "P0.13" CACHE STRING "LED pin (P0.13, or P0.13- when it lights low); empty for none")
+set(CRAFT_BUTTON "P0.12-" CACHE STRING "Button pin (P0.12, or P0.12- when it is low pressed); empty for none")
 set(CRAFT_UART "P0.9,P0.5" CACHE STRING "UART TX,RX pins")
 option(CRAFT_LOG "The log of events in RAM (++log)" ON)
 
@@ -90,6 +92,13 @@ function(craft_firmware TARGET)
     endif()
 
     set(PIN_DEFS "")
+    if(CRAFT_BUTTON)
+        string(REGEX REPLACE "-$" "" BUTTON ${CRAFT_BUTTON})
+        list(APPEND PIN_DEFS CRAFT_BUTTON="${BUTTON}")
+        if(CRAFT_BUTTON MATCHES "-$")
+            list(APPEND PIN_DEFS CRAFT_BUTTON_LOW=1)
+        endif()
+    endif()
     if(CRAFT_LED)
         if(NOT CRAFT_LED MATCHES "^P0\\.([0-9]+)(-?)$")
             message(FATAL_ERROR "CRAFT_LED ${CRAFT_LED}: a pin like P0.13, or P0.13- when it lights low")

@@ -31,7 +31,8 @@ ninja -C build
 - `hello.fw` is the program alone, for updates: `python3 fw-pico/tools/update.py PORT build/hello.fw`, or **Update** in
   the console.
 
-A device of your own: copy `examples/hello-esp32` and point its CMakeLists.txt at craftcore; what may be set is at the
+A device of your own: copy `examples/hello-esp32`, point its CMakeLists.txt at craftcore and `main/CMakeLists.txt` at
+your program; what may be set is at the
 top of [craftcore.cmake](craftcore.cmake).
 
 ## Updates

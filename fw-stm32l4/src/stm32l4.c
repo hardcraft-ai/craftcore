@@ -5,6 +5,7 @@
 // Everything runs at 80 MHz from a PLL on the chip's 16 MHz oscillator, and USB from its 48 MHz one, kept on the host's
 // frames: no crystal is needed. The watchdog runs from the start and is fed in craft_poll(): a device that stops
 // calling it restarts in four seconds.
+#include <stdlib.h>
 #include <string.h>
 
 #include "craft.h"
@@ -150,7 +151,12 @@ static void reply_out(void) {                                       // the reply
 
 const char craft_platform_help[] =
     "++dfu (restart into the chip's USB DFU bootloader)  "
-    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  "
+    "++sleep MS [deep] (common/sleep.h, tried)  ";
+
+// ++sleep: asked for here, done in craft_poll(), as a program sleeps from its main loop
+static uint32_t sleep_for;
+static bool sleep_deep;
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -180,6 +186,20 @@ bool craft_platform_command(const char *line, bool trusted) {
         __disable_irq();
         if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
         for (;;) {}
+    }
+    if (craft_is_cmd(line, "sleep", &a)) {
+        // for tests of the sleep: with the USB port gone, as a computer on it would keep the device awake
+        char *end = NULL;
+        const uint32_t n = a ? (uint32_t)strtoul(a, &end, 10) : 0;
+        if (!trusted) {
+            craft_reply("error: only over the serial port\n");
+            return true;
+        }
+        if (!n || (*end && strcmp(end, " deep"))) { craft_reply("error: ++sleep MS [deep]\n"); return true; }
+        sleep_for = n;
+        sleep_deep = *end;
+        craft_reply_int((int)n);
+        return true;
     }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");
@@ -220,4 +240,13 @@ void craft_poll(void) {
     usb_poll();
     for (int n; (n = usb_read(b, sizeof b)) > 0;)
         for (int i = 0; i < n; i++) craft_feed(&link, b[i]);
+    if (sleep_for) {
+        const uint32_t n = sleep_for;
+        sleep_for = 0;
+        reply_out();
+        const bool usb = usb_down();
+        if (sleep_deep) craft_sleep_deep(n);
+        craft_sleep(n);
+        if (usb) usb_init();
+    }
 }

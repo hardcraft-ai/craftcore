@@ -24,6 +24,14 @@ typedef struct {
     const char *help;       // the device's own commands for ++help: text ending in "\n"
 } craft_device_t;
 
+// The start of a program, the same on every chip: CRAFT_MAIN { craft_init(&device); for (;;) craft_poll(); }
+// ESP-IDF calls app_main(), the others main().
+#ifdef ESP_PLATFORM
+#define CRAFT_MAIN void app_main(void)
+#else
+#define CRAFT_MAIN int main(void)
+#endif
+
 void craft_init(const craft_device_t *device);
 void craft_poll(void);
 const craft_device_t *craft_device(void);

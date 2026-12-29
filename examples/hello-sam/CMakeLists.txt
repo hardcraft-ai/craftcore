@@ -9,10 +9,5 @@ set(CRAFTCORE_PATH ${CMAKE_CURRENT_LIST_DIR}/../.. CACHE PATH "craftcore")
 set(HELLO_VERSION "0.1.1" CACHE STRING "Firmware version")
 include(${CRAFTCORE_PATH}/fw-sam/craftcore.cmake)
 
-add_executable(hello main.c)
+add_executable(hello ../hello/main.c)          # the same program for every board
 craft_firmware(hello VERSION ${HELLO_VERSION})
-set(HELLO_BUTTON PA15)                       # the board's button
-if(CRAFT_BOARD STREQUAL "pic32cm_cnano")
-    set(HELLO_BUTTON PA22)
-endif()
-target_compile_definitions(hello PRIVATE HELLO_BUTTON="${HELLO_BUTTON}")

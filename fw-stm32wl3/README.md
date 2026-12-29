@@ -60,6 +60,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_wl33cc1` | its name in `++fw`; another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | `stm32wl33cc` | the only one so far |
 | `CRAFT_LED` | `PB4-` | the LED's pin, `-` for one that lights low, empty for none |
+| `CRAFT_BUTTON` | `PA0-` | the button's pin for `craft_button()`, with `-` for one that is low when pressed, empty for none |
 | `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
 | `CRAFT_UART` | `PA1,PA15` | TX and RX pins of USART1 |
 

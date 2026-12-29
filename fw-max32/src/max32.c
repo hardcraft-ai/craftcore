@@ -6,6 +6,8 @@
 // 8N1) takes received bytes into a ring in its interrupt, so that a long reply sent meanwhile loses none. The
 // watchdog runs from the start and is fed in craft_poll(): a device that stops calling it restarts in some five
 // seconds.
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "craft.h"
@@ -259,7 +261,20 @@ void craft_platform_reboot(void) {
 }
 
 const char craft_platform_help[] =
-    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  "
+    "++flash [ADDR] (32 bytes of it)  ";
+
+static void flash_say(const char *a) {
+    const uint32_t at = a ? (uint32_t)strtoul(a, NULL, 16) : MAX32_FLASH;
+    uint8_t d[32];
+    char b[16 + 2 * sizeof d + 24];
+    const int blank = max32_flash_read(at, d, sizeof d);
+    if (blank < 0) { craft_reply("error: not readable flash (it is 11000000..110fffff)\n"); return; }
+    int n = snprintf(b, sizeof b, "%08lx ", (unsigned long)at);
+    for (size_t i = 0; i < sizeof d; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%02x", d[i]);
+    snprintf(b + n, sizeof b - (size_t)n, " blank %d\n", blank);
+    craft_reply(b);
+}
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
@@ -277,6 +292,11 @@ bool craft_platform_command(const char *line, bool trusted) {
         __disable_irq();
         if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
         for (;;) {}
+    }
+    if (craft_is_cmd(line, "flash", &a)) {
+        if (!trusted) { craft_reply("error: over the serial port only\n"); return true; }
+        flash_say(a);
+        return true;
     }
     if (craft_is_cmd(line, "wifi", &a)) {
         craft_reply("no Wi-Fi on this board\n");

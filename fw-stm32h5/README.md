@@ -57,6 +57,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_h563zi` | its name in `++fw`; another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | `stm32h563z` | the only one so far |
 | `CRAFT_LED` | `PB0` | the LED's pin, `PB0-` for one that lights low, empty for none |
+| `CRAFT_BUTTON` | `PC13` | the button's pin for `craft_button()`, with `-` for one that is low when pressed, empty for none |
 | `CRAFT_NET` | `OFF` | the network on the board's Ethernet, with lwIP |
 | `CRAFT_UART` | `PD8,PD9` | TX and RX pins, on one UART |
 

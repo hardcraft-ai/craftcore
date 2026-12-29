@@ -1,9 +1,7 @@
 # hello for an nRF52840
 
-[main.c](main.c): a Seeed XIAO nRF52840 (or another nRF52840 board with the Adafruit UF2 bootloader), to try
-craftcore with. Besides craftcore's own commands (`++id`, `++ver`, `++led`, `++uf2`) it has `++blink`, `++temp` (the
-chip's own sensor), `++vdd`, `++pin P0.13 [0|1|in|up|down]` and `++watch`; any other line is answered with
-"hello, " and the line.
+[The same program](../hello) as on every other board, for a Seeed XIAO nRF52840 (or another nRF52840 board with the
+Adafruit UF2 bootloader), and for Nordic's nRF52 DK and nRF5340 DK, to try craftcore with.
 
 ```sh
 cmake -S examples/hello-nrf52 -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/fw-nrf52/toolchain.cmake

@@ -67,6 +67,7 @@ ninja -C build          # build/hello.bin and build/hello.hex
 | `CRAFT_BOARD` | `nucleo_wba55cg` | its name in `++fw`; another name is a board of your own |
 | `CRAFT_CHIP` | `stm32wba55cg` | the only one so far |
 | `CRAFT_LED` | `PB4-` | the LED's pin (LD1, blue, lights low), empty for none |
+| `CRAFT_BUTTON` | `PC13-` | the button's pin for `craft_button()`, with `-` for one that is low when pressed, empty for none |
 | `CRAFT_LOG` | `flash` | where the log of events is: `flash`, `ram` or `off` |
 | `CRAFT_UART` | `PB12,PA8` | TX and RX pins, on one UART |
 | `CRAFT_RADIO154` | `OFF` | `++radio`, with ST's link layer library (ST's licence) |

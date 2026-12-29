@@ -74,6 +74,12 @@ int craft_adc(int pin);                     // millivolts, or -1: the pin has no
 // latest asked counts for all. craft_pin_give(), or hz 0, ends it.
 bool craft_pwm(int pin, uint32_t hz, uint32_t duty);
 
+// ---- what the board has of its own, with nothing wired to it. Not every chip and board has each: the answer says so.
+
+bool craft_temperature(int *tenths);        // the chip's, in tenths of a degree Celsius: some degrees above the room's
+int craft_supply(void);                     // the supply the chip measures, in millivolts, or -1
+int craft_button(void);                     // the board's button (CRAFT_BUTTON in the build): 1 while pressed, 0, or -1: none
+
 // ---- between hal.c, the module loader and the platforms
 
 extern uint8_t craft_hal_owner;             // on whose behalf things are taken now: 0 the program, n module slot n - 1

@@ -29,5 +29,4 @@ target_compile_definitions(hello PRIVATE
     CYW43_HOST_NAME="hello"
 )
 target_compile_options(hello PRIVATE -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(hello hardware_adc pico_bootrom)
 craft_firmware(hello VERSION ${HELLO_VERSION})

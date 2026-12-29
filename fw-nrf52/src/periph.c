@@ -3,6 +3,10 @@
 // and the UART where the line protocol does not have it (an nRF52832 has only that one). All but the ADC take any pins.
 #include "hal.h"
 #include "nrf52.h"
+#if CRAFT_BLE
+#include "nrf_sdm.h"
+#include "nrf_soc.h"
+#endif
 
 #define ANY_PIN(p) ((p) < 0 ? 0xffffffffu : (uint32_t)(p))      // in a PSEL register
 
@@ -31,21 +35,14 @@ void TIMER1_IRQHandler(void) {
 
 // ---- the ADC: AIN0 to AIN7, 0 to 3.6 V against the chip's own reference
 
-int craft_hal_adc(int pin) {
-#ifdef NRF5340_XXAA_APPLICATION
-    static const int8_t ain[] = { 4, 5, 6, 7, 25, 26, 27, 28 };
-#else
-    static const int8_t ain[] = { 2, 3, 4, 5, 28, 29, 30, 31 };
-#endif
+static int adc_take(uint32_t input) {
     static volatile int16_t v;                          // written by the ADC itself
-    int ch = 0, sum = 0;
-    while (ch < 8 && ain[ch] != pin) ch++;
-    if (ch == 8) return -1;
+    int sum = 0;
     NRF_SAADC->RESOLUTION = SAADC_RESOLUTION_VAL_12bit;
     NRF_SAADC->OVERSAMPLE = 0;
     NRF_SAADC->SAMPLERATE = 0;
     NRF_SAADC->CH[0].PSELN = 0;
-    NRF_SAADC->CH[0].PSELP = (uint32_t)ch + 1;
+    NRF_SAADC->CH[0].PSELP = input;
     NRF_SAADC->CH[0].CONFIG = SAADC_CH_CONFIG_GAIN_Gain1_6 << SAADC_CH_CONFIG_GAIN_Pos
                             | SAADC_CH_CONFIG_TACQ_40us << SAADC_CH_CONFIG_TACQ_Pos;   // 0.6 V inside, against ground
     NRF_SAADC->RESULT.PTR = (uint32_t)&v;
@@ -67,6 +64,43 @@ int craft_hal_adc(int pin) {
     NRF_SAADC->ENABLE = 0;
     return sum < 0 ? 0 : sum * 3600 / (8 * 4096);
 }
+
+int craft_hal_adc(int pin) {
+#ifdef NRF5340_XXAA_APPLICATION
+    static const int8_t ain[] = { 4, 5, 6, 7, 25, 26, 27, 28 };
+#else
+    static const int8_t ain[] = { 2, 3, 4, 5, 28, 29, 30, 31 };
+#endif
+    int ch = 0;
+    while (ch < 8 && ain[ch] != pin) ch++;
+    return ch == 8 ? -1 : adc_take((uint32_t)ch + 1);
+}
+
+int craft_supply(void) { return adc_take(SAADC_CH_PSELP_PSELP_VDD); }
+
+// The temperature, in quarters of a degree. With Bluetooth on, the SoftDevice owns the sensor and reads it for the program.
+// An nRF5340 has it on the network core.
+#ifdef NRF_TEMP
+bool craft_temperature(int *tenths) {
+#if CRAFT_BLE
+    uint8_t on = 0;
+    int32_t q;
+    sd_softdevice_is_enabled(&on);
+    if (on) {
+        if (sd_temp_get(&q) != NRF_SUCCESS) return false;
+        *tenths = (int)q * 10 / 4;
+        return true;
+    }
+#endif
+    NRF_TEMP->EVENTS_DATARDY = 0;
+    NRF_TEMP->TASKS_START = 1;
+    while (!NRF_TEMP->EVENTS_DATARDY) {}
+    NRF_TEMP->EVENTS_DATARDY = 0;
+    *tenths = (int)(int32_t)NRF_TEMP->TEMP * 10 / 4;
+    NRF_TEMP->TASKS_STOP = 1;
+    return true;
+}
+#endif
 
 // ---- PWM
 

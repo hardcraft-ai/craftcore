@@ -1,6 +1,9 @@
-# hello: a Pico to try
+# hello: a board to try
 
-The smallest device built on craftcore, made to be tried from a browser with nothing installed:
+The smallest device built on craftcore. [main.c](main.c) is one program for every board: the chips' differences are in
+[common/hal.h](../../common/hal.h) and in the build. The folders `hello-*` beside this one build the same file for the
+other chips and hold their tests; this one builds it for a Raspberry Pi Pico, to be tried from a browser with nothing
+installed:
 
 1. Hold BOOTSEL on a Raspberry Pi Pico and plug it in; a drive appears.
 2. Drop the `.uf2` for the board on it (from [the console](https://hardcraft-ai.github.io/craftcore/), or built here).
@@ -10,14 +13,19 @@ The smallest device built on craftcore, made to be tried from a browser with not
 | --- | --- |
 | `++blink [ms]` | blinks the LED every ms milliseconds; `0` stops |
 | `++temp` | the chip's own temperature in °C (a few degrees above the room: the chip warms itself) |
-| `++adc N` | the voltage on ADC input N, 0..2 = GP26..GP28; on a Tiny 2040 also 3 = GP29 |
-| `++pin N [0\|1\|in\|up\|down]` | sets GPIO N high or low, or makes it an input with a pull; alone, reads it |
-| `++watch [ms]` | a line `temp 24.6` every ms milliseconds, until `++watch 0` |
+| `++vdd` | the supply voltage, on the chips that measure it (a Pico does not) |
+| `++button` | the board's button, 1 while pressed, on the boards whose button is known (`CRAFT_BUTTON` in the build) |
+| `++pin PIN [0\|1\|in\|up\|down]` | sets a pin high or low, or makes it an input with a pull; alone, reads it |
+| `++adc PIN` | the voltage of a pin with an analog input, in millivolts; on a Pico GP26 to GP28 |
+| `++watch [ms]` | a line of what the board measures (`temp 24.6`, `button 0`) every ms milliseconds, until `++watch 0` |
 | `++note [N [COUNT]]` | an event of its own into the log (`++log`), or COUNT of them numbered from N |
-| `++bootsel` | restarts into the Pico's drive, for the next `.uf2` |
 | any other line | is answered `hello, ` and the line |
 
-And what every craftcore device has: `++id`, `++ver`, `++led`, `++fw`, `++up`, `++rst`, `++help`; on a Pico W and Pico 2 W
+A pin goes by the chip's own name for it: `GP15` on a Pico, `PA5` on an STM32, `P0.13` on an nRF52, `DIO7`, `GPIO5`.
+What a board does not have, it says.
+
+And what every craftcore device has: `++id`, `++ver`, `++led`, `++fw`, `++up`, `++rst`, `++help`; on a Pico `++bootsel`, which restarts it into its drive for the
+next `.uf2`; on a Pico W and Pico 2 W
 also `++wifi` and Bluetooth (the console's **Bluetooth** button).
 
 `++last` says why the board started: power on, the RUN pin, a restart that was asked for (`++rst`, an update, `picotool

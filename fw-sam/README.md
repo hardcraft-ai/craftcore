@@ -38,6 +38,7 @@ ninja -C build          # build/hello.bin and build/hello.hex; for the other boa
 | `CRAFT_BOARD` | `same51_cnano` | or `pic32cm_cnano`; its name in `++fw`. Another name is a board of your own: say the rest |
 | `CRAFT_CHIP` | the board's | `same51j20a` or `pic32cm1216mc00032` |
 | `CRAFT_LED` | the board's, `PA14` or `PA23-` | the LED's pin, `PA14-` for one that lights low, empty for none |
+| `CRAFT_BUTTON` | the board's, `PA15-` or `PA22-` | the button's pin for `craft_button()`, with `-` for one that is low when pressed, empty for none |
 | `CRAFT_UART` | the board's, `PB16,PB17` or `PA00,PA01` | TX and RX pins, on one SERCOM, TX on its pad 0 |
 | `CRAFT_LOG` | `off` | `ram`: the newest 8 starts and events ([common/log.h](../common/log.h)), listed by `++log`; over a restart, not a power cut |
 

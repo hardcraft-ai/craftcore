@@ -158,6 +158,9 @@ int l4_temperature(void) {
     return 300 + (at - 16 * low) * 1000 / (16 * (high - low));
 }
 
+int craft_supply(void) { return l4_supply(); }
+bool craft_temperature(int *tenths) { *tenths = l4_temperature(); return true; }
+
 int craft_hal_adc(int pin) {
     const struct route *const r = l4_route_adc(pin);
     if (!r) return -1;

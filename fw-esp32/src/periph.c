@@ -13,7 +13,28 @@
 #include "hal.h"
 #include "hal/uart_ll.h"
 #include "modes.h"
+#include "soc/soc_caps.h"
 #include "soc/uart_periph.h"
+#if SOC_TEMP_SENSOR_SUPPORTED
+#include "driver/temperature_sensor.h"
+#endif
+
+// ---- the temperature: an ESP32 has no sensor, the later chips have
+
+#if SOC_TEMP_SENSOR_SUPPORTED
+bool craft_temperature(int *tenths) {
+    static temperature_sensor_handle_t t;
+    float c;
+    if (!t) {
+        temperature_sensor_config_t k = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+        if (temperature_sensor_install(&k, &t) != ESP_OK) { t = NULL; return false; }
+        temperature_sensor_enable(t);
+    }
+    if (temperature_sensor_get_celsius(t, &c) != ESP_OK) return false;
+    *tenths = (int)(c * 10);
+    return true;
+}
+#endif
 
 // ---- the alarm of the timers
 

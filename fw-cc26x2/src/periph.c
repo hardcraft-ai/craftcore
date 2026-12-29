@@ -23,6 +23,14 @@ static void clock_on(uint32_t reg, uint32_t bits) {
 }
 static void route(int pin, uint32_t port, uint32_t more) { IOCFG(pin) = port | more; }
 
+// ---- the battery monitor: the temperature in whole degrees, and the supply in 256ths of a volt
+
+bool craft_temperature(int *tenths) {
+    *tenths = (int)((int32_t)(HWREG(AON_BATMON_BASE + AON_BATMON_O_TEMP) << 15) >> 23) * 10;
+    return true;
+}
+int craft_supply(void) { return (int)((HWREG(AON_BATMON_BASE + AON_BATMON_O_BAT) & 0x7ff) * 1000 / 256); }
+
 // ---- the alarm: a timer of 16 bits behind a prescaler of 8
 
 void craft_hal_alarm(uint32_t us) {

@@ -18,6 +18,13 @@
 #define PORT_C 32                                        // PC0's number: A and B come before it
 #define PLACE(pin) ((uint32_t)((pin) >> 4) | (uint32_t)((pin) & 15) << 16)      // in a route register: port, pin
 
+// ---- the temperature: the energy management unit measures it by itself, in quarters of a kelvin
+
+bool craft_temperature(int *tenths) {
+    *tenths = (int)((EMU->TEMP & (_EMU_TEMP_TEMP_MASK | _EMU_TEMP_TEMPLSB_MASK)) * 10 / 4) - 2732;
+    return true;
+}
+
 // ---- the alarm
 
 void craft_hal_alarm(uint32_t us) {
