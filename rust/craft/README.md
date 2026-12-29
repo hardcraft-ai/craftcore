@@ -5,7 +5,9 @@ crate has the rest (craftcore's line protocol on the board's USB port, firmware 
 temperature and pins by the same names on every board). It is what the browser IDE's Rust projects are written against;
 [examples/hello.rs](examples/hello.rs) is the one they start from.
 
-Boards: `pico` (Raspberry Pi Pico) and `tiny2040` (Pimoroni Tiny 2040), as features.
+Boards: `pico` (Raspberry Pi Pico), `pico_w` (Pico W) and `tiny2040` (Pimoroni Tiny 2040), as features. A Pico W's LED is on its
+radio chip, whose firmware (Infineon's, 230 kB) the build fetches and the program carries; Wi-Fi and Bluetooth are not here
+yet.
 
 ```sh
 cargo build --release --example hello --features pico
@@ -18,4 +20,4 @@ BOOTSEL after its third start.
 There are no Embassy tasks here, because `#[task]` is a procedural macro and the browser's compiler has none: a program's
 futures run side by side with `join`.
 
-Tried on an emulated RP2040 (USB port, commands, LED, pins). Not yet on a board.
+Tried on a Tiny 2040, and on an emulated RP2040 (USB port, commands, LED, pins). The Pico W not yet on a board.

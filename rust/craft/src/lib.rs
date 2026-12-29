@@ -37,6 +37,8 @@
 #![allow(async_fn_in_trait)]
 
 mod rp2040;
+#[cfg(feature = "pico_w")]
+mod radio;
 
 pub use core::cell::{Cell, RefCell};
 pub use core::fmt::Write;

@@ -12,6 +12,8 @@ publish = false
 # The board, one of them
 pico = []
 tiny2040 = []
+# Its LED is on the radio chip: the radio's driver comes with it
+pico_w = ["dep:cyw43"]
 
 [dependencies]
 craftcore = { path = "../craftcore" }
@@ -24,6 +26,11 @@ embassy-time = { version = "0.5", features = ["generic-queue-32"] }
 embassy-futures = "0.1"
 cortex-m = "0.7"
 cortex-m-rt = "0.7"
+cyw43 = { version = "0.7", optional = true }
+
+[build-dependencies]
+# SHA-256, for the radio's firmware
+craftcore = { path = "../craftcore" }
 
 [profile.release]
 opt-level = "s"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The boards with an RP2040 and an LED on a pin of its own: a Raspberry Pi Pico, a Pimoroni Tiny 2040.
+//! The boards with an RP2040: a Raspberry Pi Pico, a Pico W, a Pimoroni Tiny 2040.
 use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
 use core::future::Future;
@@ -24,8 +24,8 @@ use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embassy_usb::class::cdc_acm::{self, CdcAcmClass};
 use embassy_usb::Builder;
 
-#[cfg(not(any(feature = "pico", feature = "tiny2040")))]
-compile_error!("choose the board: --features pico or tiny2040");
+#[cfg(not(any(feature = "pico", feature = "pico_w", feature = "tiny2040")))]
+compile_error!("choose the board: --features pico, pico_w or tiny2040");
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => InterruptHandler<USB>;
@@ -34,19 +34,30 @@ bind_interrupts!(struct Irqs {
 /// The board's id, as the console and the IDE have it.
 #[cfg(feature = "tiny2040")]
 pub const BOARD: &str = "tiny2040";
-#[cfg(not(feature = "tiny2040"))]
+#[cfg(feature = "pico_w")]
+pub const BOARD: &str = "pico_w";
+#[cfg(feature = "pico")]
 pub const BOARD: &str = "pico";
 
-/// The LED's pin, and the level that lights it: a Pico's green one, a Tiny 2040's green one of three
+/// The LED's pin, and the level that lights it: a Pico's green one, a Tiny 2040's green one of three. A Pico W's is on
+/// its radio chip
 #[cfg(feature = "tiny2040")]
 const LED: (u8, bool) = (19, false);
-#[cfg(not(feature = "tiny2040"))]
+#[cfg(feature = "pico")]
 const LED: (u8, bool) = (25, true);
+
+/// The pins that are the board's own: the LED, or what goes to the radio chip
+#[cfg(not(feature = "pico_w"))]
+const TAKEN: &[u8] = &[LED.0];
+#[cfg(feature = "pico_w")]
+const TAKEN: &[u8] = &[23, 24, 25, 29];
 
 /// The board's name in an update file: an image built for another board, or by the C craftcore, is refused
 #[cfg(feature = "tiny2040")]
 const TARGET: &str = "tiny2040_rust";
-#[cfg(not(feature = "tiny2040"))]
+#[cfg(feature = "pico_w")]
+const TARGET: &str = "pico_w_rust";
+#[cfg(feature = "pico")]
 const TARGET: &str = "pico_rust";
 
 /// The ids the Pico SDK's own USB serial port has: a computer treats this program's port as it treats that one
@@ -67,19 +78,25 @@ static LED_ON: AtomicBool = AtomicBool::new(false);
 
 /// The board's LED.
 pub fn led(on: bool) {
-    let sio = pac::SIO.gpio_out(0);
-    if on == LED.1 {
-        sio.value_set().write_value(1 << LED.0);
-    } else {
-        sio.value_clr().write_value(1 << LED.0);
+    #[cfg(not(feature = "pico_w"))]
+    {
+        let sio = pac::SIO.gpio_out(0);
+        if on == LED.1 {
+            sio.value_set().write_value(1 << LED.0);
+        } else {
+            sio.value_clr().write_value(1 << LED.0);
+        }
     }
     LED_ON.store(on, Relaxed);
+    #[cfg(feature = "pico_w")]
+    cortex_m::asm::sev(); // the radio's future looks at it on the next round
 }
 
 pub fn led_state() -> bool {
     LED_ON.load(Relaxed)
 }
 
+#[cfg(not(feature = "pico_w"))]
 fn led_init() {
     led(false);
     pac::IO_BANK0.gpio(LED.0 as usize).ctrl().write(|w| w.set_funcsel(5)); // the program's own (SIO)
@@ -111,7 +128,7 @@ pub fn temperature() -> i32 {
 
 fn number(name: &str) -> Option<u8> {
     let n: u8 = name.strip_prefix("GP")?.parse().ok()?;
-    (n < 30 && n != LED.0).then_some(n)
+    (n < 30 && !TAKEN.contains(&n)).then_some(n)
 }
 
 /// A free pin by its name, "GP15", to use as an input or an output.
@@ -229,6 +246,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let dog = RefCell::new(Watchdog::new(p.WATCHDOG));
     dog.borrow_mut().start(DOG);
     let feed = || dog.borrow_mut().feed(DOG);
+    #[cfg(not(feature = "pico_w"))]
     led_init();
 
     // The board's unique id is its flash chip's
@@ -321,6 +339,21 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
             }
         }
     };
+    #[cfg(feature = "pico_w")]
+    let app = embassy_futures::join::join(
+        app,
+        crate::radio::run(
+            crate::radio::Parts {
+                pio: p.PIO0,
+                dma: p.DMA_CH0,
+                power: p.PIN_23,
+                data: p.PIN_24,
+                select: p.PIN_25,
+                clock: p.PIN_29,
+            },
+            led_state,
+        ),
+    );
     join3(usb.run(), lines, app).await;
 }
 
@@ -331,6 +364,8 @@ unsafe impl Sync for Text {}
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    // A restart; the bootloader counts them, and after the third in a row the board waits in BOOTSEL
+    // A restart; the bootloader counts them, and after the third in a row the board waits in BOOTSEL. The watchdog's,
+    // as ++rst: the processor's own would leave USB as it was, and the computer would not see the board go
+    pac::WATCHDOG.ctrl().modify(|w| w.set_trigger(true));
     cortex_m::peripheral::SCB::sys_reset();
 }

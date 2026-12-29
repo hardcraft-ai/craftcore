@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CRAFT = os.path.join(HERE, "../../rust/craft")
 BOARDS = {
     "pico": dict(target="thumbv6m-none-eabi", chip="rp2040", name="pico_rust"),
+    "pico_w": dict(target="thumbv6m-none-eabi", chip="rp2040", name="pico_w_rust"),
     "tiny2040": dict(target="thumbv6m-none-eabi", chip="rp2040", name="tiny2040_rust"),
 }
 
@@ -63,6 +64,8 @@ for line in run.stdout.splitlines():
             for n in os.listdir(p) if f"/{b['target']}/" in p else []:
                 if n in ("link.x", "device.x", "memory.x"):
                     scripts[n] = read(os.path.join(p, n))
+                elif n.startswith("LICENSE"):   # the radio firmware's, which goes where the firmware does
+                    add("/licenses/" + n, read(os.path.join(p, n)))
 assert main and len(scripts) == 3, (main, list(scripts))
 for n, data in scripts.items():
     add("/link/" + n, data)
