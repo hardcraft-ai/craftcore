@@ -345,7 +345,7 @@ function drawTabs() {
     b.onclick = (ev) => { if (ev.target.classList.contains('x')) closeFile(p); else openFile(p); };
     return b;
   });
-  if (proj && (hasWiring() || wiring.CONTROLLER[board])) {
+  if (proj && !inRust() && (hasWiring() || wiring.CONTROLLER[board])) {      // the pins it makes are for C
     const b = document.createElement('button');
     b.className = 'wtab' + (wview ? ' auki' : '');
     b.title = 'How the modules are wired to the board (wiring.toml), drawn';
