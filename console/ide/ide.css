@@ -186,3 +186,9 @@ dialog .huom { margin: 0; color: var(--himmea); font: 12.5px/1.45 var(--mono); w
 #finditems button { text-align: left; padding: 9px 12px; } #finditems small { display: block; margin-top: 2px; font-weight: normal; color: var(--himmea); }
 #findbuttons { flex-wrap: wrap; }
 #projsel, #buildsel { max-width: 190px; }
+#targets { display: flex; flex: none; overflow-x: auto; border-bottom: 1px solid var(--viiva); background: var(--tausta); }
+#targets button { flex: none; border: 0; border-right: 1px solid var(--viiva); border-radius: 0; background: none; padding: 6px 12px; font-size: 12.5px; color: var(--himmea); }
+#targets button::before { content: "○ "; } #targets button.on::before { content: "● "; color: var(--korostus); }
+#targets button.auki { background: var(--pinta); color: var(--teksti); font-weight: 600; box-shadow: inset 0 2px 0 var(--korostus); }
+#targets button.uutta { color: var(--teksti); text-decoration: underline dotted; text-underline-offset: 3px; }
+#targets i { font-style: normal; } #targets .ok { color: var(--korostus); } #targets .virhe { color: var(--virhe); }
