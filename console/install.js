@@ -14,7 +14,7 @@
 //
 //   await install(ctx, result)
 //   ctx = {
-//     log(text, kind),        // kind 'i' a note, 'e' an error
+//     log(text, kind),        // kind 'i' a note, 'e' an error, 'd' a detail of what went well
 //     status(text),           // the short line beside the build buttons
 //     progress(fraction),     // 0..1, or null when done
 //     choose(label),          // show a button with this label; resolves true when clicked, false if given up.
@@ -141,18 +141,16 @@ export async function toBootsel(link) {
 // The page could not reach the board in its loader by itself: say what to do, and wait for the click that lets the
 // browser ask which device
 async function byHand(ctx, sent, { name, loader, hand, label, pick, settle }) {
-  const choose = `click "${label}" and pick ${pick} in the list`;
-  if (sent) ctx.log(`The board is in its ${loader} now. The browser asks once which device this page may use: ${choose}. From then on Build and write goes by itself.`, 'i');
-  else ctx.log(`The ${name} is not connected. If it runs a craftcore program (hello, for one): open its serial port, and Build and write again: it restarts into its ${loader} by itself.\nOtherwise ${hand}. Then ${choose}.`, 'i');
+  ctx.log(sent ? `Press "${label}" and pick ${pick}: the browser asks this once.`
+    : `The ${name} is not connected: ${hand}. Then press "${label}" and pick ${pick}.`, 'i');
   if (!(await ctx.choose(label))) return null;
   try { return await settle(); } catch { return null; }
 }
 
 async function afterWrite(ctx, t0, t1, what) {
-  ctx.log(`${what}, in ${secs(t0)} s`, 'i');
+  ctx.log(`${what}, in ${secs(t0)} s`, 'd');
   ctx.status(`written in ${secs(t0)} s`);
-  if (ctx.link && ctx.link.port && (await ctx.link.reopen(8000))) ctx.log(`running again after ${secs(t1)} s`, 'i');
-  else ctx.log('the board starts with it. Open its serial port to talk to it; from then on Build and write restarts it into its loader by itself', 'i');
+  if (ctx.link && ctx.link.port && (await ctx.link.reopen(8000))) ctx.log(`running again after ${secs(t1)} s`, 'd');
 }
 
 async function installPico(ctx, r) {
@@ -167,7 +165,7 @@ async function installPico(ctx, r) {
   if (!target) {
     target = await byHand(ctx, sent, { name: 'Pico', loader: 'BOOTSEL', label: 'Choose the Pico', pick: '"RP2 Boot"',
       hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice });
-    if (!target) { ctx.status('not written'); ctx.log('Nothing chosen, nothing written. If "RP2 Boot" was not in the list, the Pico is not in BOOTSEL: see above.', 'i'); return false; }
+    if (!target) { ctx.status('not written'); ctx.log('Nothing written. No "RP2 Boot" in the list? The Pico is not in BOOTSEL.', 'i'); return false; }
   }
   if (target.chip !== r.chip) throw new Error(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico, Pico W or Tiny 2040' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
   ctx.status('writing…'); ctx.progress(0);
@@ -194,7 +192,7 @@ async function installStm32(ctx, r) {
       settle: () => navigator.usb.requestDevice({ filters: dfu.FILTERS }) });
     if (!device) {
       ctx.status('not written');
-      ctx.log('Nothing chosen, nothing written. If "STM32 BOOTLOADER" was not in the list, the board is not in DFU mode: see above.' +
+      ctx.log('Nothing written. No "STM32 BOOTLOADER" in the list? The board is not in DFU mode.' +
         (/Windows/.test(navigator.userAgent) ? ' On Windows the DFU device also needs the WinUSB driver, once (Zadig installs it).' : ''), 'i');
       return false;
     }
@@ -225,7 +223,7 @@ async function installNrf52(ctx, r) {
     boot = await byHand(ctx, sent, { name: 'board', loader: 'bootloader', label: 'Choose the bootloader', pick: 'the board (on a XIAO: "XIAO nRF52840")',
       hand: 'press the board\'s reset button twice, quickly: its LED pulses and a drive (XIAO-SENSE, for one) appears',
       settle: () => navigator.serial.requestPort({ filters: nrf.FILTERS }) });
-    if (!boot) { ctx.status('not written'); ctx.log('Nothing chosen, nothing written. If the board was not in the list, it is not in its bootloader: see above.', 'i'); return false; }
+    if (!boot) { ctx.status('not written'); ctx.log('Nothing written. The board not in the list? It is not in its bootloader.', 'i'); return false; }
   }
   ctx.status('writing…'); ctx.progress(0);
   await boot.open({ baudRate: 115200 });
@@ -241,7 +239,7 @@ async function runRam(ctx, r) {
   const t0 = performance.now();
   ctx.status('loading into RAM…');
   await t.runFromRam(r.base, r.bin);
-  ctx.log(`${r.bin.length} bytes in the RAM in ${secs(t0)} s; the program runs. The flash was not touched: a restart brings its program back`, 'i');
+  ctx.log(`${r.bin.length} bytes in the RAM in ${secs(t0)} s; the program runs. The flash was not touched: a restart brings its program back`, 'd');
   return true;
 }
 
@@ -259,7 +257,7 @@ async function installProbe(ctx, r) {
   ctx.status('writing…'); ctx.progress(0);
   const w = await flash.program(t, pieces, { progress: ctx.progress });
   await t.reset();
-  ctx.log(`written: ${w.written} of ${w.pages} pages changed in ${secs(t0)} s; the program runs`, 'i');
+  ctx.log(`written: ${w.written} of ${w.pages} pages changed in ${secs(t0)} s; the program runs`, 'd');
   ctx.status(`written in ${secs(t0)} s`);
   return true;
 }
@@ -292,7 +290,7 @@ export async function fwUpdate(ctx, fw) {
   } finally { if (link.hush) link.hush(false); }
   r = await reply('++fw end', 15000);
   if (r !== 'ok staged') throw new Error(r || 'no answer to ++fw end');
-  ctx.log(`sent ${size} bytes in ${secs(t0)} s; the board restarts with it…`, 'i');
+  ctx.log(`sent ${size} bytes in ${secs(t0)} s; the board restarts with it…`, 'd');
   ctx.status('restarting…'); ctx.progress(null);
   await reply('++fw install', 3000);
   await link.close();
@@ -314,7 +312,7 @@ async function installEsp(ctx, r) {
   if (ctx.link && ctx.link.port && ctx.link.craft) {
     ctx.status('writing…'); ctx.progress(0);
     const w = await fwUpdate(ctx, r.fw);
-    ctx.log(`written and confirmed in ${w.secs} s; the program answered ${w.back} s after the restart`, 'i');
+    ctx.log(`written and confirmed in ${w.secs} s; the program answered ${w.back} s after the restart`, 'd');
     ctx.status(`written in ${w.secs} s`);
     return true;
   }
@@ -325,7 +323,7 @@ async function installEsp(ctx, r) {
   let port = ctx.link && ctx.link.port;
   if (port) await ctx.link.close();
   else {
-    ctx.log('The board is not connected. If it runs a craftcore program (hello, for one): open its serial port, and Build and write again: the program goes over ++fw. Otherwise its ROM\'s loader writes it: click "Choose the ESP32" and pick its serial port (a board without a USB bridge: hold BOOT while you press RESET first).', 'i');
+    ctx.log('The board is not connected: press "Choose the ESP32" and pick its serial port (a board without a USB bridge: hold BOOT while you press RESET first).', 'i');
     if (!(await ctx.choose('Choose the ESP32'))) { ctx.status('not written'); return false; }
     port = await navigator.serial.requestPort({ filters: esp.FILTERS });
   }

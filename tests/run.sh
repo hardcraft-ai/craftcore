@@ -37,3 +37,6 @@ if command -v node >/dev/null; then
 else
     echo "scripts: no node here, the console's scripts were not checked"
 fi
+
+# the console's project layout and device identification
+if command -v node >/dev/null 2>&1; then node tests/console.mjs; fi
