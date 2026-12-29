@@ -72,11 +72,11 @@ export function fromPort(info = {}) {
   return hit ? { usb, what: hit.what, boards: hit.boards } : { usb, what: `a USB serial port (${usb})`, boards: [] };
 }
 
-// "hello-6e7ecb, serial 680947E3CF70, fw-esp32 0.1.0"
+// "hello-6e7ecb, serial 680947E3CF70, fw-esp32 0.1.0 (feather_esp32s3)": the board last, which older programs leave out
 export function parseId(line) {
-  const m = /^\s*([^,\s]+), serial ([0-9A-Fa-f]+), (fw-[a-z0-9]+) (\S+)/.exec(line || '');
+  const m = /^\s*([^,\s]+), serial ([0-9A-Fa-f]+), (fw-[a-z0-9]+) (\S+)(?: \(([\w-]+)\))?/.exec(line || '');
   if (!m) return null;
-  return { name: m[1], app: m[1].replace(/-[0-9a-f]{6}$/, ''), serial: m[2].toUpperCase(), fw: m[3], version: m[4] };
+  return { name: m[1], app: m[1].replace(/-[0-9a-f]{6}$/, ''), serial: m[2].toUpperCase(), fw: m[3], version: m[4], ...(m[5] ? { target: m[5] } : {}) };
 }
 
 // The devices this browser has met: the console's registry (index.html), which both pages keep, so a nickname given on
@@ -144,5 +144,7 @@ export function identify({ usb = null, id = null, boards = null } = {}) {
   if (id) narrow(FW[id.fw], `${id.app} ${id.version} on ${id.fw} answered`);
   const device = id ? recall(id.serial) : null;
   if (device?.board && (!can || can.includes(device.board))) { can = [device.board]; why.push('known by its serial number'); }
-  return { board: can && can.length === 1 ? can[0] : null, boards: can || [], why, device };
+  // the board its program was made for: most likely this one, though a program for one board may run on another like it
+  const named = !(device?.board) && can?.length > 1 && can.includes(id?.target) ? id.target : null;
+  return { named, board: can && can.length === 1 ? can[0] : null, boards: can || [], why, device };
 }

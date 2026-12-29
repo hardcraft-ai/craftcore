@@ -16,6 +16,11 @@ done
 ${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_FW='"fw-test"' -DCRAFT_VERSION='"1.2.3"' \
     -Icommon tests/line_host.c common/line.c common/id.c -o "$OUT/line"
 "$OUT/line" < tests/line.in > "$OUT/line.c.out"
+# a build for a board says which: ++id and ++ver end with it
+${CC:-cc} -std=gnu11 -Wall -Wextra -g -fsanitize=address,undefined -DCRAFT_FW='"fw-test"' -DCRAFT_VERSION='"1.2.3"' -DCRAFT_TARGET='"tiny2040"' \
+    -Icommon tests/line_host.c common/line.c common/id.c -o "$OUT/line-for"
+printf '++id\n++ver\n' | "$OUT/line-for" > "$OUT/for.out"
+test "$(grep -c 'fw-test 1.2.3 (tiny2040)$' "$OUT/for.out")" = 2 || { cat "$OUT/for.out"; exit 1; }
 if command -v cargo >/dev/null; then
     (cd rust/craftcore && cargo test -q && cargo build -q --example host)
     "${CARGO_TARGET_DIR:-rust/craftcore/target}/debug/examples/host" < tests/line.in > "$OUT/line.rs.out"

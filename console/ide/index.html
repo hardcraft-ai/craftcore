@@ -142,12 +142,12 @@
 <dialog id="newdlg">
   <form method="dialog" id="newform">
     <h3>New project</h3>
-    <fieldset id="newmine" class="omat"><legend>For which board?</legend><div id="newlist"></div></fieldset>
+    <fieldset id="newmine" class="omat"><legend>For which boards?</legend><div id="newlist"></div></fieldset>
     <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
     <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
     <label>Start from <select id="newfrom" title="The board's own example, or a set of modules wired on (its wiring and their pins in board_pins.h)"></select></label>
-    <div class="rivi"><button type="button" id="newcancel">Cancel</button><button value="ok" class="paa">Create</button></div>
+    <div class="rivi"><button type="button" id="newcancel">Cancel</button><button value="ok" class="paa" id="newok">Create</button></div>
   </form>
 </dialog>
 
@@ -590,7 +590,7 @@ async function listProjects(selectId) {
 // for. A build none of them is of goes by its board's name; of two builds for one kind of board, the build's name too.
 const aimKey = () => 'craft-ide.aim.' + proj.id;
 // Known boards taken off this project while another of their kind stays in it
-const outKey = () => 'craft-ide.out.' + proj.id;
+const outKey = (id = proj.id) => 'craft-ide.out.' + id;
 const outs = () => (proj ? JSON.parse(localStorage.getItem(outKey()) || '[]') : []);
 const isOut = (serial) => outs().includes(serial);
 function rejoin(serial) { if (serial && isOut(serial)) localStorage.setItem(outKey(), JSON.stringify(outs().filter((x) => x !== serial))); }
@@ -749,10 +749,12 @@ async function example(b) {
   learnHeaders(b);
   return text || '';
 }
+// What every board of the new project can start from
 function fillFrom() {
-  const b = $('newboard').value;
+  const kinds = newKinds(), was = $('newfrom').value;
   $('newfrom').replaceChildren(new Option("The board's example", ''),
-    ...wiring.TEMPLATES.filter((t) => t.boards.includes(b)).map((t) => new Option(`${t.title}: ${t.what}`, t.id)));
+    ...wiring.TEMPLATES.filter((t) => kinds.length && kinds.every((b) => t.boards.includes(b))).map((t) => new Option(`${t.title}: ${t.what}`, t.id)));
+  if ([...$('newfrom').options].some((o) => o.value === was)) $('newfrom').value = was;
 }
 $('newboard').addEventListener('change', fillFrom);
 // A template's wiring: the board's module, then each module wired on in turn
@@ -764,16 +766,15 @@ async function templateFiles(b, id) {
   if (w.error) throw new Error(w.error);
   return { 'wiring.toml': text, [w.build.pins_header || 'board_pins.h']: w.header };
 }
-// The boards this browser has met come first, by the names on their stickers: the one plugged in, or else the one seen
-// last, is chosen already, and its name is offered for the project. want: { board, serial }, one just found
-// The rows of a dialog that asks for a board; says: what more a row tells of its board
-function myRows(list, group, pick, says = () => '') {
+// The rows of a dialog that asks for boards: those this browser has met, by the names on their stickers, the ones plugged
+// in first. pick: the serials chosen already; type: radio for one, checkbox for many; says: what more a row tells
+function myRows(list, group, pick, { type = 'radio', says = () => '' } = {}) {
   const mine = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), at = ident.parseId(lastId)?.serial;
   const on = (d) => (d.serial === at ? 2 : online.has(d.serial) ? 1 : 0);
   mine.sort((x, y) => on(y) - on(x));
-  const chosen = pick(mine);
+  const chosen = [].concat(pick(mine));
   const row = (value, name, small) => {
-    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: group, value, checked: value === chosen });
+    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type, name: group, value, checked: chosen.includes(value) });
     l.append(i, Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: small }));
     return l;
   };
@@ -782,14 +783,22 @@ function myRows(list, group, pick, says = () => '') {
 }
 const rowOf = (list) => list.querySelector('input:checked')?.value || '';
 let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
+let newTicked = [], newTouched = false;  // the boards ticked, in the order they were; touched: not only the page's own guess
+// A tick for each board the project is for. One is ticked already: the one just found (want: { board, serial }), or the
+// one plugged in, or else the one seen last. The one ticked first gives the project its name, and is the one opened
 function newBoards(want, taken) {
-  const mine = myRows($('newlist'), 'mine', (all) => (want ? want.serial || '' : all[0]?.serial || ''));
+  const mine = myRows($('newlist'), 'mine', (all) => {
+    if (!newTouched) newTicked = [want ? want.serial || '' : all[0]?.serial || ''];
+    else if (want) newTicked = [...new Set([...newTicked, want.serial || ''])];
+    return newTicked;
+  }, { type: 'checkbox' });
   $('newmine').hidden = !mine.length;
   if (want) $('newboard').value = want.board;
   const chosen = () => {
-    const d = mine.find((x) => x.serial === newSerial());
-    $('newboardrow').hidden = !!d;
-    if (d) $('newboard').value = d.board;
+    const on = ticked(), d = on.map((s) => mine.find((x) => x.serial === s)).find(Boolean);
+    $('newboardrow').hidden = !on.includes('');
+    $('newok').disabled = !on.length;
+    if (d && !on.includes('')) $('newboard').value = d.board;
     if ($('newname').value === newNamed) {
       const base = (d?.name || '').replace(/[\/\\:*?"<>|]/g, '-');
       newNamed = base;
@@ -798,17 +807,23 @@ function newBoards(want, taken) {
     }
     fillFrom();
   };
-  $('newlist').onchange = chosen;
+  $('newlist').onchange = () => {
+    const now = [...$('newlist').querySelectorAll('input:checked')].map((i) => i.value);
+    newTicked = [...new Set([...newTicked.filter((s) => now.includes(s)), ...now])]; newTouched = true;
+    chosen();
+  };
   chosen();
 }
-const newSerial = () => rowOf($('newlist'));
+// The serials ticked, '' for a board from the list; with no board met yet there is only the list
+const ticked = () => ($('newmine').hidden ? [''] : newTicked);
+const newKinds = () => [...new Set(ticked().map((s) => (s ? ident.recall(s).board : $('newboard').value)))];
 $('newcancel').onclick = () => $('newdlg').close('');
 $('newfind').onclick = () => $('newdlg').close('find');
 $('buildcancel').onclick = () => $('builddlg').close('');
 $('buildfind').onclick = () => $('builddlg').close('find');
 $('newfind').hidden = $('buildfind').hidden = !navigator.serial || !navigator.usb;
 async function newProject(given = null) {
-  $('newname').value = newNamed = '';
+  $('newname').value = newNamed = ''; newTouched = false;
   const taken = (await pfs.projects()).map((p) => p.name);
   let answer = 'find';
   for (let want = given; answer === 'find';) {
@@ -820,26 +835,26 @@ async function newProject(given = null) {
     if (answer === 'find') want = (await findBoard(true)) || null;
   }
   if (answer !== 'ok') { $('projsel').value = proj ? proj.id : ''; return; }
-  const serial = $('newmine').hidden ? '' : newSerial();
-  const b = $('newboard').value;
+  const serials = ticked().filter(Boolean), kinds = newKinds(), b = kinds[0];
   try {
-    let main = await example(b), more = {};
-    const from = $('newfrom').value;
+    let main = await example(b);
+    const from = $('newfrom').value, name = $('newname').value.trim(), all = {};
     if (from) {
       status('wiring the modules on…');
-      more = await templateFiles(b, from);
       // the example, with the modules' pins at hand
       main = main.replace(/(#include\s+"craft\.h"[^\n]*\n)/, '$1#include "board_pins.h"   // the pins of the modules wired on (made from wiring.toml)\n');
     }
-    const p = await pfs.create($('newname').value, prj.layout($('newname').value.trim(), b, main, more).files);
+    for (const k of kinds) Object.assign(all, prj.layout(name, k, main, from ? await templateFiles(k, from) : {}).files);
+    const p = await pfs.create($('newname').value, all);
+    // a board left without a tick stays out, though another of its kind is in
+    const mine = serials.map((s) => ident.recall(s).board);
+    localStorage.setItem(outKey(p.id), JSON.stringify(ident.devices().filter((d) => mine.includes(d.board) && !serials.includes(d.serial)).map((d) => d.serial)));
     localStorage.setItem('craft-ide.board', b);
-    await useProject(p);
+    await useProject(p, { build: prj.buildName(b) });
     if (proj?.id !== p.id) return;
     if (from) showWiring();
-    if (serial) {
-      ident.remember(serial, { project: p.id });
-      await waitFor(serial);
-    }
+    for (const s of serials) ident.remember(s, { project: p.id });
+    if (serials.length) await waitFor(serials[0]);
   } catch (e) { log('new project: ' + e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 }
 async function openFolder() {
@@ -914,7 +929,7 @@ async function anotherBuild() {
   let answer = 'find', serial = '', b = board;
   for (let want = null; answer === 'find';) {
     const mine = myRows($('buildlist'), 'buildmine', (all) => (want ? want.serial || '' : (all.find((d) => !has(d.board)) || all.find((d) => d.board !== board))?.serial || ''),
-      (d) => (d.board === board && !isOut(d.serial) ? 'open now' : has(d.board) && !isOut(d.serial) ? 'in the project' : ''));
+      { says: (d) => (d.board === board && !isOut(d.serial) ? 'open now' : has(d.board) && !isOut(d.serial) ? 'in the project' : '') });
     $('buildmine').hidden = !mine.length;
     $('buildboard').value = want?.board || board;
     ($('buildlist').onchange = () => { $('buildboardrow').hidden = !!mine.length && !!rowOf($('buildlist')); })();
@@ -1349,10 +1364,12 @@ function listen() {
       try { await p.open({ baudRate: +$('baud').value, bufferSize: 65536 }); } catch { continue; }      // another program holds it
       const w = p.writable.getWriter(), at = { serial, reader: p.readable.getReader(), writer: w, write: probes.writing(p, w), partial: '', craft: false, lastId: null, cmds: [] };
       parked.set(p, at);
+      if (gone.delete(serial)) serLog('✓ the board is back', 'ok', serial);
       pump(p, at.reader);
     }
   })().catch(() => {}).finally(() => { listening = null; }));
 }
+const gone = new Set();      // the serial numbers of boards whose lines ended by themselves (++rst, a cable): told when they are back
 async function pump(p, mine) {
   const dec = new TextDecoder();
   let wrong = '';
@@ -1365,11 +1382,12 @@ async function pump(p, mine) {
     }
   } catch (e) { wrong = e.message; }
   if (reader === mine && !closing) {
-    if (wrong) serLog('serial: ' + wrong, 'e');
-    await serialClose(); serLog('the serial port closed: the board went away', 'i');
+    if (wrong && !/lost/i.test(wrong)) serLog('serial: ' + wrong, 'e');
+    gone.add(ident.parseId(lastId)?.serial || '');
+    await serialClose(); serLog('the board went away', 'i');
   } else if (parked.get(p)?.reader === mine) {
     const { serial } = parked.get(p);
-    await closeParked(p); serLog('the serial port closed: the board went away', 'i', serial);
+    await closeParked(p); gone.add(serial); serLog('the board went away', 'i', serial);
   }
 }
 async function serialOpen(p, bare = false) {
@@ -1431,6 +1449,7 @@ async function greet(id) {
     const f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
     if (f.board) showDevice(f.board, pid);
   }
+  if (port && gone.delete(ident.parseId(lastId)?.serial || '')) serLog('✓ the board is back', 'ok');
   if (craft) {
     serialState(id.split(',')[0], true);
     const got = []; lineTaps.add(got); helping = true; try { await sendRaw('++help', true); await wait(600); } finally { helping = false; lineTaps.delete(got); }
@@ -2030,7 +2049,7 @@ async function pickDevice(seen = []) {
 
 // What the picked device is: { boards, id, what, sure } or null when the user gave up
 async function askDevice(hit) {
-  let id = null, what = '', boards = [];
+  let id = null, what = '', boards = [], named = null;
   if (hit.usb) {
     const l = ident.fromLoader(hit.usb);
     return { boards: boardsOfChip(l.chips), id: null, what: `It is ${l.what}.` };
@@ -2049,7 +2068,7 @@ async function askDevice(hit) {
     const usb = ident.fromPort(port.getInfo());
     id = ident.parseId(lastId);
     const f = ident.identify({ usb, id });
-    boards = f.boards; what = id ? `${id.app} ${id.version} runs on it.` : `It is ${usb?.what || 'a serial port'}.`;
+    boards = f.boards; named = f.named; what = id ? `${id.app} ${id.version} runs on it.` : `It is ${usb?.what || 'a serial port'}.`;
     // an Espressif chip that did not answer: its ROM tells which it is
     if (!id && boards.some((b) => /^esp32/.test(boardOf(b).chip))) {
       const p = port, esp = await import('../esp.js');
@@ -2088,7 +2107,7 @@ async function askDevice(hit) {
       id = ident.parseId(lastId);
     }
   }
-  return { boards, id, what };
+  return { boards, id, what, named };
 }
 
 async function rename(id, b) {
@@ -2140,6 +2159,7 @@ async function findBoard(pick = false) {
       const f = await askDevice(hit);
       if (!f) break;
       hit = await boardFound(f, again, pick);
+      if (hit === 'other' && f.named) hit = await boardFound({ ...f, choose: true }, again, pick);      // its program was another board's
       if (hit?.board) { found = hit; break; }
       if (hit === 'other') { if (port) await serialClose(); again = false; hit = await pickDevice(); }
     }
@@ -2153,11 +2173,11 @@ async function findBoard(pick = false) {
   return found;
 }
 // The board is found, or one of a few: which, then what to do with it. 'other' when it is not the one meant
-async function boardFound({ boards, id, what }, again, pick) {
+async function boardFound({ boards, id, what, named = null, choose = false }, again, pick) {
   const serial = id?.serial || (target ? await (await import('../swd.js')).deviceSerial(target).catch(() => null) : null);
   const OTHER = { label: 'Not this one', value: 'other' };
   const kept = ident.recall(serial), nameless = serial && !kept?.name;
-  let b = kept && boards.includes(kept.board) ? kept.board : boards.length === 1 ? boards[0] : null;
+  let b = choose ? null : kept && boards.includes(kept.board) ? kept.board : boards.length === 1 ? boards[0] : boards.includes(named) ? named : null;
   if (!b) {
     const list = boards.length ? boards : BOARDS.map((x) => x.id);
     const r = await findStep({ title: boards.length ? 'Which one is it?' : 'I do not know this one',

@@ -8,7 +8,8 @@
 #include "platform.h"
 
 int id_line(char *buf, size_t n) {
-    return snprintf(buf, n, "%s, serial %s, " CRAFT_FW " " CRAFT_VERSION "\n", id_name(), id_serial());
+    const int len = snprintf(buf, n, "%s, serial %s, " CRAFT_FW " " CRAFT_VERSION CRAFT_FOR "\n", id_name(), id_serial());
+    return len < (int)n ? len : (int)n - 1;       // what is in buf: it is sent as it is
 }
 
 // The chip's unique id; at most 16 bytes are used
@@ -42,4 +43,12 @@ const char *id_ble_name(void) {
     static char name[32];
     if (!name[0]) snprintf(name, sizeof name, "%.20s-%06x", craft_device()->title, digits());
     return name;
+}
+
+const char *craft_board(void) {
+#ifdef CRAFT_TARGET
+    return CRAFT_TARGET;
+#else
+    return "";
+#endif
 }

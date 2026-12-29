@@ -42,12 +42,12 @@ bool craft_is_cmd(const char *line, const char *name, const char **arg) {
 
 static void command(const char *line) {
     const char *a;
-    char b[96];
+    char b[ID_LINE_MAX];
     if (craft_is_cmd(line, "id", &a)) {
         id_line(b, sizeof b);
         craft_reply(b);
     } else if (craft_is_cmd(line, "ver", &a)) {
-        snprintf(b, sizeof b, "%s, " CRAFT_FW " " CRAFT_VERSION "\n", dev->what);
+        snprintf(b, sizeof b, "%s, " CRAFT_FW " " CRAFT_VERSION CRAFT_FOR "\n", dev->what);
         craft_reply(b);
     } else if (craft_is_cmd(line, "fw", &a)) {
         fw_command(a, trusted, craft_reply);

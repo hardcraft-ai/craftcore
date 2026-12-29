@@ -99,6 +99,15 @@ await test('a board is found from its port and its answer', async () => {
   assert.equal(ident.identify({ usb: pico, id }).board, null);
   ident.remember(id.serial, { board: 'pico_w' });
   assert.equal(ident.identify({ usb: pico, id }).board, 'pico_w');
+  // a program that says which board it was made for: that one is named, and the others stay possible
+  const tiny = ident.parseId('hello-cc33dd, serial E661000000000001, fw-pico 0.2.0 (tiny2040)');
+  assert.equal(tiny.version, '0.2.0'); assert.equal(tiny.target, 'tiny2040');
+  const guess = ident.identify({ usb: pico, id: tiny });
+  assert.equal(guess.named, 'tiny2040'); assert.equal(guess.board, null); assert.equal(guess.boards.length, 5);
+  // the user's own word goes before the program's
+  assert.equal(ident.identify({ usb: pico, id: { ...id, target: 'pico' } }).board, 'pico_w');
+  assert.equal(ident.identify({ usb: pico, id: { ...id, target: 'pico' } }).named, null);
+  assert.equal(ident.identify({ usb: pico, id: { ...tiny, target: 'esp32' } }).named, null);
   // a port the page does not know: no guess
   const odd = ident.fromPort({ usbVendorId: 0x1234, usbProductId: 1 });
   assert.equal(ident.identify({ usb: odd }).board, null);

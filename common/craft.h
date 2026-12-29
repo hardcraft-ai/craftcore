@@ -52,6 +52,9 @@ void craft_send(craft_link_t link, const char *text);
 // nothing on a board without one.
 void craft_led(bool on);
 bool craft_led_state(void);
+
+// The board the program was built for, as in ++id: "pico_w". Empty when the build did not say
+const char *craft_board(void);
 // Milliseconds since the start (wraps after 49 days: compare differences, not times)
 uint32_t craft_ms(void);
 // Does `line` start with the word `name`? *arg is set to what follows it, or NULL.

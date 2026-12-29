@@ -117,7 +117,9 @@ static bool command(const char *line) {
     const char *a;
     char v[16];
     if (craft_is_cmd(line, "hello", &a)) {
-        craft_reply(GREETING "\n");
+        char b[160];
+        snprintf(b, sizeof b, "%s (%s)\n", GREETING, craft_board());
+        craft_reply(b);
     } else if (craft_is_cmd(line, "blink", &a)) {
         blink_ms = a ? (uint32_t)atoi(a) : 250;
         blink_at = craft_ms();
@@ -192,7 +194,7 @@ CRAFT_MAIN {
 // hello: the first program for every board craftcore knows, the same file for all of them. Everything craftcore gives
 // (++id, ++ver, ++led, ++fw where the board has it), and a few commands of its own that need nothing wired to the board:
 //
-//   ++hello             says GREETING
+//   ++hello             says GREETING, and which board it is
 //   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
 //   ++temp              the chip's own temperature, in degrees Celsius
 //   ++vdd               the supply voltage, in volts
