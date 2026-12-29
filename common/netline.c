@@ -91,7 +91,7 @@ static err_t accepted(void *arg, struct tcp_pcb *pcb, err_t err) {
 // device on the network with one packet and no mDNS library.
 static void asked(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *from, u16_t port) {
     (void)arg;
-    char q[4], line[96];
+    char q[4], line[ID_LINE_MAX];
     const bool ask = p->tot_len >= sizeof q && p->tot_len <= 8 && pbuf_copy_partial(p, q, sizeof q, 0) == sizeof q
                   && !memcmp(q, "++id", 4);
     pbuf_free(p);

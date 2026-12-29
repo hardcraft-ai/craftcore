@@ -1349,10 +1349,12 @@ function listen() {
       try { await p.open({ baudRate: +$('baud').value, bufferSize: 65536 }); } catch { continue; }      // another program holds it
       const w = p.writable.getWriter(), at = { serial, reader: p.readable.getReader(), writer: w, write: probes.writing(p, w), partial: '', craft: false, lastId: null, cmds: [] };
       parked.set(p, at);
+      if (gone.delete(serial)) serLog('✓ the board is back', 'ok', serial);
       pump(p, at.reader);
     }
   })().catch(() => {}).finally(() => { listening = null; }));
 }
+const gone = new Set();      // the serial numbers of boards whose lines ended by themselves (++rst, a cable): told when they are back
 async function pump(p, mine) {
   const dec = new TextDecoder();
   let wrong = '';
@@ -1365,11 +1367,12 @@ async function pump(p, mine) {
     }
   } catch (e) { wrong = e.message; }
   if (reader === mine && !closing) {
-    if (wrong) serLog('serial: ' + wrong, 'e');
-    await serialClose(); serLog('the serial port closed: the board went away', 'i');
+    if (wrong && !/lost/i.test(wrong)) serLog('serial: ' + wrong, 'e');
+    gone.add(ident.parseId(lastId)?.serial || '');
+    await serialClose(); serLog('the board went away', 'i');
   } else if (parked.get(p)?.reader === mine) {
     const { serial } = parked.get(p);
-    await closeParked(p); serLog('the serial port closed: the board went away', 'i', serial);
+    await closeParked(p); gone.add(serial); serLog('the board went away', 'i', serial);
   }
 }
 async function serialOpen(p, bare = false) {
@@ -1431,6 +1434,7 @@ async function greet(id) {
     const f = ident.identify({ usb: ident.fromPort(port.getInfo()), id: pid });
     if (f.board) showDevice(f.board, pid);
   }
+  if (port && gone.delete(ident.parseId(lastId)?.serial || '')) serLog('✓ the board is back', 'ok');
   if (craft) {
     serialState(id.split(',')[0], true);
     const got = []; lineTaps.add(got); helping = true; try { await sendRaw('++help', true); await wait(600); } finally { helping = false; lineTaps.delete(got); }
@@ -2030,7 +2034,7 @@ async function pickDevice(seen = []) {
 
 // What the picked device is: { boards, id, what, sure } or null when the user gave up
 async function askDevice(hit) {
-  let id = null, what = '', boards = [];
+  let id = null, what = '', boards = [], named = null;
   if (hit.usb) {
     const l = ident.fromLoader(hit.usb);
     return { boards: boardsOfChip(l.chips), id: null, what: `It is ${l.what}.` };
@@ -2049,7 +2053,7 @@ async function askDevice(hit) {
     const usb = ident.fromPort(port.getInfo());
     id = ident.parseId(lastId);
     const f = ident.identify({ usb, id });
-    boards = f.boards; what = id ? `${id.app} ${id.version} runs on it.` : `It is ${usb?.what || 'a serial port'}.`;
+    boards = f.boards; named = f.named; what = id ? `${id.app} ${id.version} runs on it.` : `It is ${usb?.what || 'a serial port'}.`;
     // an Espressif chip that did not answer: its ROM tells which it is
     if (!id && boards.some((b) => /^esp32/.test(boardOf(b).chip))) {
       const p = port, esp = await import('../esp.js');
@@ -2088,7 +2092,7 @@ async function askDevice(hit) {
       id = ident.parseId(lastId);
     }
   }
-  return { boards, id, what };
+  return { boards, id, what, named };
 }
 
 async function rename(id, b) {
@@ -2140,6 +2144,7 @@ async function findBoard(pick = false) {
       const f = await askDevice(hit);
       if (!f) break;
       hit = await boardFound(f, again, pick);
+      if (hit === 'other' && f.named) hit = await boardFound({ ...f, choose: true }, again, pick);      // its program was another board's
       if (hit?.board) { found = hit; break; }
       if (hit === 'other') { if (port) await serialClose(); again = false; hit = await pickDevice(); }
     }
@@ -2153,11 +2158,11 @@ async function findBoard(pick = false) {
   return found;
 }
 // The board is found, or one of a few: which, then what to do with it. 'other' when it is not the one meant
-async function boardFound({ boards, id, what }, again, pick) {
+async function boardFound({ boards, id, what, named = null, choose = false }, again, pick) {
   const serial = id?.serial || (target ? await (await import('../swd.js')).deviceSerial(target).catch(() => null) : null);
   const OTHER = { label: 'Not this one', value: 'other' };
   const kept = ident.recall(serial), nameless = serial && !kept?.name;
-  let b = kept && boards.includes(kept.board) ? kept.board : boards.length === 1 ? boards[0] : null;
+  let b = choose ? null : kept && boards.includes(kept.board) ? kept.board : boards.length === 1 ? boards[0] : boards.includes(named) ? named : null;
   if (!b) {
     const list = boards.length ? boards : BOARDS.map((x) => x.id);
     const r = await findStep({ title: boards.length ? 'Which one is it?' : 'I do not know this one',

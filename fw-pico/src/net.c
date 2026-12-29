@@ -217,7 +217,7 @@ static void start_server(void) {
 // finds every adapter on the network with one packet and no mDNS library.
 
 static void finder_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port) {
-    char q[4], line[80];
+    char q[4], line[ID_LINE_MAX];
     bool ask = p->tot_len >= sizeof q && p->tot_len <= 8 && pbuf_copy_partial(p, q, sizeof q, 0) == sizeof q && memcmp(q, "++id", 4) == 0;
     pbuf_free(p);
     if (!ask) return;

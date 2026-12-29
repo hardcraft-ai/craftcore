@@ -8,7 +8,8 @@
 #include "platform.h"
 
 int id_line(char *buf, size_t n) {
-    return snprintf(buf, n, "%s, serial %s, " CRAFT_FW " " CRAFT_VERSION "\n", id_name(), id_serial());
+    const int len = snprintf(buf, n, "%s, serial %s, " CRAFT_FW " " CRAFT_VERSION CRAFT_FOR "\n", id_name(), id_serial());
+    return len < (int)n ? len : (int)n - 1;       // what is in buf: it is sent as it is
 }
 
 // The chip's unique id; at most 16 bytes are used
