@@ -33,5 +33,5 @@ BOOTSEL after its third start.
 There are no Embassy tasks here, because `#[task]` is a procedural macro and the browser's compiler has none: a program's
 futures run side by side with `join`.
 
-Tried on a Tiny 2040 and a Pico W (USB port, commands, LED), and on an emulated RP2040, where the settings are kept over a
-restart. Wi-Fi's tasks are those of [hello-pico-w](../hello-pico-w), tried there; here not yet on a board.
+Tried on a Tiny 2040 (USB port, commands, LED) and a Pico W (those, and Wi-Fi), and on an emulated RP2040. Not yet on a
+plain Pico.
