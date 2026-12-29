@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A Hardcraft device in a few lines of Rust. The program says what its device answers, and what it does meanwhile;
+//! this crate has the rest: craftcore's line protocol on the board's own USB port, the update bootloader's side, the
+//! watchdog, and the board's LED, button, temperature and pins by the same names on every board.
+//!
+//! ```ignore
+//! #![no_std]
+//! #![no_main]
+//! use craft::*;
+//!
+//! struct Hello;
+//! impl Device for Hello {
+//!     async fn line(&mut self, data: &[u8], reply: &mut Reply<'_>) {
+//!         reply.text("hello, ");
+//!         reply.out(data);
+//!         reply.text("\n");
+//!     }
+//! }
+//!
+//! async fn app() {
+//!     loop {
+//!         led(!led_state());
+//!         Timer::after_millis(500).await;
+//!     }
+//! }
+//!
+//! craft::main!("hello", Hello, app());
+//! ```
+//!
+//! `app` and the device's answers take turns at their `await`s: a program that computes for long without one, or
+//! waits in a loop, stops the USB port too, and the watchdog restarts the board after eight seconds. A program that
+//! cannot get going (three restarts within ten seconds of their start) leaves the board in BOOTSEL, ready for the
+//! next one, so that nobody needs to reach its button.
+//!
+//! The chip itself is there as well: `craft::embassy_rp`.
+#![no_std]
+#![allow(async_fn_in_trait)]
+
+mod rp2040;
+#[cfg(feature = "pico_w")]
+mod radio;
+#[cfg(feature = "pico_w")]
+mod net;
+
+pub use core::cell::{Cell, RefCell};
+pub use core::fmt::Write;
+pub use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+
+pub use craftcore::{atoi, is_cmd, Device, Info, Reply, Sink, Str};
+pub use embassy_futures::join::{join, join3, join4};
+pub use embassy_futures::select::{select, select3, Either, Either3};
+pub use embassy_rp;
+pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
+
+pub use rp2040::*;
+
+#[cfg(feature = "pico_w")]
+pub use embassy_net;
+#[cfg(feature = "pico_w")]
+pub use net::{ip, net};
+
+/// Milliseconds since the start.
+pub fn ms() -> u32 {
+    Instant::now().as_millis() as u32
+}
+
+/// The program's start: its name (lower case, for `++id`), the device, and what runs beside it.
+///
+/// `main!("hello", Hello, app())`, or without the last when there is nothing to do meanwhile.
+#[macro_export]
+macro_rules! main {
+    ($name:literal, $device:expr $(,)?) => {
+        $crate::main!($name, $device, async {});
+    };
+    ($name:literal, $device:expr, $app:expr $(,)?) => {
+        #[unsafe(export_name = "main")]
+        pub extern "C" fn __craft_main() -> ! {
+            const VERSION: &str = match option_env!("CRAFT_VERSION") {
+                Some(v) => v,
+                None => "0.1.0",
+            };
+            $crate::start($name, VERSION, $device, $app)
+        }
+    };
+}

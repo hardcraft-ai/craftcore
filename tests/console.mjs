@@ -28,6 +28,25 @@ function memory(name, init = {}) {
 let n = 0;
 const test = async (what, fn) => { await fn(); n++; console.log('ok', what); };
 
+await test('a project in Rust: main.rs and its modules, and no C with them', async () => {
+  const { files } = prj.layout('thermo', 'pico', 'fn main() {}\n', {}, true);
+  assert.deepEqual(Object.keys(files).sort(), ['app/main.rs', 'builds/pico/build.toml', 'craft.toml']);
+  const p = memory('thermo', { ...files, 'app/sensor.rs': 'S', 'app/old.c': 'C', 'lib/drv.rs': 'D' });
+  assert.ok(prj.isRust(await p.list()));
+  const { files: src, from } = await prj.sources(p, await p.list(), 'pico');
+  assert.deepEqual(src, { 'main.rs': 'fn main() {}\n', 'sensor.rs': 'S', 'lib/drv.rs': 'D' });
+  assert.equal(from['sensor.rs'], 'app/sensor.rs');
+});
+await test('Rust is coloured and loses none of its text', async () => {
+  const { renderRust } = await import('../console/cedit.js');
+  const text = 'fn a<\'x>(s: &\'x str) -> u8 { let c = \'<\'; r#"a " b"#; println!("&{}", 1_000u32); b\'\\n\' } // end';
+  const h = renderRust(text);
+  assert.equal(h.replace(/<[^>]+>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'), text + '\n');
+  assert.match(h, /c-fn c-def">a</);
+  assert.match(h, /c-str">r#"a " b"#</);
+  assert.match(h, /c-pp">'x</);
+  assert.match(h, /c-mac">println</);
+});
 await test('a new project in the layout', async () => {
   const { files, build } = prj.layout('thermo', 'pico_w', 'int main(void){}\n', { 'wiring.toml': 'w', 'board_pins.h': 'h' });
   assert.equal(build, 'pico_w');

@@ -146,7 +146,8 @@
     <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
     <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
-    <label>Start from <select id="newfrom" title="The board's own example, or a set of modules wired on (its wiring and their pins in board_pins.h)"></select></label>
+    <label id="newlangrow" hidden>Language <select id="newlang"><option value="c">C</option><option value="rust">Rust (new)</option></select> <small id="newlangnote"></small></label>
+    <label id="newfromrow">Start from <select id="newfrom" title="The board's own example, or a set of modules wired on (its wiring and their pins in board_pins.h)"></select></label>
     <div class="rivi"><button type="button" id="newcancel">Cancel</button><button value="ok" class="paa" id="newok">Create</button></div>
   </form>
 </dialog>
@@ -311,6 +312,7 @@ async function openFile(path, { line, col } = {}) {
     files.set(path, { text, saved: text, sel: [0, 0], scroll: 0 });
   }
   current = path;
+  editor.language(/\.rs$/.test(path) ? 'rust' : 'c');
   hideWiring();
   const f = files.get(path), a = $('src');
   a.value = f.text;
@@ -343,7 +345,7 @@ function drawTabs() {
     b.onclick = (ev) => { if (ev.target.classList.contains('x')) closeFile(p); else openFile(p); };
     return b;
   });
-  if (proj && (hasWiring() || wiring.CONTROLLER[board])) {
+  if (proj && !inRust() && (hasWiring() || wiring.CONTROLLER[board])) {      // the pins it makes are for C
     const b = document.createElement('button');
     b.className = 'wtab' + (wview ? ' auki' : '');
     b.title = 'How the modules are wired to the board (wiring.toml), drawn';
@@ -736,17 +738,22 @@ async function useProject(p, { build: want } = {}) {
   $('tervetuloa').hidden = true;
   await listProjects(p.id);
   await drawTree(true);
-  const first = ['app/main.c', 'main.c'].find((x) => listed.includes(x)) || listed.find((x) => /\.c$/.test(x)) || listed[0];
+  const first = ['app/main.rs', 'app/main.c', 'main.c'].find((x) => listed.includes(x)) || listed.find((x) => /\.c$/.test(x)) || listed[0];
   if (first) await openFile(first); else drawTabs();
   updateMethod();
   autoOpen().then((ok) => ok || refreshOnline().then(settle)).then(listen);      // of two alike, once each has said who it is
   status(`${p.name}${build ? ' · ' + build : ''} · ${boardOf(board).name}`);
 }
-async function example(b) {
+// The boards that take a program in Rust: those whose libraries this site has (cc/rust.json)
+let rustBoards = [];
+fetch('../cc/rust.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((l) => { rustBoards = l; }).catch(() => {});
+const inRust = () => projectLayout() && prj.isRust([...listed, ...files.keys()]);
+async function example(b, rust = false) {
   status('loading the example…');
-  const { example: text } = await compiler()({ example: b });
+  const { example: text, result } = await compiler()({ example: b, rust });
+  if (result) throw new Error(result.log);
   status('');
-  learnHeaders(b);
+  if (!rust) learnHeaders(b);
   return text || '';
 }
 // What every board of the new project can start from
@@ -755,7 +762,17 @@ function fillFrom() {
   $('newfrom').replaceChildren(new Option("The board's example", ''),
     ...wiring.TEMPLATES.filter((t) => kinds.length && kinds.every((b) => t.boards.includes(b))).map((t) => new Option(`${t.title}: ${t.what}`, t.id)));
   if ([...$('newfrom').options].some((o) => o.value === was)) $('newfrom').value = was;
+  // a board that Rust is not there for is said, not left out in silence; the modules' wiring is for C as yet
+  const not = kinds.filter((b) => !rustBoards.includes(b)), opt = $('newlang').options[1];
+  $('newlangrow').hidden = !kinds.length || !rustBoards.length;
+  opt.disabled = !!not.length;
+  opt.textContent = not.length ? `Rust: not yet for ${not.map((b) => boardOf(b).name).join(', ')}` : 'Rust (new)';
+  $('newlangnote').textContent = not.length ? opt.textContent : '';
+  if (not.length) $('newlang').value = 'c';
+  $('newfromrow').hidden = newInRust();
 }
+const newInRust = () => !$('newlangrow').hidden && $('newlang').value === 'rust';
+$('newlang').onchange = fillFrom;
 $('newboard').addEventListener('change', fillFrom);
 // A template's wiring: the board's module, then each module wired on in turn
 async function templateFiles(b, id) {
@@ -837,14 +854,15 @@ async function newProject(given = null) {
   if (answer !== 'ok') { $('projsel').value = proj ? proj.id : ''; return; }
   const serials = ticked().filter(Boolean), kinds = newKinds(), b = kinds[0];
   try {
-    let main = await example(b);
-    const from = $('newfrom').value, name = $('newname').value.trim(), all = {};
+    const rust = newInRust();
+    let main = await example(b, rust);
+    const from = rust ? '' : $('newfrom').value, name = $('newname').value.trim(), all = {};
     if (from) {
       status('wiring the modules on…');
       // the example, with the modules' pins at hand
       main = main.replace(/(#include\s+"craft\.h"[^\n]*\n)/, '$1#include "board_pins.h"   // the pins of the modules wired on (made from wiring.toml)\n');
     }
-    for (const k of kinds) Object.assign(all, prj.layout(name, k, main, from ? await templateFiles(k, from) : {}).files);
+    for (const k of kinds) Object.assign(all, prj.layout(name, k, main, from ? await templateFiles(k, from) : {}, rust).files);
     const p = await pfs.create($('newname').value, all);
     // a board left without a tick stays out, though another of its kind is in
     const mine = serials.map((s) => ident.recall(s).board);
@@ -954,7 +972,7 @@ async function anotherBuild() {
 // Several at once, each a core's worth: a build goes to one that has the board's libraries already, or to a new one. The
 // compiler itself is loaded by the first that needs it and handed to the others
 const CORES = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1), (navigator.deviceMemory || 8) < 8 ? 2 : 4);
-const workers = [], jobs = [], compilers = new Map(), fetching = new Set();      // compilers: 'arm' or 'esp' -> its module
+const workers = [], jobs = [], compilers = new Map(), fetching = new Set();      // compilers: 'arm', 'esp' or 'rust' -> its module
 const compilerOf = (b) => (/^esp/.test(boardOf(b).chip) ? 'esp' : 'arm');
 let building = false;      // several at once: only what is being loaded is told, not each one's steps
 function newWorker() {
@@ -995,16 +1013,20 @@ function nextJobs() {
     w.worker.postMessage({ ...j.msg, share: true, modules: give });
   }
 }
+// The worker's own script: the browser takes it from its store without asking whether it is still the newest, and an old
+// one with a new page does the wrong thing. Asked here, once, before the first worker starts
+const newest = fetch('../webcc.js', { cache: 'no-cache' }).then((r) => r.arrayBuffer()).catch(() => {});
 function compiler() {
-  return (msg) => new Promise((ok) => {
-    const b = msg.example || (msg.build || msg.cat || msg.ls).board;
-    jobs.push({ msg, ok, board: b, kind: compilerOf(b) });
+  return (msg) => newest.then(() => new Promise((ok) => {
+    const b = msg.example || (msg.build || msg.cat || msg.ls).board, rust = msg.rust || !!msg.build?.files?.['main.rs'];
+    if (rust && !rustBoards.includes(b)) return ok({ result: { ok: false, times: {}, log: `Rust is not there yet for ${boardOf(b).name}: ${rustBoards.map((x) => boardOf(x).name).join(', ') || 'no board here'} so far` } });
+    jobs.push({ msg, ok, board: b + (rust ? '.rust' : ''), kind: rust ? 'rust' : compilerOf(b) });
     nextJobs();
-  });
+  }));
 }
 const learned = new Set();
 async function learnHeaders(b) {
-  if (learned.has(b)) return;
+  if (learned.has(b) || inRust()) return;
   learned.add(b);
   const { cat } = await compiler()({ cat: { board: b, path: '/craftcore/common/craft.h' } });
   if (cat) editor.learn(cat); else learned.delete(b);
@@ -1032,6 +1054,10 @@ function parseDiagnostics(text, from = srcFrom) {
   for (const m of text.matchAll(/^(.+?):(\d+):(\d+): (error|warning|fatal error): (.*)$/gm)) {
     const name = m[1].replace(/^\/work\//, '');
     out.push({ file: from[name] || name, line: +m[2], col: +m[3], kind: m[4] === 'warning' ? 'warning' : 'error', message: m[5] });
+  }
+  // rustc's: the message on one line, and where on the next
+  for (const m of text.matchAll(/^(error|warning)(?:\[\w+\])?: (.*)\n *--> (.+?):(\d+):(\d+)$/gm)) {
+    out.push({ file: from[m[3]] || m[3], line: +m[4], col: +m[5], kind: m[1], message: m[2] });
   }
   return out;
 }
@@ -2256,7 +2282,7 @@ async function boardFound({ boards, id, what, named = null, choose = false }, ag
     const unnamed = now && !ident.recall(now.serial).name;
     if (now && (unnamed || first)) {
       const l = await findStep({ title: '✓ The demo runs', text: first ? '' : 'Its answer is in the lines below.', ask: unnamed ? askName(now.serial, b) : null,
-        steps: first ? ['The board answers in the lines below.', 'Change the program: app/main.c, open in the editor.', 'Press Run, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
+        steps: first ? ['The board answers in the lines below.', `Change the program: app/main.${inRust() ? 'rs' : 'c'}, open in the editor.`, 'Press Run, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
       keepName(now.serial, l); showDevice(b, now);
     }
   } else return r.value;
@@ -2492,15 +2518,35 @@ const NOTES = {
   esp32c6: 'An ESP32-C6 (a RISC-V core at 160 MHz, 512 kB RAM, 4 MB flash) on Seeed\'s XIAO ESP32-C6, on Espressif\'s ESP-IDF 5.5: its drivers and FreeRTOS are there (driver/gpio.h, driver/ledc.h, esp_timer.h, freertos/FreeRTOS.h …), and craftcore\'s hal.h for pins and parts by name (GPIO5). app_main() calls craft_init() once and craft_poll() for ever; do not block in it for long. The line protocol goes on the chip\'s own USB serial port; GPIO12, 13 (USB) and 24 to 30 (the flash) are not for programs. One UART for programs (UART1); the PWM driver picks its own clock. No LED for ++led. Bluetooth LE and Wi-Fi (++wifi) are craftcore\'s. Written over the serial port with ++fw, so the board must run craftcore first (hello, installed from the console); the new program runs on trial and is confirmed once it answers. Not yet tried on a board.',
   efr32: 'An EFR32MG22 or EFR32BG22 (Cortex-M33 at 20 MHz, no floating point used, 512 kB flash): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (J-Link) over SWD.',
 };
+const rustSystem = (b, list) => `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board in Rust (no_std). The page compiles app/main.rs and its modules with rustc in the browser, writes the program onto the board over USB, and talks to the board on its serial port.
+
+The project's layout: craft.toml names it; app/ is the program (main.rs, a module x in app/x.rs); builds/<build>/build.toml says the board.
+
+The board: ${b.name}.
+
+The crate "craft" is all there is besides core: no other crate, no alloc, and no procedural macros (no #[embassy_executor::task], no #[derive] of other crates). use craft::*; gives Device, Reply, main!, led(bool), led_state(), button(), temperature() (tenths of a degree C), pin("GP15") -> Option<Flex>, millivolts("GP26") -> Option<u32>, ms(), BOARD, Timer, Ticker, Duration, Instant, with_timeout, join, select, Write, the atomics with Relaxed, and craft::embassy_rp (embassy-rp 0.10, for the RP2040's peripherals: take one with unsafe { embassy_rp::peripherals::X::steal() }).${b.id === 'pico_w' ? ' On this board the LED is on the radio chip: led() works, GP23, GP24, GP25, GP29, PIO0 and DMA channel 0 are the radio\'s, and craftcore has Wi-Fi: the user sends ++wifi NAME PASSWORD once. net() -> Option<craft::embassy_net::Stack<\'static>> is the network for TcpSocket, UdpSocket (four at a time) and dns_query, ip() -> Option<[u8; 4]>, both None while off the network. No Bluetooth and no TLS in Rust yet. About 70 kB of flash is left for the program.' : ''}
+The program ends with craft::main!("name", DEVICE, app()): DEVICE answers the ++ commands and lines (trait Device), app() is an async function that runs beside it. They take turns at their awaits: never block for long, the watchdog restarts the board after eight seconds.
+
+How to work:
+- Read the files before changing them: the user edits them too. Small changes with edit_file; write_file for a new file.
+- Your changes go into the editor, not onto the disk: tell the user to save (Ctrl+S, or Save all) when they are good.
+- Build after each change and fix every error and warning before going on.
+- When the change is meant for the board, use run, then try it with send_line and say what you saw.
+- Answer in the language the user writes in. Be brief: what you changed, and what the board answered.
+
+The project's files:
+${list}
+`;
 async function system() {
   const b = boardOf(board);
-  const { cat: header } = await compiler()({ cat: { board, path: '/craftcore/common/craft.h' } });
+  const rust = inRust(), { cat: header } = rust ? {} : await compiler()({ cat: { board, path: '/craftcore/common/craft.h' } });
   const list = proj ? [...new Set([...listed, ...files.keys()])].sort().join('\n') : '(no project open)';
   let wired = '';
   if (proj && hasWiring()) {
     await wiringRefresh().catch(() => {});
     if (wstate?.table) wired = `\nWhat is wired to the board (wiring.toml, drawn in the Wiring tab):\n${wstate.table}\nTheir pins, as the program has them in board_pins.h:\n\`\`\`c\n${wstate.header}\`\`\`\n`;
   }
+  if (rust) return rustSystem(b, list);
   return `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board as a project of a few C files. The page builds every .c of the project with clang in the browser (the project's folder is on the include path), writes the program onto the board over USB, and talks to the board on its serial port.
 
 ${projectLayout() ? `The project's layout: craft.toml names it; app/ is the program, the same for every build; builds/<build>/ is one way to make the device (build.toml says the board, wiring.toml the modules wired to it, board_pins.h their pins, and a .c or .h there takes the place of the one of app/ with the same name); lib/ holds drivers (#include "lib/x.h"). A build is compiled from app/ and its own folder laid over each other. The builds: ${desc.builds.map((x) => `${x.id} (${x.board})`).join(', ')}; in use now: ${build}. Keep the program in app/ free of one board's pins: those go in the build.
