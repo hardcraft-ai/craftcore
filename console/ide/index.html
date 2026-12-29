@@ -29,6 +29,7 @@
   <button id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
   <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
   <progress id="progress" max="1" value="0" hidden></progress>
+  <button id="ask" class="paa" hidden></button>
   <span id="status">the compiler loads on the first build</span>
   <span class="kasva"></span>
   <a id="dl" hidden download title="The program, to keep or to write some other way">download</a>
@@ -115,7 +116,7 @@
           <span class="kasva"></span>
           <button id="clear" title="Clear these messages">Clear</button>
         </div>
-        <div class="otsake probe">
+        <div class="otsake probe" id="proberow" hidden>
           <select id="probesel" title="The debug probes this page may use: what chip each was found on, what it is, its serial number"></select>
           <button id="pname" title="Name this probe, or mark it not to be used (one that serves something else)">✎</button>
           <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
@@ -552,6 +553,7 @@ function drawBuilds() {
 }
 async function useBuild(id, { quiet = false } = {}) {
   const b = desc.builds.find((x) => x.id === id) || desc.builds[0];
+  askDone(false);
   build = b ? b.id : null;
   board = boardOf((b && b.board) || localStorage.getItem('craft-ide.board') || 'pico_w').id;
   $('board').value = board;
@@ -564,6 +566,7 @@ async function useBuild(id, { quiet = false } = {}) {
 }
 async function useProject(p, { build: want } = {}) {
   if (anyDirty() && !confirm('Some files have changes that are not saved. Leave them?')) { $('projsel').value = proj ? proj.id : ''; return; }
+  askDone(false);
   proj = p; files.clear(); current = null; diagnostics = []; built = null; wstate = null; hideWiring();
   localStorage.setItem('craft-ide.project', p.id);
   desc = await prj.describe(p);
@@ -669,7 +672,11 @@ $('forget').onclick = async () => {
   await listProjects();
 };
 $('board').onchange = async () => {
+  askDone(false);
   board = $('board').value; built = null; $('dl').hidden = true;
+  // the board corrected while its device is on the port: that is what the device is remembered as from now on
+  const on = port && ident.parseId(lastId), can = on && ident.identify({ usb: ident.fromPort(port.getInfo()), id: { ...on, serial: '' } }).boards;
+  if (on && can.includes(board)) { ident.remember(on.serial, { board }); showDevice(board, on); }
   localStorage.setItem('craft-ide.board', board);
   updateMethod();
   if (!target) probeRefresh(true);
@@ -775,6 +782,20 @@ async function buildNow(ram = false) {
   } finally { $('build').disabled = $('buildwrite').disabled = $('buildram').disabled = false; }
 }
 let busy = false;
+// A write that waits for the user's click (the browser's device chooser opens only from one). The button stands beside
+// the status line, so a new status does not take it away; Build and write pressed again is the same click, and
+// another board or project gives the write up.
+let asking = null;
+function askClick(label) {
+  return new Promise((ok) => { asking = ok; $('ask').textContent = label; $('ask').hidden = false; status('waiting for you'); });
+}
+function askDone(yes) {
+  if (!asking) return false;
+  const ok = asking; asking = null; $('ask').hidden = true;
+  ok(yes);
+  return true;
+}
+$('ask').onclick = () => askDone(true);
 async function buildAndWrite(ram = false) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
   const r = !ram && built && built.board === board ? built : await buildNow(ram);
@@ -785,11 +806,7 @@ async function buildAndWrite(ram = false) {
       log: (t, k) => log(t, k === 'e' ? 'e' : 'i'),
       status: (t) => status(t),
       progress,
-      choose: (label) => new Promise((ok) => {
-        const b = document.createElement('button'); b.textContent = label; b.className = 'paa';
-        b.onclick = () => { b.remove(); ok(true); };
-        $('status').replaceChildren(b);
-      }),
+      choose: askClick,
       link: serialLink(),
       target,
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
@@ -797,12 +814,23 @@ async function buildAndWrite(ram = false) {
     const ok = await install(ctx, r);
     if (ok) status(ram ? `running in the RAM of the ${boardOf(board).name}` : `written onto the ${boardOf(board).name}`, 'ok');
     return ok;
-  } finally { busy = false; }
+  } finally { busy = false; askDone(false); progress(null); }
 }
 $('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
-$('buildwrite').onclick = () => buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
-$('buildram').onclick = () => buildAndWrite(true).catch((e) => { log('run in RAM: ' + e.message, 'e'); status('not started', 'virhe'); });
+$('buildwrite').onclick = () => {
+  if (askDone(true)) return;
+  if (busy) return log('still writing: one moment', 'i');
+  buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
+};
+$('buildram').onclick = () => busy ? log('still writing: one moment', 'i') : buildAndWrite(true).catch((e) => { log('run in RAM: ' + e.message, 'e'); status('not started', 'virhe'); });
+// The probe's controls show only where they are needed: for a board written through a probe, while one is connected,
+// and when a probe last seen on this board's chip is plugged in
+function probeRow() {
+  const fits = (d) => { const i = probes.info(d), want = preferred(); return !i.hidden && !!want && want.test(i.chip || ''); };
+  $('proberow').hidden = !(method(boardOf(board).chip, !!boardOf(board).probe) === 'probe' || target || probeList.some(fits));
+}
 function updateMethod() {
+  probeRow();
   const chip = boardOf(board).chip, m = method(chip, !!boardOf(board).probe);
   $('buildram').hidden = m !== 'probe';
   $('viaprobelabel').hidden = !(target && !['probe', 'esp', 'fw'].includes(m));
@@ -1082,11 +1110,13 @@ async function devDialog({ title, why, boards, board: b, what, buttons }) {
   $('devpicklabel').hidden = !boards;
   if (boards) {
     pick.replaceChildren(...(boards.length ? boards : BOARDS.map((x) => x.id)).map((id) => new Option(boardOf(id).name, id)));
+    pick.required = true;
     if (b) pick.value = b;
+    else { const o = new Option('choose…', ''); o.disabled = true; pick.prepend(o); pick.value = ''; }
   }
   $('devwhat').textContent = what || '';
   $('devbuttons').replaceChildren(...buttons.map(([label, value, main]) => {
-    const x = document.createElement('button'); x.value = value; x.textContent = label; if (main) x.className = 'paa'; return x;
+    const x = document.createElement('button'); x.value = value; x.textContent = label; if (main) x.className = 'paa'; if (value === 'cancel') x.formNoValidate = true; return x;
   }));
   $('devdlg').showModal();
   const answer = await new Promise((ok) => ($('devdlg').onclose = () => ok($('devdlg').returnValue)));
@@ -1138,8 +1168,8 @@ async function connectDevice() {
     const has = (x) => projectLayout() && desc.builds.find((y) => y.board === x);
     if (!b) {
       // not sure which: the user picks once, kept with the device's serial number
-      const r = await devDialog({ title: 'Which board is it?', why, boards: found.boards, board: found.boards[0],
-        what: id ? 'The page remembers the answer for this device.' : '', buttons: [['Cancel', 'cancel'], ['This one', 'ok', true]] });
+      const r = await devDialog({ title: 'Which board is it?', why, boards: found.boards, board: found.boards.length === 1 ? found.boards[0] : null,
+        what: id ? 'The page remembers the answer for this device; the list of boards at the top corrects it.' : '', buttons: [['Cancel', 'cancel'], ['This one', 'ok', true]] });
       if (r.answer !== 'ok') { status(''); return; }
       b = r.board;
     }
@@ -1154,14 +1184,22 @@ async function connectDevice() {
       status(`${boardOf(b).name}: press Build and write`, 'ok');
       return;
     }
+    // the project this device was last opened with, before one more demo is made
+    const own = found.device?.project && found.device.project !== proj?.id ? (await pfs.projects()).find((x) => x.id === found.device.project) : null;
     const buttons = [['Cancel', 'cancel']];
     if (proj && projectLayout()) buttons.push([`Add a build for it to ${proj.name}`, 'build']);
-    buttons.push([`Open its demo`, 'demo', true]);
+    buttons.push([own ? 'A new demo' : 'Open its demo', 'demo', !own]);
+    if (own) buttons.push([`Open ${own.name}`, 'own', true]);
     const what = proj && projectLayout()
       ? `${proj.name} has no build for the ${boardOf(b).name}. Its demo is the board's own example as a new project; a new build makes ${proj.name}'s program for this board too.`
       : `Its demo is the board's own example, as a new project in this browser: build it, write it, and change it from there.`;
     const r = await devDialog({ title: boardOf(b).name, why, what, buttons });
-    if (r.answer === 'demo') {
+    if (r.answer === 'own') {
+      await useProject(await pfs.open(own.id));
+      const mine = has(b);
+      if (mine && mine.id !== build) await useBuild(mine.id);
+      status(mine ? 'press Build and write' : `${own.name} has no build for the ${boardOf(b).name}`, mine ? 'ok' : 'virhe');
+    } else if (r.answer === 'demo') {
       const p = await demoProject(b);
       if (id) ident.remember(id.serial, { project: p.id });
       log(`${boardOf(b).name}: its demo is open as ${p.name}. Press Build and write to put it on the board.`, 'ok');
@@ -1188,6 +1226,7 @@ async function probeRefresh(reset = false) {
   if (!navigator.usb) return;
   probeList = await probes.fill($('probesel'), { prefer: preferred(), reset });
   if (!target && !probeList.length) { $('probetila').textContent = probes.chooserHint(board); $('probetila').className = ''; }
+  probeRow();
 }
 if (navigator.usb) {
   probeRefresh(true);
