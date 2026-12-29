@@ -36,9 +36,7 @@ button:disabled { opacity: .45; cursor: default; }
 .bar .merkki small { color: var(--himmea); font-weight: 400; }
 .bar .ero { width: 1px; align-self: stretch; background: var(--viiva); margin: 0 4px; }
 .bar .kasva { flex: 1; }
-#status { font: 12.5px/1.3 var(--mono); color: var(--himmea); max-width: 34rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#status.virhe { color: var(--virhe); } #status.ok { color: var(--korostus); }
-#status button { padding: 3px 8px; }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #progress { width: 120px; height: 6px; accent-color: var(--korostus); }
 
 /* the boards this browser knows: green ones are plugged in */

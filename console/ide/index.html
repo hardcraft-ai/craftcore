@@ -25,7 +25,7 @@
   <button id="build" title="Build for every board of the project, here in this browser (Ctrl+B)">Build</button>
   <button id="run" class="paa" title="Build, and put the program on every board of the project that is plugged in (Ctrl+Enter)">Run</button>
   <progress id="progress" max="1" value="0" hidden></progress>
-  <span id="status">the compiler loads on the first build</span>
+  <span id="status" role="status"></span>
   <span class="kasva"></span>
   <a id="dl" hidden download title="The program, to keep or to write some other way">download</a>
   <button id="chattoggle" title="Show or hide Claude">Claude</button>
@@ -281,6 +281,7 @@ function showPane(key, move = true) {
   panes.delete(key); fresh.delete(key);
   paneKey = key;
 }
+// Where the page is, for a screen reader: what everyone has to know is a line in the console
 function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
 function progress(f) { const p = $('progress'); if (f == null) p.hidden = true; else { p.hidden = false; p.value = f; } }
 if (!navigator.usb || !navigator.serial) log('This page writes boards over WebUSB and Web Serial: open it in Chrome or Edge on a computer to do that. Building works anywhere.', 'w');
@@ -905,10 +906,18 @@ const workers = [], jobs = [], compilers = new Map(), fetching = new Set();     
 const compilerOf = (b) => (/^esp/.test(boardOf(b).chip) ? 'esp' : 'arm');
 let building = false;      // several at once: only what is being loaded is told, not each one's steps
 function newWorker() {
+  let slow = 0;
   const w = { worker: new Worker('../webcc.js'), boards: new Set(), has: new Set(), job: null };
   const free = (data) => { const j = w.job; w.job = null; if (j) { fetching.delete(j.kind); j.ok(data); } nextJobs(); };
   w.worker.onmessage = ({ data }) => {
-    if (data.progress) { if (!building || /loading|%/.test(data.progress)) status(data.progress); }
+    if (data.progress) {
+      const asked = $('build').disabled;      // not while it is fetched ahead of the first build
+      if (!building || /loading|%/.test(data.progress)) status(data.progress);
+      const part = data.progress.match(/(\d+) %/);
+      if (part && asked) progress(part[1] / 100);
+      if (/loading the compiler/.test(data.progress)) slow = setTimeout(() => $('build').disabled && log(data.progress, 'i'), 1500);      // from the browser's own store it is there at once
+      else if (/^compiler ready/.test(data.progress)) clearTimeout(slow);
+    }
     else if (data.module) { const [kind, m] = data.module; compilers.set(kind, m); w.has.add(kind); fetching.delete(kind); nextJobs(); }
     else free(data);
   };
@@ -990,7 +999,7 @@ async function buildForRam() {
       log(line, d ? (d.kind === 'warning' ? 'w' : 'e') : 'i', d ? () => openFile(d.file, { line: d.line, col: d.col }) : null);
     }
     return { ...r, board: b };
-  } finally { lockButtons(false); }
+  } finally { lockButtons(false); progress(null); }
 }
 // One program, every board of the project, as many at once as there are cores for. An error that several boards meet is
 // one line that names them, so what is wrong in the program and what is wrong for one board only are told apart. A board
@@ -1387,7 +1396,6 @@ async function greet(id) {
   }
   if (craft) {
     serialState(id.split(',')[0], true);
-    const at = ident.parseId(id); serLog(`✓ ${at ? `${at.app} ${at.version}` : id}`, 'ok');
     const got = []; lineTaps.add(got); helping = true; try { await sendRaw('++help', true); await wait(600); } finally { helping = false; lineTaps.delete(got); }
     if (port !== p) return id;
     drawQuick(commandsIn(got));
@@ -1633,7 +1641,6 @@ function drawBoards() {
     off.onclick = async () => {
       if (connecting || busy) return;
       try { await removeBoard(d); } catch (e) { log(`remove: ${e.message}`, 'e'); }
-      if ($('finddlg').open) $('finddlg').close();
     };
     const box = document.createElement('span');
     box.className = on(d) ? 'kiinni' : '';
@@ -1664,6 +1671,7 @@ async function removeBoard(d) {
   const r = await findStep({ title: `Remove ${name}?`, text: 'Its name goes, and the browser asks again before this page may use it. Its projects stay.',
     note: at ? '' : 'It is not plugged in: plug it in first to have the browser forget it too.',
     buttons: [{ label: 'Back', value: null }, { label: 'Remove', value: 'ok', main: true }] });
+  if ($('finddlg').open) $('finddlg').close();      // at once: the next question may be there before this one is done
   if (r.value !== 'ok') return;
   if (at?.port) {
     if (at.port === port) await serialClose(); else if (parked.has(at.port)) await closeParked(at.port);
@@ -1719,11 +1727,14 @@ async function waitFor(serial) {
   }
   await settle(); toldWaiting();
 }
+let toldOf = '';      // the console says it once
 function toldWaiting() {
-  if (!waiting) return;
-  if (online.has(waiting)) { waiting = null; status('press Run', 'ok'); return; }
+  if (!waiting) { toldOf = ''; return; }
+  if (online.has(waiting)) { waiting = null; toldOf = ''; status('press Run', 'ok'); return; }
   const name = (s) => ident.recall(s)?.name, on = port && ident.parseId(lastId)?.serial;
-  status(`${on ? `${name(on) || 'another board'} is plugged in, not ${name(waiting) || 'the board'}: ` : ''}plug in ${name(waiting) || 'the board'}, then press Run`, on ? 'virhe' : '');
+  const text = `${on ? `${name(on) || 'another board'} is plugged in, not ${name(waiting) || 'the board'}: ` : ''}plug in ${name(waiting) || 'the board'}`;
+  status(`${text}, then press Run`, on ? 'virhe' : '');
+  if (!writing && toldOf !== waiting) { toldOf = waiting; log(text, 'i'); }
 }
 for (const bus of [navigator.serial, navigator.usb, navigator.hid]) {
   bus?.addEventListener('disconnect', (e) => { onPort.delete(e.target); silent.delete(e.target); refreshOnline(); });
@@ -1864,7 +1875,7 @@ function findStep({ title, steps = [], text = '', items = [], note = '', buttons
     };
     $('finditems').replaceChildren(...items.map(button));
     $('findbuttons').replaceChildren(...buttons.map(button));
-    dlg.onclose = () => done({ value: null });
+    dlg.onclose = () => { if (!dlg.open) done({ value: null }); };      // the event comes late: an earlier step's is not this one's answer
     if (!dlg.open) dlg.showModal();
     const main = all.find((b) => b.className === 'paa');
     $('findask').hidden = !ask;
@@ -2149,6 +2160,7 @@ async function boardFound({ boards, id, what }, again, pick) {
     const mine = has(b);
     if (mine && mine.id !== build) await useBuild(mine.id);
     status(mine ? 'press Run' : `${own.name} has no build for the ${name}`, mine ? 'ok' : 'virhe');
+    if (!mine) log(`${own.name} has no build for the ${name}`, 'w');
   } else if (r.value === 'build') {
     const nb = await newBuild(b);
     if (nb) await useBuild(nb);
