@@ -94,13 +94,6 @@
     <div class="vali" id="vali" title="Drag to share the height"></div>
     <div class="ala">
       <nav id="targets" hidden aria-label="The project's boards, each with its serial lines"></nav>
-      <div class="otsake probe" id="proberow" hidden>
-        <select id="probesel" title="The debug probes this page may use: what chip each was found on, what it is, its serial number"></select>
-        <button id="pname" title="Name this probe, or mark it not to be used (one that serves something else)">✎</button>
-        <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
-        <button id="preset" disabled title="Restart the chip through the probe">Reset</button>
-        <span id="probetila"></span>
-      </div>
       <pre id="serlog"></pre>
       <div id="quick" aria-label="The board's commands"></div>
       <form id="lineform">
@@ -111,6 +104,13 @@
           <div>
             <span id="device" hidden title="The device on the serial port"></span>
             <span id="serialtila">closed</span>
+            <div class="rivi probe" id="proberow" hidden>
+              <select id="probesel" title="The debug probes this page may use: what chip each was found on, what it is, its serial number"></select>
+              <button type="button" id="pname" title="Name this probe, or mark it not to be used (one that serves something else)">✎</button>
+              <button type="button" id="probe" title="Connect the debug probe and find the chip">Probe</button>
+              <button type="button" id="preset" disabled title="Restart the chip through the probe">Reset</button>
+              <span id="probetila"></span>
+            </div>
             <div class="rivi">
               <button type="button" id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
               <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>

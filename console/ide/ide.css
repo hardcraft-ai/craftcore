@@ -131,7 +131,7 @@ button:disabled { opacity: .45; cursor: default; }
 #more summary::-webkit-details-marker { display: none; } #more.ok summary { color: var(--korostus); }
 #more > div { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; width: max-content; max-width: min(26rem, 80vw); display: flex; flex-direction: column; gap: 9px; padding: 12px;
   border: 1px solid var(--viiva); border-radius: 10px; background: var(--pinta); box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
-#more .rivi { display: flex; flex-wrap: wrap; gap: 6px; } #more button, #more select { font-size: 12px; padding: 4px 8px; }
+#more .rivi { display: flex; flex-wrap: wrap; gap: 6px; } #probesel { max-width: 100%; } #probetila { align-self: center; } #more button, #more select { font-size: 12px; padding: 4px 8px; }
 #lineform { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--viiva); }
 #lineform input { flex: 1; min-width: 0; }
 
