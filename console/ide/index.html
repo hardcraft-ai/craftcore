@@ -146,7 +146,7 @@
     <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
     <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
-    <label id="newlangrow" hidden>Language <select id="newlang"><option value="c">C</option><option value="rust">Rust (new)</option></select></label>
+    <label id="newlangrow" hidden>Language <select id="newlang"><option value="c">C</option><option value="rust">Rust (new)</option></select> <small id="newlangnote"></small></label>
     <label id="newfromrow">Start from <select id="newfrom" title="The board's own example, or a set of modules wired on (its wiring and their pins in board_pins.h)"></select></label>
     <div class="rivi"><button type="button" id="newcancel">Cancel</button><button value="ok" class="paa" id="newok">Create</button></div>
   </form>
@@ -762,8 +762,13 @@ function fillFrom() {
   $('newfrom').replaceChildren(new Option("The board's example", ''),
     ...wiring.TEMPLATES.filter((t) => kinds.length && kinds.every((b) => t.boards.includes(b))).map((t) => new Option(`${t.title}: ${t.what}`, t.id)));
   if ([...$('newfrom').options].some((o) => o.value === was)) $('newfrom').value = was;
-  // the language is asked only where there is a choice; the modules' wiring is for C as yet
-  $('newlangrow').hidden = !kinds.length || !kinds.every((b) => rustBoards.includes(b));
+  // a board that Rust is not there for is said, not left out in silence; the modules' wiring is for C as yet
+  const not = kinds.filter((b) => !rustBoards.includes(b)), opt = $('newlang').options[1];
+  $('newlangrow').hidden = !kinds.length || !rustBoards.length;
+  opt.disabled = !!not.length;
+  opt.textContent = not.length ? `Rust: not yet for ${not.map((b) => boardOf(b).name).join(', ')}` : 'Rust (new)';
+  $('newlangnote').textContent = not.length ? opt.textContent : '';
+  if (not.length) $('newlang').value = 'c';
   $('newfromrow').hidden = newInRust();
 }
 const newInRust = () => !$('newlangrow').hidden && $('newlang').value === 'rust';
@@ -1008,13 +1013,16 @@ function nextJobs() {
     w.worker.postMessage({ ...j.msg, share: true, modules: give });
   }
 }
+// The worker's own script: the browser takes it from its store without asking whether it is still the newest, and an old
+// one with a new page does the wrong thing. Asked here, once, before the first worker starts
+const newest = fetch('../webcc.js', { cache: 'no-cache' }).then((r) => r.arrayBuffer()).catch(() => {});
 function compiler() {
-  return (msg) => new Promise((ok) => {
+  return (msg) => newest.then(() => new Promise((ok) => {
     const b = msg.example || (msg.build || msg.cat || msg.ls).board, rust = msg.rust || !!msg.build?.files?.['main.rs'];
     if (rust && !rustBoards.includes(b)) return ok({ result: { ok: false, times: {}, log: `Rust is not there yet for ${boardOf(b).name}: ${rustBoards.map((x) => boardOf(x).name).join(', ') || 'no board here'} so far` } });
     jobs.push({ msg, ok, board: b + (rust ? '.rust' : ''), kind: rust ? 'rust' : compilerOf(b) });
     nextJobs();
-  });
+  }));
 }
 const learned = new Set();
 async function learnHeaders(b) {
