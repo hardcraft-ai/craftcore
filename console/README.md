@@ -52,7 +52,7 @@ compiler's worker and the chat's module, nothing to install. Served from main at
 - **Build and Run** (the [IDE](ide)): a project's one program is built for each of its boards, up to four at once, and
   **Run** puts it on those that are plugged in, one after another. An error is told once, with the boards that meet it, and
   the programs can be taken as one .zip. Each board has a tab with its own serial lines under the editor; the ports of all
-  of them stay open, so every tab goes on while another is looked at.
+  of them stay open, so every tab goes on while another is looked at. The − on a tab takes that board off the project.
 - **Run in RAM** (the [IDE](ide)): on a board with a debug probe the browser's compiler can link the program to run from
   the RAM, and the probe loads and starts it (`t.runFromRam()` in swd.js). The flash is not touched, which is quicker
   and wears nothing: 8.5 kB on a SiMG301 runs in 0.3 s (0.9 s through the flash), 13 kB on a CC2652R in 0.4 s. Three
