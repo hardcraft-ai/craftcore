@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#define GREETING "Hello from the board!"     // ++hello says it: change it, press Write, and send ++hello
+#define GREETING "Hello from the board!"     // ++hello says it: change it, press Run, and send ++hello
 
 #include <stdio.h>
 #include <stdlib.h>

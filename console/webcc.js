@@ -545,7 +545,8 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     return gunzip(all);
   };
   // The board's bundle, and the compiler it names (Arm's, or the ESP chips'), each loaded once
-  const ready = async (board) => {
+  // share: the page keeps the compiler for its other workers, and hands it to them (modules)
+  const ready = async (board, share) => {
     if (!bundles.has(board)) {
       postMessage({ progress: `loading ${board}'s libraries…` });
       bundles.set(board, unpack(await fetched(`cc/${board}.pack.gz`, board)));
@@ -555,23 +556,25 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       const t = performance.now();
       postMessage({ progress: `loading the compiler (once, about ${which === 'esp' ? 25 : 20} MB)…` });
       modules.set(which, await WebAssembly.compile(await fetched(`cc/llvm${which === 'esp' ? '-esp' : ''}.wasm.gz`, 'compiler')));
+      if (share) postMessage({ module: [which, modules.get(which)] });
       postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
     }
     return { ...bundle, module: modules.get(which) };
   };
   self.onmessage = async ({ data }) => {
     try {
+      for (const [which, m] of data.modules || []) modules.set(which, m);
       if (data.example) {
-        const { meta, fs } = await ready(data.example);
+        const { meta, fs } = await ready(data.example, data.share);
         postMessage({ example: new TextDecoder().decode(fs.get(meta.source)) });
       } else if (data.ls) {
-        const { fs } = await ready(data.ls.board), dir = normal(data.ls.dir || '/');
+        const { fs } = await ready(data.ls.board, data.share), dir = normal(data.ls.dir || '/');
         postMessage({ ls: fs.dirs.has(dir) ? fs.children(dir).map(([n, t]) => (t === 3 ? n + '/' : n)).sort() : null });
       } else if (data.cat) {
-        const { fs } = await ready(data.cat.board), b = fs.get(normal(data.cat.path));
+        const { fs } = await ready(data.cat.board, data.share), b = fs.get(normal(data.cat.path));
         postMessage({ cat: b ? new TextDecoder().decode(b) : null });
       } else if (data.build) {
-        const bundle = await ready(data.build.board);
+        const bundle = await ready(data.build.board, data.share);
         const r = await build(bundle.module, bundle, data.build.files || data.build.source, (text) => postMessage({ progress: text }), { ram: data.build.ram });
         postMessage({ result: r }, [r.fw, r.uf2, r.bin].filter(Boolean).map((b) => b.buffer));
       }

@@ -49,11 +49,10 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   PIC32CM MC00 one 19 kB in 8 s. On a NUCLEO-H563ZI through its ST-LINK: 11 kB written in 0.2 s, 2 MB in 9 s; on a
   NUCLEO-G071RB 10 kB in 0.5 s. On an STM32L432 through a J-Link: 34 kB. Tried on an nRF52 DK (17 kB) and an nRF5340 DK (20 kB) through their J-Links. Not yet tested on a target: the STM32F0, STM32WBA and STM32WL3 flash drivers,
   and the RP2040 (multi-drop SWD, no flash writing).
-- **Build all** (the [IDE](ide)): a project with several boards builds its one program for each of them with one press.
-  An error is told once, with the boards that meet it, and the programs can be taken as one .zip.
-- **Write all** (the [IDE](ide)): builds for the project's boards that are plugged in and writes them one after another.
-  Each board has a tab with its own serial lines under the editor; the ports of all of them stay open, so every tab goes on
-  while another is looked at. The tab chosen is also the board that **Write** writes.
+- **Build and Run** (the [IDE](ide)): a project's one program is built for each of its boards, up to four at once, and
+  **Run** puts it on those that are plugged in, one after another. An error is told once, with the boards that meet it, and
+  the programs can be taken as one .zip. Each board has a tab with its own serial lines under the editor; the ports of all
+  of them stay open, so every tab goes on while another is looked at.
 - **Run in RAM** (the [IDE](ide)): on a board with a debug probe the browser's compiler can link the program to run from
   the RAM, and the probe loads and starts it (`t.runFromRam()` in swd.js). The flash is not touched, which is quicker
   and wears nothing: 8.5 kB on a SiMG301 runs in 0.3 s (0.9 s through the flash), 13 kB on a CC2652R in 0.4 s. Three

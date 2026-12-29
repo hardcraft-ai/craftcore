@@ -22,12 +22,8 @@
   <select id="buildsel" hidden title="The board to build for and write to" aria-label="The board"></select>
   <select id="board" hidden title="The board this build is for (kept in its build.toml)"></select>
   <span class="ero"></span>
-  <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
-  <button id="buildall" hidden title="Build this one program for every board of the project (Ctrl+Shift+B)">Build all</button>
-  <button id="buildwrite" class="paa" title="Build, then write it onto the board (Ctrl+Enter)">Write</button>
-  <button id="writeall" hidden title="Build for every board of the project that is plugged in, and write each of them, one after another">Write all</button>
-  <button id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
-  <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
+  <button id="build" title="Build for every board of the project, here in this browser (Ctrl+B)">Build</button>
+  <button id="run" class="paa" title="Build, and put the program on every board of the project that is plugged in (Ctrl+Enter)">Run</button>
   <progress id="progress" max="1" value="0" hidden></progress>
   <span id="status">the compiler loads on the first build</span>
   <span class="kasva"></span>
@@ -78,7 +74,7 @@
         <ol class="askeleet">
           <li>Plug the board in with its USB cable.</li>
           <li>Press <b>Find my board</b>: the page finds out which it is, step by step, and puts its demo on it.</li>
-          <li>Change the program, and press <b>Write</b>.</li>
+          <li>Change the program, and press <b>Run</b>.</li>
         </ol>
         <div class="rivi">
           <button class="paa" id="wconnect">Find my board</button>
@@ -115,6 +111,10 @@
           <div>
             <span id="device" hidden title="The device on the serial port"></span>
             <span id="serialtila">closed</span>
+            <div class="rivi">
+              <button type="button" id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
+              <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
+            </div>
             <div class="rivi">
               <button type="button" id="serialclose" title="Let the serial port go, for another program to use. It stays closed until you open it">Close the port</button>
               <button type="button" id="serialpick" title="Choose the port yourself from the browser's list of every serial port">Another port…</button>
@@ -398,7 +398,6 @@ let typing = 0;
 $('src').addEventListener('input', () => {
   if (!current) return;
   files.get(current).text = $('src').value;
-  built = null; edits++;
   clearTimeout(typing);
   typing = setTimeout(() => { drawTabs(); drawTree(); if (current === wiringPath()) wiringRefresh(); }, 150);
 });
@@ -409,9 +408,8 @@ $('src').addEventListener('keydown', (ev) => {
 document.addEventListener('keydown', (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
   if (mod && ev.key === 's') { ev.preventDefault(); save(ev.shiftKey ? null : current); }
-  else if (mod && ev.shiftKey && ev.key.toLowerCase() === 'b') { ev.preventDefault(); if (!$('buildall').hidden) $('buildall').click(); }
   else if (mod && ev.key === 'b') { ev.preventDefault(); $('build').click(); }
-  else if (mod && ev.key === 'Enter') { ev.preventDefault(); $('buildwrite').click(); }
+  else if (mod && ev.key === 'Enter') { ev.preventDefault(); $('run').click(); }
 });
 
 async function save(path) {
@@ -485,7 +483,6 @@ async function setText(path, text) {
     try { saved = await proj.read(path); } catch {}
     files.set(path, { text, saved, sel: [0, 0], scroll: 0 });
   } else files.get(path).text = text;
-  built = null; edits++;
   drawTabs(); drawTree();
 }
 let wbusy = Promise.resolve();
@@ -607,12 +604,10 @@ function buildTitle(b) {
 function drawBuilds() {
   const sel = $('buildsel'), now = proj && projectLayout() ? desc.builds.find((b) => b.id === build) : null;
   $('board').hidden = !proj || !!now?.board;
-  $('buildall').hidden = !now || allBuilds().length < 2;
   $('where').textContent = !proj ? 'no project open' : `${proj.where === 'disk' ? `folder ${proj.name} on the disk` : `${proj.name}, in this browser`}, for ${boardOf(board).name}`;
   if (!now) { sel.hidden = true; return; }
   const all = targets(), rows = all.map((t) => [t.title, `${t.build}|${t.serial}`]);
-  sel.hidden = !rows.length;      // one board too: it says what Write writes
-  $('writeall').hidden = rows.length < 2;
+  sel.hidden = !rows.length;      // one board too: it says whose lines are shown
   const shown = JSON.stringify(rows);
   if (shown !== buildsShown || !sel.options.length) {      // not under the user's hand for nothing
     buildsShown = shown;
@@ -645,7 +640,7 @@ function drawTargets() {
   const rows = all.map((t) => {
     const v = `${t.build}|${t.serial}`, key = keyOf(t), on = online.has(t.serial), mark = marks.get(v);
     return { v, title: t.title, open: v === now, on, fresh: fresh.has(key) && v !== now, mark,
-      tip: `${boardOf(t.board).name}, ${on ? 'plugged in' : 'not plugged in'}${mark ? `; ${mark.text}` : ''}. Press for its serial lines, and to have Write write it` };
+      tip: `${boardOf(t.board).name}, ${on ? 'plugged in' : 'not plugged in'}${mark ? `; ${mark.text}` : ''}. Press for its serial lines, and to choose it` };
   });
   const shown = JSON.stringify(rows);
   if (shown === tabsShown) return;
@@ -666,7 +661,7 @@ async function useBuild(id, { quiet = false } = {}) {
   build = b ? b.id : null;
   board = boardOf((b && b.board) || localStorage.getItem('craft-ide.board') || 'pico_w').id;
   $('board').value = board;
-  built = null; $('dl').hidden = true; wstate = null;
+  $('dl').hidden = true; wstate = null;
   if (proj && build) localStorage.setItem('craft-ide.build.' + proj.id, build);
   drawBuilds(); updateMethod(); drawTabs();
   if (wview) wiringRefresh();
@@ -676,7 +671,7 @@ async function useBuild(id, { quiet = false } = {}) {
 async function useProject(p, { build: want } = {}) {
   if (anyDirty() && !confirm('Some files have changes that are not saved. Leave them?')) { $('projsel').value = proj ? proj.id : ''; return; }
   waiting = null;
-  proj = p; marks.clear(); files.clear(); current = null; diagnostics = []; built = null; wstate = null; hideWiring();
+  proj = p; marks.clear(); files.clear(); current = null; diagnostics = []; made.clear(); wstate = null; hideWiring();
   localStorage.setItem('craft-ide.project', p.id);
   desc = await prj.describe(p);
   // a project of the old layout (files at the top, craft.json): in the browser it is converted at once; a folder on
@@ -838,7 +833,7 @@ $('forget').onclick = async () => {
   await listProjects();
 };
 $('board').onchange = async () => {
-  board = $('board').value; built = null; $('dl').hidden = true;
+  board = $('board').value; $('dl').hidden = true;
   // the board corrected while its device is on the port: that is what the device is remembered as from now on
   const on = port && ident.parseId(lastId), can = on && ident.identify({ usb: ident.fromPort(port.getInfo()), id: { ...on, serial: '' } }).boards;
   if (on && can.includes(board)) { ident.remember(on.serial, { board }); showDevice(board, on); }
@@ -903,21 +898,48 @@ async function anotherBuild() {
 }
 
 // ------------------------------------------------------------------ the compiler (webcc.js in a worker)
-let cc = null, ccWaiting = null, ccQueue = Promise.resolve(), built = null;
-function compiler() {
-  if (!cc) {
-    cc = new Worker('../webcc.js');
-    cc.onmessage = ({ data }) => {
-      if (data.progress) status(data.progress);
-      else if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w(data); }
-    };
-    cc.onerror = (e) => { log('compiler: ' + (e.message || 'failed to start'), 'e'); if (ccWaiting) { const w = ccWaiting; ccWaiting = null; w({ result: { ok: false, log: '' } }); } };
-  }
-  return (msg) => {
-    const p = ccQueue.then(() => new Promise((ok) => { ccWaiting = ok; cc.postMessage(msg); }));
-    ccQueue = p.catch(() => {});
-    return p;
+// Several at once, each a core's worth: a build goes to one that has the board's libraries already, or to a new one. The
+// compiler itself is loaded by the first that needs it and handed to the others
+const CORES = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1), (navigator.deviceMemory || 8) < 8 ? 2 : 4);
+const workers = [], jobs = [], compilers = new Map(), fetching = new Set();      // compilers: 'arm' or 'esp' -> its module
+const compilerOf = (b) => (/^esp/.test(boardOf(b).chip) ? 'esp' : 'arm');
+let building = false;      // several at once: only what is being loaded is told, not each one's steps
+function newWorker() {
+  const w = { worker: new Worker('../webcc.js'), boards: new Set(), has: new Set(), job: null };
+  const free = (data) => { const j = w.job; w.job = null; if (j) { fetching.delete(j.kind); j.ok(data); } nextJobs(); };
+  w.worker.onmessage = ({ data }) => {
+    if (data.progress) { if (!building || /loading|%/.test(data.progress)) status(data.progress); }
+    else if (data.module) { const [kind, m] = data.module; compilers.set(kind, m); w.has.add(kind); fetching.delete(kind); nextJobs(); }
+    else free(data);
   };
+  w.worker.onerror = (e) => {
+    log('compiler: ' + (e.message || 'failed to start'), 'e');
+    workers.splice(workers.indexOf(w), 1); w.worker.terminate();
+    free({ result: { ok: false, log: '' } });
+  };
+  workers.push(w);
+  return w;
+}
+function nextJobs() {
+  for (const j of [...jobs]) {
+    if (!compilers.has(j.kind) && fetching.has(j.kind)) continue;      // it comes: not loaded twice
+    const idle = workers.filter((w) => !w.job);
+    const w = idle.find((x) => x.boards.has(j.board)) || idle[0] || (workers.length < CORES ? newWorker() : null);
+    if (!w) return;
+    jobs.splice(jobs.indexOf(j), 1);
+    w.job = j; w.boards.add(j.board);
+    if (!compilers.has(j.kind)) fetching.add(j.kind);
+    const give = compilers.has(j.kind) && !w.has.has(j.kind) ? [[j.kind, compilers.get(j.kind)]] : [];
+    w.has.add(j.kind);
+    w.worker.postMessage({ ...j.msg, share: true, modules: give });
+  }
+}
+function compiler() {
+  return (msg) => new Promise((ok) => {
+    const b = msg.example || (msg.build || msg.cat || msg.ls).board;
+    jobs.push({ msg, ok, board: b, kind: compilerOf(b) });
+    nextJobs();
+  });
 }
 const learned = new Set();
 async function learnHeaders(b) {
@@ -953,111 +975,104 @@ function parseDiagnostics(text, from = srcFrom) {
   return out;
 }
 function showMarks() { editor.marks(diagnostics.filter((d) => d.file === current).map((d) => ({ line: d.line, kind: d.kind }))); }
-let edits = 0;            // counts the changes to the text, to know a program is not of an older one
-let writing = false;      // Write all is at it: from its first build to its last board
-function lockButtons(on) { for (const id of ['build', 'buildall', 'buildwrite', 'writeall', 'buildram']) $(id).disabled = on || writing; }
-async function buildNow(ram = false) {
-  if (!proj) throw new Error('no project open');
+let writing = false;      // Run is at it: from its first build to its last board
+function lockButtons(on) { for (const id of ['build', 'run', 'buildram']) $(id).disabled = on || writing; }
+// For the RAM of the board chosen: nothing of it is kept
+async function buildForRam() {
   lockButtons(true);
   try {
     status('building…');
-    const t0 = performance.now(), b = board;
-    const { result: r } = await compiler()({ build: { board: b, files: await sources(), ram } });
-    learnHeaders(b);
-    diagnostics = parseDiagnostics(r.log || '');
+    const b = board, { result: r } = await compiler()({ build: { board: b, files: await sources(), ram: true } });
+    diagnostics = parseDiagnostics(r.log || '').map((d) => ({ ...d, on: [] }));
     showMarks();
     if (!r.ok || diagnostics.length) for (const line of (r.log || '').trim().split('\n').filter(Boolean)) {
       const d = parseDiagnostics(line)[0];
       log(line, d ? (d.kind === 'warning' ? 'w' : 'e') : 'i', d ? () => openFile(d.file, { line: d.line, col: d.col }) : null);
     }
-    if (!r.ok) { status(`did not build: ${diagnostics.filter((d) => d.kind === 'error').length || 'see the'} error(s) below`, 'virhe'); built = null; $('dl').hidden = true; return r; }
-    const s = ((performance.now() - t0) / 1000).toFixed(1);
-    const warn = diagnostics.length ? `, ${diagnostics.length} warning${diagnostics.length > 1 ? 's' : ''}` : '';
-    status(`✓ built${warn}`, 'ok');
-    log(`✓ built${warn}`, 'ok', null, `${boardOf(b).name}: ${r.size} bytes in ${s} s`);
-    if (ram) { $('dl').hidden = true; built = null; return { ...r, board: b }; }      // nothing to keep: it is only for now
-    if ($('dl').href) URL.revokeObjectURL($('dl').href);
-    const [ext, data] = r.uf2 ? ['uf2', r.uf2] : r.hex ? ['hex', r.hex] : ['bin', r.bin];
-    $('dl').href = URL.createObjectURL(new Blob([data])); $('dl').download = `${proj.name}-${b}.${ext}`; $('dl').textContent = '.' + ext; $('dl').hidden = false;
-    built = { ...r, board: b };
-    return built;
+    return { ...r, board: b };
   } finally { lockButtons(false); }
 }
-// One program, every board of the project. An error that several boards meet is one line that names them, so what is
-// wrong in the program and what is wrong for one board only are told apart. The board chosen stays chosen.
+// One program, every board of the project, as many at once as there are cores for. An error that several boards meet is
+// one line that names them, so what is wrong in the program and what is wrong for one board only are told apart. A board
+// whose files have not changed since is not built again.
+const made = new Map();      // a build's id -> { key: the files it was made of, r: the result }
 async function buildAll(only = null) {
   if (!proj) throw new Error('no project open');
-  const p = proj, now = build, builds = allBuilds().filter((b) => !only || only.has(b.id)), names = new Map(builds.map((b) => [b.id, buildTitle(b)]));
-  lockButtons(true);
-  const tabs = targets();
+  const p = proj, now = board, tabs = targets();
+  const builds = (projectLayout() ? allBuilds() : [{ id: '', board }]).filter((b) => !only || only.has(b.id));
+  const one = builds.length === 1, names = new Map(builds.map((b) => [b.id, buildTitle(b)]));
+  if (!builds.length) throw new Error('this project has no board yet');
+  lockButtons(true); building = true;
   $('dl').hidden = true;
-  const pending = built = {}, t0 = performance.now();      // an edit meanwhile takes it away: then the result is not the text's any more
-  const found = new Map(), programs = [], rows = [];
+  const t0 = performance.now(), found = new Map(), programs = new Map(), rows = [];
   try {
-    keepView();
-    const edited = new Map([...files].map(([f, x]) => [f, x.text])), list = [...listed], work = [];
-    for (const b of builds) work.push({ b, ...await prj.sources(p, list, b.id, edited) });      // all of them as they are at the press
-    for (const [i, { b, files: src, from }] of work.entries()) {
-      const name = names.get(b.id), t1 = performance.now();
-      status(`${i + 1} of ${work.length}: ${name}`); progress(i / work.length);
-      const { result: r } = await compiler()({ build: { board: b.board, files: src } });
+    const work = [];
+    if (projectLayout()) {
+      keepView();
+      const edited = new Map([...files].map(([f, x]) => [f, x.text])), list = [...listed];
+      for (const b of builds) work.push({ b, ...await prj.sources(p, list, b.id, edited) });      // all of them as they are at the press
+    } else work.push({ b: builds[0], files: await sources(), from: {} });
+    let ready = 0;
+    const tell = () => { status(one ? 'building…' : `building: ${ready} of ${work.length}`); progress(ready / work.length); };
+    tell();
+    await Promise.all(work.map(async ({ b, files: src, from }) => {
+      const name = names.get(b.id), t1 = performance.now(), key = JSON.stringify([b.board, src]), kept = made.get(b.id)?.key === key ? made.get(b.id).r : null;
+      const r = kept || (await compiler()({ build: { board: b.board, files: src } })).result;
+      if (r.ok && proj === p) made.set(b.id, { key, r });
+      ready++; tell();
       const seen = parseDiagnostics(r.log || '', from), errors = seen.filter((d) => d.kind === 'error');
       for (const d of seen) {
-        const key = [d.file, d.line, d.col, d.message].join('\n');
-        if (!found.has(key)) found.set(key, { ...d, on: new Set() });
-        found.get(key).on.add(name);
+        const at = [d.file, d.line, d.col, d.message].join('\n');
+        if (!found.has(at)) found.set(at, { ...d, on: new Set() });
+        found.get(at).on.add(name);
       }
       const go = errors[0] || seen[0], jump = go ? () => openFile(go.file, { line: go.line, col: go.col }) : null;
       if (r.ok) {
         const warn = seen.length ? `, ${seen.length} warning${seen.length > 1 ? 's' : ''}` : '';
-        log(`✓ ${name}${warn}`, 'ok', jump, `${boardOf(b.board).name}: ${r.size} bytes in ${((performance.now() - t1) / 1000).toFixed(1)} s`);
+        log(`✓ ${one ? 'built' : name}${warn}`, 'ok', jump, `${boardOf(b.board).name}: ${r.size} bytes${kept ? ', not changed' : ` in ${((performance.now() - t1) / 1000).toFixed(1)} s`}`);
         const [ext, data] = r.uf2 ? ['uf2', r.uf2] : r.hex ? ['hex', r.hex] : ['bin', r.bin];
-        programs.push([`${b.id}.${ext}`, typeof data === 'string' ? enc.encode(data) : data]);
-        if (b.id === now && built === pending) built = { ...r, board: b.board };      // Write has it ready
+        programs.set(`${b.id || b.board}.${ext}`, typeof data === 'string' ? enc.encode(data) : data);
       } else {
         log(`✗ ${name}${errors.length ? `: ${errors.length} error${errors.length > 1 ? 's' : ''}` : ''}`, 'e', jump, boardOf(b.board).name);
         // the linker's words (a program too large, a name nobody has) have no line in a file
         if (!errors.length) for (const line of (r.log || '').trim().split('\n').filter(Boolean).slice(-12)) log('  ' + line, 'e');
       }
       for (const t of tabs) if (t.build === b.id) mark(`${t.build}|${t.serial}`, r.ok, r.ok ? 'built' : 'did not build');
-      rows.push({ id: b.id, name, board: b.board, ok: r.ok, size: r.size, r });
-    }
+      rows.push({ id: b.id, name, board: b.board, ok: r.ok, size: r.size, r: { ...r, board: b.board } });
+    }));
     const all = [...found.values()].map((d) => ({ ...d, on: [...d.on] }));
     for (const d of all) {
-      const where = d.on.length === builds.length ? 'every board' : d.on.join(', ');
-      log(`${d.file}:${d.line}:${d.col}: ${d.kind}: ${d.message}  [${where}]`, d.kind === 'warning' ? 'w' : 'e', () => openFile(d.file, { line: d.line, col: d.col }));
+      const where = one ? '' : `  [${d.on.length === builds.length ? 'every board' : d.on.join(', ')}]`;
+      log(`${d.file}:${d.line}:${d.col}: ${d.kind}: ${d.message}${where}`, d.kind === 'warning' ? 'w' : 'e', () => openFile(d.file, { line: d.line, col: d.col }));
     }
-    const good = programs.length, done = good === builds.length ? `✓ all ${good} built` : `${good} of ${builds.length} built`;
-    status(done, good === builds.length ? 'ok' : 'virhe');
-    log(done, good === builds.length ? 'ok' : 'e', null, `in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    const good = programs.size, whole = good === builds.length, done = whole ? (one ? '✓ built' : `✓ all ${good} built`) : one ? 'did not build' : `${good} of ${builds.length} built`;
+    status(done, whole ? 'ok' : 'virhe');
+    if (!one) log(done, whole ? 'ok' : 'e', null, `in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     if (proj === p) {
       diagnostics = all; showMarks();
       if (good) {
-        const data = new Map(programs), blob = await pfs.zip({ name: `${p.name}-programs`, list: async () => [...data.keys()], bytes: async (f) => data.get(f) });
+        const [first] = programs, blob = good === 1 ? new Blob([first[1]]) : await pfs.zip({ name: `${p.name}-programs`, list: async () => [...programs.keys()], bytes: async (f) => programs.get(f) });
         if ($('dl').href) URL.revokeObjectURL($('dl').href);
-        $('dl').href = URL.createObjectURL(blob); $('dl').download = `${p.name}-programs.zip`; $('dl').textContent = `${good} programs`; $('dl').hidden = false;
+        $('dl').href = URL.createObjectURL(blob); $('dl').download = good === 1 ? `${p.name}-${first[0]}` : `${p.name}-programs.zip`;
+        $('dl').textContent = good === 1 ? '.' + first[0].split('.').pop() : `${good} programs`; $('dl').hidden = false;
       }
     }
     return rows;
   } finally {
-    if (built === pending) built = null;
+    building = false;
     lockButtons(false);
     progress(null);
+    if (proj === p) learnHeaders(now);
   }
 }
 let busy = false;
-async function buildAndWrite(ram = false, name = '') {
+// A program that is built, onto the board chosen
+async function writeOne(r, { ram = false, name = '' } = {}) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
-  // the debugger first: while the click is fresh, the browser's list opens by itself
-  if (isProbeBoard(board)) {
-    busy = true;
-    try { if (!(await needProbe())) { status('not written', 'virhe'); return false; } } finally { busy = false; }
-  }
-  const r = !ram && built && built.board === board ? built : await buildNow(ram);
-  if (!r.ok) throw new Error('did not build');
   busy = true;
   const details = [], met = [], t0 = performance.now();
   try {
+    if (isProbeBoard(board) && !(await needProbe())) { status('not written', 'virhe'); return false; }
     await settle();      // on its port a board restarts into its loader by itself
     const kind = misfit(), other = kind || unwaited();      // of the right kind, but another was chosen
     if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not ${kind ? `a ${boardOf(board).name}` : ident.recall(waiting)?.name || 'the one chosen'}: left alone.`, 'i');
@@ -1075,7 +1090,7 @@ async function buildAndWrite(ram = false, name = '') {
     const ok = await install(ctx, r);
     if (ok) {
       waiting = null;
-      const done = ram ? '✓ running in RAM' : `✓ ${name ? name + ' ' : ''}written`;
+      const done = ram ? '✓ running in RAM' : `✓ ${name ? name + ' ' : ''}running`;
       status(done, 'ok'); log(done, 'ok', null, [`${boardOf(board).name}, ${((performance.now() - t0) / 1000).toFixed(1)} s`, ...details].join('\n'));
       if (!port) await autoOpen();
       if (!port) serialHint();
@@ -1085,51 +1100,78 @@ async function buildAndWrite(ram = false, name = '') {
     return ok;
   } finally { busy = false; progress(null); refreshOnline(); }
 }
-// Every board of the project that is plugged in, one after another: each is chosen as its tab would choose it, so what
-// keeps Write from the wrong board keeps this too. Then the board chosen before is chosen again.
-async function writeAll() {
+// The board chosen alone, whether it is there already or the user has to be told how to bring it
+async function runOne(ram = false) {
+  if (busy || writing) throw new Error('the page is busy writing: try again in a moment');
+  // the debugger first: while the click is fresh, the browser's list opens by itself
+  if (isProbeBoard(board)) {
+    busy = true;
+    try { if (!(await needProbe())) { status('not written', 'virhe'); return false; } } finally { busy = false; }
+  }
+  const r = ram ? await buildForRam() : (await buildAll(new Set([build || ''])))[0].r;
+  if (!r.ok) { if (ram) status('did not build', 'virhe'); throw new Error('did not build'); }
+  return writeOne(r, { ram });
+}
+// A board of this kind may be there without saying who it is: a program that hangs or is not craftcore's, or its loader
+async function unnamed(b) {
+  if ((await there()).some((x) => !onPort.get(x) && !parked.has(x) && ident.fromPort(x.getInfo())?.boards.includes(b))) return true;
+  return ((await navigator.usb?.getDevices()) ?? []).some((d) => ident.fromLoader(d)?.chips.includes(boardOf(b).chip));
+}
+// Run: every board of the project that is plugged in, one after another. Each is chosen as its tab would choose it, so
+// what keeps a program from the wrong board is the same. Then the board chosen before is chosen again.
+async function runAll() {
   if (!proj) throw new Error('no project open');
   if (busy || writing) throw new Error('the page is busy writing: try again in a moment');
-  const p = proj, before = { build, serial: aimedAt() }, text0 = edits;
+  if (!projectLayout()) return runOne();
+  await refreshOnline();
+  if (busy || writing) return [];      // pressed twice
+  const p = proj, before = { build, serial: aimedAt() }, all = targets();
+  let list = all.filter((t) => t.serial && online.has(t.serial));
+  const chosen = all.find((t) => t.build === before.build && t.serial === before.serial);
+  // the board chosen is not there by its name: brought in by hand if it is the only one, or may be there unnamed
+  if (chosen && !list.includes(chosen) && (!list.length || !chosen.serial || await unnamed(chosen.board))) list.unshift({ ...chosen, hand: true });
+  if (all.length === 1 || (list.length === 1 && list[0].hand)) return runOne();
   writing = true; lockButtons(true);
-  let done = [], list = [], results = new Map();
+  const done = [], results = new Map();
   try {
-    await refreshOnline();
-    const all = targets();
-    list = all.filter((t) => t.serial && online.has(t.serial));
-    const away = all.filter((t) => !list.includes(t)).map((t) => t.title);
+    const away = all.filter((t) => !list.some((x) => x.build === t.build && x.serial === t.serial)).map((t) => t.title);
     // a board that was last seen in another project may have something on it that is wanted
     const other = list.filter((t) => { const at = ident.recall(t.serial)?.project; return at && at !== p.id; });
     if (other.length) {
       const names = other.map((t) => t.title).join(', '), rest = list.length > other.length;
-      const a = await findStep({ title: 'Write these too?', text: `${names}: last used in another project. Writing takes the place of the program there.`,
-        buttons: [QUIT, ...(rest ? [{ label: 'Leave as they are', value: 'rest' }] : []), { label: 'Write all', value: 'all', main: true }] });
+      const a = await findStep({ title: 'Run on these too?', text: `${names}: last used in another project. The program there is replaced.`,
+        buttons: [QUIT, ...(rest ? [{ label: 'Leave as they are', value: 'rest' }] : []), { label: 'Run on all', value: 'all', main: true }] });
       if ($('finddlg').open) $('finddlg').close();
       if (!a.value) { status('not written'); return []; }
       if (a.value === 'rest') list = list.filter((t) => !other.includes(t));
     }
-    if (!list.length) { status('no board is plugged in', 'virhe'); log(`none of the project's boards is plugged in: ${away.join(', ')}`, 'e'); return []; }
     if (away.length) log(`not plugged in: ${away.join(', ')}`, 'i');
+    const choose = async (t) => {
+      if (t.build !== build) await useBuild(t.build, { quiet: true });
+      if (t.serial) await waitFor(t.serial); else waiting = null;
+      const at = port && ident.parseId(lastId)?.serial;
+      if (at && at !== t.serial) await park();
+    };
+    // a debugger this page may not use yet: asked now, while the click is fresh
+    const ask = list.find((t) => isProbeBoard(t.board) && t.serial && !online.get(t.serial)?.probe);
+    if (ask) try { await choose(ask); await needProbe(); } catch { /* told when its turn comes */ }
+    if (ask && chosen) await choose(chosen);      // what the build says is told in the user's own tab
     for (const x of await buildAll(new Set(list.map((t) => t.build)))) results.set(x.id, x.r);
     for (const t of list) {
-      const r = results.get(t.build), v = `${t.build}|${t.serial}`;
+      const r = results.get(t.build);
       if (proj !== p) throw new Error('another project was opened: the rest is not written');
-      if (!r?.ok) { done.push({ ...t, ok: false, why: 'did not build' }); continue; }
+      if (!r?.ok) { done.push(false); continue; }
       let ok = false, why = 'not written';
       try {
-        if (t.build !== build) await useBuild(t.build, { quiet: true });
-        await waitFor(t.serial);
-        const at = port && ident.parseId(lastId)?.serial;
-        if (at && at !== t.serial) await park();
-        if (!online.has(t.serial)) throw new Error('not plugged in any more');
-        if (!isProbeBoard(t.board) && !port) throw new Error(shut ? 'its serial port was closed here: open it, and write it again' : 'its serial port does not open: another program or tab holds it');
-        built = { ...r, board: t.board };
-        ok = !!(await buildAndWrite(false, t.title));
-        if (ok) ident.remember(t.serial, { project: p.id });
+        await choose(t);
+        if (!t.hand && !online.has(t.serial)) throw new Error('not plugged in any more');
+        if (!t.hand && !isProbeBoard(t.board) && !port) throw new Error(shut ? 'its serial port was closed here: open it, and press Run again' : 'its serial port does not open: another program or tab holds it');
+        ok = !!(await writeOne(r, { name: t.title }));
+        if (ok && t.serial) ident.remember(t.serial, { project: p.id });
       } catch (e) { why = e.message; }
       if (!ok) log(`✗ ${t.title}: ${why}`, 'e');
-      mark(v, ok, ok ? 'written' : why);
-      done.push({ ...t, ok, why });
+      mark(`${t.build}|${t.serial}`, ok, ok ? 'running' : why);
+      done.push(ok);
     }
     return done;
   } finally {
@@ -1137,22 +1179,18 @@ async function writeAll() {
     if (done.length && proj === p) {
       if (before.build !== build) await useBuild(before.build, { quiet: true });
       if (before.serial) await waitFor(before.serial).catch(() => {});
-      if (results.get(build)?.ok && edits === text0) built = { ...results.get(build), board };
-      const n = done.filter((t) => t.ok).length, whole = n === list.length;
-      const text = whole ? `✓ all ${n} written` : `${n} of ${list.length} written`;
-      status(text, whole ? 'ok' : 'virhe'); log(text, whole ? 'ok' : 'e');
+      const n = done.filter(Boolean).length, whole = n === list.length;
+      const text = whole ? (n === 1 ? '✓ running' : `✓ running on all ${n}`) : `running on ${n} of ${list.length}`;
+      status(text, whole ? 'ok' : 'virhe'); if (list.length > 1) log(text, whole ? 'ok' : 'e');
+      $('dl').hidden = !$('dl').href;
       listen();
     }
   }
 }
-$('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
-$('buildall').onclick = () => busy ? log('still writing: one moment', 'i') : buildAll().catch((e) => { log('build all: ' + e.message, 'e'); status('not built', 'virhe'); });
-$('writeall').onclick = () => busy || writing ? log('still writing: one moment', 'i') : writeAll().catch((e) => { log('write all: ' + e.message, 'e'); status('not written', 'virhe'); });
-$('buildwrite').onclick = () => {
-  if (busy) return log('still writing: one moment', 'i');
-  buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
-};
-$('buildram').onclick = () => busy ? log('still writing: one moment', 'i') : buildAndWrite(true).catch((e) => { log('run in RAM: ' + e.message, 'e'); status('not started', 'virhe'); });
+const asked = (f, what) => () => (busy || writing ? log('still writing: one moment', 'i') : f().catch((e) => { if (e.message !== 'did not build') { log(e.message, 'e'); status(what, 'virhe'); } }));
+$('build').onclick = asked(() => buildAll(), 'not built');
+$('run').onclick = asked(() => runAll(), 'not written');
+$('buildram').onclick = asked(() => { $('more').open = false; return runOne(true); }, 'not started');
 // The probe's controls show only where they are needed: for a board written through a probe, while one is connected,
 // and when a probe last seen on this board's chip is plugged in
 function probeRow() {
@@ -1166,7 +1204,7 @@ function updateMethod() {
   // only for the chip the probe is on: another of the project's boards may have its debugger connected
   $('viaprobelabel').hidden = !(target && !['probe', 'esp', 'fw'].includes(m) && (preferred()?.test(target.chip.name) ?? true));
   if ($('viaprobelabel').hidden) $('viaprobe').checked = false;
-  $('buildwrite').title = `Build, then write it onto the board: ${{ probe: 'through the debug probe', bootsel: 'the Pico restarts into BOOTSEL and its boot ROM writes it', dfu: 'the STM32 restarts into its ROM\'s DFU', 'serial dfu': 'the nRF52840 restarts into its bootloader', esp: 'over its serial port with ++fw when it runs craftcore, otherwise through its ROM\'s loader', fw: 'over its serial port with ++fw (it runs craftcore: install hello from the console first)' }[m]} (Ctrl+Enter)`;
+  $('run').title = `Build, and put the program on every board of the project that is plugged in (Ctrl+Enter). ${boardOf(board).name}: ${{ probe: 'through the debug probe', bootsel: 'the Pico restarts into BOOTSEL and its boot ROM writes it', dfu: 'the STM32 restarts into its ROM\'s DFU', 'serial dfu': 'the nRF52840 restarts into its bootloader', esp: 'over its serial port with ++fw when it runs craftcore, otherwise through its ROM\'s loader', fw: 'over its serial port with ++fw (it runs craftcore: install hello from the console first)' }[m]} (Ctrl+Enter)`;
 }
 
 // ------------------------------------------------------------------ the board's serial port
@@ -1683,9 +1721,9 @@ async function waitFor(serial) {
 }
 function toldWaiting() {
   if (!waiting) return;
-  if (online.has(waiting)) { waiting = null; status('press Write', 'ok'); return; }
+  if (online.has(waiting)) { waiting = null; status('press Run', 'ok'); return; }
   const name = (s) => ident.recall(s)?.name, on = port && ident.parseId(lastId)?.serial;
-  status(`${on ? `${name(on) || 'another board'} is plugged in, not ${name(waiting) || 'the board'}: ` : ''}plug in ${name(waiting) || 'the board'}, then press Write`, on ? 'virhe' : '');
+  status(`${on ? `${name(on) || 'another board'} is plugged in, not ${name(waiting) || 'the board'}: ` : ''}plug in ${name(waiting) || 'the board'}, then press Run`, on ? 'virhe' : '');
 }
 for (const bus of [navigator.serial, navigator.usb, navigator.hid]) {
   bus?.addEventListener('disconnect', (e) => { onPort.delete(e.target); silent.delete(e.target); refreshOnline(); });
@@ -2089,9 +2127,9 @@ async function boardFound({ boards, id, what }, again, pick) {
   const name = boardOf(b).name, same = proj && has(b);
   if (same) {
     if (same.id !== build) await useBuild(same.id);
-    status(`${name}: press Write`, 'ok');
+    status(`${name}: press Run`, 'ok');
     if (!again && !nameless) return null;
-    const r = await findStep({ title: `✓ ${known}${name}`, ask: ask(), text: `${what} Press Write to put ${proj.name} on it.`, buttons: [OTHER, { label: 'OK', value: 'ok', main: true }] });
+    const r = await findStep({ title: `✓ ${known}${name}`, ask: ask(), text: `${what} Press Run to put ${proj.name} on it.`, buttons: [OTHER, { label: 'OK', value: 'ok', main: true }] });
     keepName(serial, r); if (id) showDevice(b, id);
     return r.value === 'other' ? r.value : null;
   }
@@ -2110,19 +2148,19 @@ async function boardFound({ boards, id, what }, again, pick) {
     await useProject(await pfs.open(own.id));
     const mine = has(b);
     if (mine && mine.id !== build) await useBuild(mine.id);
-    status(mine ? 'press Write' : `${own.name} has no build for the ${name}`, mine ? 'ok' : 'virhe');
+    status(mine ? 'press Run' : `${own.name} has no build for the ${name}`, mine ? 'ok' : 'virhe');
   } else if (r.value === 'build') {
     const nb = await newBuild(b);
     if (nb) await useBuild(nb);
-    status('press Write', 'ok');
+    status('press Run', 'ok');
   } else if (r.value === 'demo' || r.value === 'write') {
     const p = await demoProject(b);
     if (serial) ident.remember(serial, { project: p.id });
-    if (r.value === 'demo') { status('press Write', 'ok'); return null; }
+    if (r.value === 'demo') { status('press Run', 'ok'); return null; }
     $('finddlg').close();
     for (;;) {
       let why = 'The log says what happened.';
-      if (await buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); why = e.message; })) break;
+      if (await runOne().catch((e) => { log(e.message, 'e'); why = e.message; })) break;
       if (proj?.id !== p.id) return null;
       status('not written', 'virhe');
       const l = await findStep({ title: 'The demo is not on the board yet', text: why, steps: ['Check that the board is plugged in.', 'Press Try again.'],
@@ -2142,7 +2180,7 @@ async function boardFound({ boards, id, what }, again, pick) {
     const unnamed = now && !ident.recall(now.serial).name;
     if (now && (unnamed || first)) {
       const l = await findStep({ title: '✓ The demo runs', text: first ? '' : 'Its answer is in the lines below.', ask: unnamed ? askName(now.serial, b) : null,
-        steps: first ? ['The board answers in the lines below.', 'Change the program: app/main.c, open in the editor.', 'Press Write, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
+        steps: first ? ['The board answers in the lines below.', 'Change the program: app/main.c, open in the editor.', 'Press Run, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
       keepName(now.serial, l); showDevice(b, now);
     }
   } else return r.value;
@@ -2276,7 +2314,6 @@ $('preset').onclick = async () => { try { await target.reset(); log('reset: the 
 // ------------------------------------------------------------------ Claude
 const none = { type: 'object', properties: {}, additionalProperties: false };
 const taking = async (set, f) => { const got = []; set.add(got); try { await f(); } finally { set.delete(got); } return got; };
-const diagText = () => diagnostics.map((d) => `${d.file}:${d.line}:${d.col}: ${d.kind}: ${d.message}`).join('\n');
 async function fileText(path) { return files.has(path) ? files.get(path).text : proj.read(path); }
 async function putText(path, text) {
   // into the editor, not onto the disk: the user saves (Ctrl+S)
@@ -2286,7 +2323,6 @@ async function putText(path, text) {
     try { saved = await proj.read(path); } catch {}
     files.set(path, { text, saved, sel: [0, 0], scroll: 0 });
   } else files.get(path).text = text;
-  built = null; edits++;
   await openFile(path);
 }
 const tools = [
@@ -2306,16 +2342,12 @@ const tools = [
       await putText(path, s.replace(old_text, () => new_text));
       return `${path} changed (not saved yet)`;
     } },
-  { name: 'build', description: 'Build the project for its board, here in the browser. Returns the result and every error and warning with file:line.',
-    input_schema: none, run: async () => { const r = await buildNow(); return r.ok ? `built: ${r.size} bytes${diagnostics.length ? '\n' + diagText() : ''}` : `did not build:\n${diagText() || r.log}`; } },
-  { name: 'build_all', description: 'Build the one program for every board of the project (each folder in builds/), here in the browser. Returns how each went, and every error and warning once with the boards that meet it. Use it after a change to app/ or lib/ in a project with several boards.',
-    input_schema: none, run: async () => { const rows = await buildAll(); return [...rows.map((r) => `${r.id} (${r.name}): ${r.ok ? `built, ${r.size} bytes` : 'did not build'}`), ...diagnostics.map((d) => `${d.file}:${d.line}:${d.col}: ${d.kind}: ${d.message} [${d.on.join(', ')}]`)].join('\n'); } },
-  { name: 'build_and_write', description: 'Build, then write the program onto the board, the way its kind of board takes it. Returns what the page showed. If the user must press a button (choose a device), it says so.',
-    input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite())).join('\n') },
-  { name: 'write_all', description: 'Build for every board of the project that is plugged in, and write each of them, one after another. Returns what the page showed. Only when the user asked for all the boards to be written.',
-    input_schema: none, run: async () => (await taking(logTaps, () => writeAll())).join('\n') },
+  { name: 'build', description: 'Build the one program for every board of the project (each folder in builds/), here in the browser. Returns how each went, and every error and warning once with the boards that meet it.',
+    input_schema: none, run: async () => { const rows = await buildAll(); return [...rows.map((r) => `${r.name}: ${r.ok ? `built, ${r.size} bytes` : 'did not build' + (diagnostics.length ? '' : '\n' + r.r.log)}`), ...diagnostics.map((d) => `${d.file}:${d.line}:${d.col}: ${d.kind}: ${d.message} [${d.on.join(', ')}]`)].join('\n'); } },
+  { name: 'run', description: 'Build, then put the program on every board of the project that is plugged in, one after another, the way its kind of board takes it. Returns what the page showed. If the user must press a button (choose a device), it says so.',
+    input_schema: none, run: async () => (await taking(logTaps, () => runAll())).join('\n') },
   { name: 'run_in_ram', description: 'Build the project to run from RAM, load it through the debug probe and start it. The flash is not touched, so this is the way to try changes on a board with a debug probe (quicker, and it wears nothing); a restart (++rst, the watchdog) goes back to the program in the flash. Not for a Pico, an STM32 or the XIAO.',
-    input_schema: none, run: async () => (await taking(logTaps, () => buildAndWrite(true))).join('\n') },
+    input_schema: none, run: async () => (await taking(logTaps, () => runOne(true))).join('\n') },
   { name: 'send_line', description: 'Send a line to the board on its serial port and return the lines it answers within wait_ms (default 1500).',
     input_schema: { type: 'object', properties: { line: { type: 'string' }, wait_ms: { type: 'integer' } }, required: ['line'], additionalProperties: false },
     run: async ({ line, wait_ms = 1500 }) => (await taking(lineTaps, async () => { await sendRaw(line); await wait(Math.min(wait_ms, 15000)); })).join('\n') || '(nothing came back)' },
@@ -2405,8 +2437,8 @@ How to work:
 - Read the files before changing them: the user edits them too. Small changes with edit_file; write_file for a new file or a new version of a small one.
 - Your changes go into the editor, not onto the disk: tell the user to save (Ctrl+S, or Save all) when they are good. The project may be a folder on their disk under git.
 - Build after each change and fix every error and warning before going on.
-- On a board with a debug probe try changes with run_in_ram, and use build_and_write when the user wants the program to stay.
-- When the change is meant for the board, use build_and_write, then try it with send_line (read_lines for what it sends by itself) and say what you saw. Ask the board rather than guess readings.
+- On a board with a debug probe try changes with run_in_ram, and use run when the user wants the program to stay.
+- When the change is meant for the board, use run, then try it with send_line (read_lines for what it sends by itself) and say what you saw. Ask the board rather than guess readings.
 - If the serial port is not open or no probe is connected, ask the user to press the button under the editor.
 - For a register or function you are not sure of, read the headers with list_sdk and read_sdk rather than guessing.
 - The modules on the board are in wiring.toml: use their pins from board_pins.h (PIN_...), never numbers of your own. To add or take off a module use wiring_add and wiring_remove (they pick the pins and keep board_pins.h in step); never edit board_pins.h by hand. A net with kind "3v3" on a GPIO pin powers its module from that pin: drive the pin high at start. Tell the user to wire as the Wiring tab shows, and to check the print on a module marked "check pins".

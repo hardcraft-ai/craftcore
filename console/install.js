@@ -125,9 +125,10 @@ export async function bootselDevice() {
   return { device, chip: BOOT_PID[device.productId] };
 }
 // A Pico in BOOTSEL this page was allowed to use before
-export async function allowedBootsel() {
+// (not: one that was in BOOTSEL already, when the one meant is on its way there: they all look the same)
+export async function allowedBootsel(not = null) {
   if (!navigator.usb) return null;
-  const d = (await navigator.usb.getDevices()).find((x) => x.vendorId === PICO_VID && BOOT_PID[x.productId]);
+  const d = (await navigator.usb.getDevices()).find((x) => x !== not && x.vendorId === PICO_VID && BOOT_PID[x.productId]);
   return d ? { device: d, chip: BOOT_PID[d.productId] } : null;
 }
 
@@ -189,7 +190,9 @@ async function afterWrite(ctx, t0, t1, what) {
 async function installPico(ctx, r) {
   if (!navigator.usb) throw new Error(noUsb + ' Or download the .uf2 and drop it on the drive.');
   const t0 = performance.now(), usbLink = ctx.link && ctx.link.port ? ctx.link : null;
-  const find = unlessForgotten('pico', allowedBootsel);
+  // with the board on its port, another Pico in BOOTSEL is not the one to write
+  const stray = usbLink ? (await allowedBootsel())?.device : null;
+  const find = unlessForgotten('pico', () => allowedBootsel(stray));
   let target = await find(), sent = false;
   if (!target && usbLink) {
     ctx.status('restarting the Pico into BOOTSEL…'); sent = true;
