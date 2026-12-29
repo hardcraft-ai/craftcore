@@ -27,6 +27,7 @@
 //                             //   close(), reopen(ms) -> true when the same board answers on it again,
 //                             //   hush(on): optional, the lines not shown while on }
 //     target,                 // a probe's attached target (swd.js), or null
+//     met(role, device),      // optional: a device of the board's own that the write used ('loader'), to remember
 //     viaProbe,               // write through the probe even when the board has its own way
 //   }
 
@@ -200,6 +201,7 @@ async function installPico(ctx, r) {
       hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice, found: find });
     if (!target) { ctx.status('not written'); ctx.log('Nothing written. No "RP2 Boot" in the list? The Pico is not in BOOTSEL.', 'i'); return false; }
   }
+  ctx.met?.('loader', target.device);
   if (target.chip !== r.chip) throw new Error(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico, Pico W or Tiny 2040' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
   ctx.status('writing…'); ctx.progress(0);
   const w = await writeUf2(target.device, target.chip, r.uf2, ctx.progress, true);
@@ -230,6 +232,7 @@ async function installStm32(ctx, r) {
       return false;
     }
   }
+  ctx.met?.('loader', device);
   const d = await dfu.open(device);
   ctx.status('writing…'); ctx.progress(0);
   const w = await d.install([[r.base, r.bin]], { progress: ctx.progress });
@@ -259,6 +262,7 @@ async function installNrf52(ctx, r) {
     if (!boot) { ctx.status('not written'); ctx.log('Nothing written. The board not in the list? It is not in its bootloader.', 'i'); return false; }
   }
   ctx.status('writing…'); ctx.progress(0);
+  ctx.met?.('loader', boot);
   await boot.open({ baudRate: 115200 });
   let w;
   try { w = await nrf.install(boot, r.bin, { progress: ctx.progress }); } finally { try { await boot.close(); } catch {} }
