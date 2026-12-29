@@ -161,4 +161,9 @@ dialog .rivi { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 #tervetuloa ol.askeleet li { margin: 4px 0; }
 #tervetuloa #wconnect { font-size: 15px; padding: 8px 16px; }
 dialog .huom { margin: 0; color: var(--himmea); font: 12.5px/1.45 var(--mono); white-space: pre-line; }
-#devbuttons { flex-wrap: wrap; }
+#finddlg { width: min(34rem, 92vw); box-sizing: border-box; }
+#findsteps { margin: 0 0 4px; padding-left: 1.4em; } #findsteps li { margin: 8px 0; } #findsteps:empty, #findtext:empty, #finditems:empty, #findnote:empty { display: none; }
+#findtext { margin: 0 0 8px; }
+#finditems { display: grid; gap: 6px; margin: 10px 0; max-height: 50vh; overflow: auto; }
+#finditems button { text-align: left; padding: 9px 12px; } #finditems small { display: block; margin-top: 2px; font-weight: normal; color: var(--himmea); }
+#findbuttons { flex-wrap: wrap; }

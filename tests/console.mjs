@@ -104,6 +104,28 @@ await test('a board is found from its port and its answer', async () => {
   assert.equal(ident.identify({ usb: odd }).board, null);
 });
 
+await test('a device has a name of its own', async () => {
+  assert.equal(ident.nextName('pico_w'), 'pico-w-1');
+  ident.remember('AA01', { board: 'pico_w', name: 'pico-w-1' });
+  assert.equal(ident.nextName('pico_w'), 'pico-w-2');
+  assert.equal(ident.named(' Pico-W-1 '), 'AA01');
+  assert.equal(ident.named('other'), null);
+  ident.remember('AA01', { project: 'b:x' });
+  assert.equal(ident.recall('AA01').name, 'pico-w-1');
+  // the registry is the console's: its fields are left as they are, and it finds what it needs
+  const at = () => JSON.parse(localStorage.getItem('craft-registry'));
+  const r = at(); r.devices.BB02 = { name: 'hello-1', serial: 'BB02', board: 'Raspberry Pi Pico W', nick: 'attic', use: 'lent' }; r.usb.push('2e8a:000a');
+  localStorage.setItem('craft-registry', JSON.stringify(r));
+  assert.equal(ident.recall('BB02').name, 'attic');
+  ident.remember('BB02', { board: 'pico_w' });
+  assert.equal(at().devices.BB02.use, 'lent'); assert.equal(at().devices.BB02.board, 'Raspberry Pi Pico W'); assert.deepEqual(at().usb, ['2e8a:000a']);
+  assert.ok(Object.values(at().devices).every((d) => d.name));
+  // the IDE's own list of before is brought along once
+  localStorage.setItem('craft-ide.devices', JSON.stringify({ CC03: { board: 'pico', project: 'b:y', seen: '2026-12-20' } }));
+  assert.equal(ident.recall('CC03').board, 'pico'); assert.equal(localStorage.getItem('craft-ide.devices'), null);
+  ident.forget('CC03'); assert.equal(ident.recall('CC03'), null);
+});
+
 await test('every board of the IDE is known by a port and by a program', async () => {
   const { readFileSync } = await import('node:fs');
   const page = readFileSync(new URL('../console/ide/index.html', import.meta.url), 'utf8');

@@ -48,6 +48,18 @@ const FW = {
   'fw-esp32': ['maker_esp32', 'feather_esp32s3', 'xiao_esp32c3', 'xiao_esp32c6'],
 };
 
+// For the browser's list of serial ports: only the makers a board here can come from
+export const PORT_FILTERS = [...new Set(PORTS.map((p) => p.vid))].map((usbVendorId) => ({ usbVendorId }));
+
+// A chip in its ROM's loader, as WebUSB sees it: { what, chips } or null. The loader tells the chip, not the board
+const LOADERS = [
+  { vid: 0x2e8a, pid: 0x0003, what: 'a Pico in BOOTSEL', chips: ['rp2040'] },
+  { vid: 0x2e8a, pid: 0x000f, what: 'a Pico 2 in BOOTSEL', chips: ['rp2350'] },
+  { vid: 0x0483, pid: 0xdf11, what: 'an STM32 in DFU mode', chips: ['stm32', 'stm32l4'] },
+];
+export const LOADER_FILTERS = LOADERS.map((l) => ({ vendorId: l.vid, productId: l.pid }));
+export const fromLoader = (d) => LOADERS.find((l) => l.vid === d.vendorId && l.pid === d.productId) || null;
+
 // The boards this file knows by their port, and by their program (for the tests: every board of the IDE is here)
 export const known = () => ({ ports: PORTS.flatMap((p) => p.boards), programs: Object.values(FW).flat() });
 
@@ -66,15 +78,48 @@ export function parseId(line) {
   return { name: m[1], app: m[1].replace(/-[0-9a-f]{6}$/, ''), serial: m[2].toUpperCase(), fw: m[3], version: m[4] };
 }
 
-const KEY = 'craft-ide.devices';
-const devices = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
-export const recall = (serial) => (serial && devices()[serial]) || null;
-export function remember(serial, data) {
-  if (!serial) return;
-  const all = devices();
-  all[serial] = { ...all[serial], ...data, seen: new Date().toISOString().slice(0, 10) };
-  localStorage.setItem(KEY, JSON.stringify(all));
+// The devices this browser has met: the console's registry (index.html), which both pages keep, so a nickname given on
+// one is on the other too. A device there: { name, serial, fw, nick, first, seen, … }, and of the IDE's own `ideBoard`
+// (the board's id here; `board` is the console's words for it) and `project`.
+const KEY = 'craft-registry', OLD = 'craft-ide.devices';
+const day = () => new Date().toLocaleDateString('sv');
+function registry() {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* begun anew */ }
+  r = { usb: [], ...r, devices: r?.devices || {} };
+  const old = localStorage.getItem(OLD);         // the IDE's own list, before it shared the console's
+  if (old) {
+    try {
+      for (const [k, d] of Object.entries(JSON.parse(old))) {
+        const x = (r.devices[k] ||= { name: k, serial: k, first: d.seen });
+        x.ideBoard ||= d.board; x.project ||= d.project; x.nick ||= d.name; x.seen ||= d.seen;
+      }
+    } catch { /* not readable: nothing to bring */ }
+    localStorage.removeItem(OLD);
+    localStorage.setItem(KEY, JSON.stringify(r));
+  }
+  return r;
 }
+const shown = (serial, d) => ({ serial, board: d.ideBoard, project: d.project, name: d.nick || '', device: d.name, fw: d.fw, seen: d.seen });
+export function recall(serial) { const d = serial && registry().devices[serial]; return d ? shown(serial, d) : null; }
+export const devices = () => Object.entries(registry().devices).map(([k, d]) => shown(k, d)).sort((a, b) => (b.seen || '').localeCompare(a.seen || ''));
+// The user's own names for the devices, the ones on their stickers: whose a name is, and the next free one for a board
+export const named = (name) => devices().find((d) => d.name.toLowerCase() === name.trim().toLowerCase())?.serial || null;
+export function nextName(board) {
+  for (let n = 1; ; n++) { const name = `${board.replace(/_/g, '-')}-${n}`; if (!named(name)) return name; }
+}
+// data: { board, project, name (the nickname), id (what parseId gave) }, any of them
+export function remember(serial, { board, project, name, id } = {}) {
+  if (!serial) return;
+  const r = registry(), d = (r.devices[serial] ||= { name: serial, serial, first: day() });
+  if (id) { d.name = id.name; d.fw = `${id.fw} ${id.version}`; }
+  if (board) d.ideBoard = board;
+  if (project) d.project = project;
+  if (name) d.nick = name;
+  d.seen = day();
+  localStorage.setItem(KEY, JSON.stringify(r));
+}
+export function forget(serial) { const r = registry(); delete r.devices[serial]; localStorage.setItem(KEY, JSON.stringify(r)); }
 
 // What is known put together: the boards it can be, and the one it is when only one is left
 export function identify({ usb = null, id = null, boards = null } = {}) {
