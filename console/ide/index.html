@@ -19,7 +19,6 @@
 <header class="bar">
   <a class="merkki" href="https://github.com/hardcraft-ai/craftcore" title="craftcore on GitHub">craftcore <small>IDE</small></a>
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
-  <select id="buildsel" hidden title="The board to build for and write to" aria-label="The board"></select>
   <select id="board" hidden title="The board this build is for (kept in its build.toml)"></select>
   <span class="ero"></span>
   <button id="build" title="Build for every board of the project, here in this browser (Ctrl+B)">Build</button>
@@ -583,11 +582,11 @@ async function listProjects(selectId) {
   const all = await pfs.projects();
   const sel = $('projsel');
   sel.replaceChildren(...all.map((p) => new Option(`${p.name}${p.where === 'disk' ? '  (folder)' : ''}`, p.id)),
-    new Option('New project…', '+new'), ...(proj && projectLayout() ? [new Option('This project on another board…', '+build')] : []), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
+    new Option('New project…', '+new'), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
   if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
   return all;
 }
-// The boards the project is for, in the list beside it, by their nicknames: each known board of a kind it has a build
+// The boards the project is for, in the tabs over the lines, by their nicknames: each known board of a kind it has a build
 // for. A build none of them is of goes by its board's name; of two builds for one kind of board, the build's name too.
 const aimKey = () => 'craft-ide.aim.' + proj.id;
 // Known boards taken off this project while another of their kind stays in it
@@ -600,7 +599,6 @@ function aimedAt() {      // the board meant: the one waited for, the one on the
   return fits(waiting) || (port && fits(ident.parseId(lastId)?.serial)) || fits(localStorage.getItem(aimKey())) ||
     (ident.devices().filter((d) => d.board === board && !isOut(d.serial)).sort((x, y) => (y.project === proj.id) - (x.project === proj.id) || online.has(y.serial) - online.has(x.serial))[0]?.serial ?? '');
 }
-let buildsShown = '';
 const allBuilds = () => desc.builds.filter((b) => BOARDS.some((x) => x.id === b.board));
 // a build by the names its boards were given here; a board not met yet by what it is
 function buildTitle(b) {
@@ -608,18 +606,11 @@ function buildTitle(b) {
   return (mine.join(', ') || boardOf(b.board).name) + (desc.builds.filter((x) => x.board === b.board).length > 1 ? ` · ${b.id}` : '');
 }
 function drawBuilds() {
-  const sel = $('buildsel'), now = proj && projectLayout() ? desc.builds.find((b) => b.id === build) : null;
+  const now = proj && projectLayout() ? desc.builds.find((b) => b.id === build) : null;
   $('board').hidden = !proj || !!now?.board;
   $('where').textContent = !proj ? 'no project open' : `${proj.where === 'disk' ? `folder ${proj.name} on the disk` : `${proj.name}, in this browser`}, for ${boardOf(board).name}`;
-  if (!now) { sel.hidden = true; return; }
-  const all = targets(), rows = all.map((t) => [t.title, `${t.build}|${t.serial}`]);
-  sel.hidden = !rows.length;      // one board too: it says whose lines are shown
-  const shown = JSON.stringify(rows);
-  if (shown !== buildsShown || !sel.options.length) {      // not under the user's hand for nothing
-    buildsShown = shown;
-    sel.replaceChildren(...rows.map(([t, v]) => new Option(t, v)), new Option('Another board…', '+new'));
-  }
-  sel.value = `${build}|${aimedAt()}`;
+  if (!now) { $('targets').hidden = true; return; }
+  const all = targets();
   const key = keyOf({ build, serial: aimedAt() });
   showPane(key, all.length > 1 && !(paneKey === keyOf({ build, serial: '' }) && !panes.has(key)));
   drawTargets();
@@ -640,7 +631,7 @@ const ofProject = (serial) => { const all = targets(); return all.length > 1 && 
 let tabsShown = '';
 function drawTargets() {
   const all = targets(), nav = $('targets');
-  nav.hidden = all.length < 2;
+  nav.hidden = !all.length;      // one board too: it says whose lines are shown
   if (nav.hidden) return;
   const now = `${build}|${aimedAt()}`;
   const rows = all.map((t) => {
@@ -651,6 +642,9 @@ function drawTargets() {
   const shown = JSON.stringify(rows);
   if (shown === tabsShown) return;
   tabsShown = shown;
+  const more = Object.assign(document.createElement('button'), { type: 'button', className: 'lisaa', textContent: '+', title: 'This project on another board too' });
+  more.setAttribute('aria-label', more.title);
+  more.onclick = () => (busy || writing || building ? log('still busy: one moment', 'i') : anotherBuild());
   nav.replaceChildren(...rows.map((t) => {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = t.title; b.title = t.tip; b.dataset.v = t.v;
@@ -663,9 +657,9 @@ function drawTargets() {
     off.onclick = () => dropTarget(t.v).catch((e) => log(`${t.title}: ${e.message}`, 'e'));
     const box = document.createElement('span');
     if (t.open) box.className = 'auki';
-    box.append(b, off);
+    box.append(b, ...(rows.length > 1 ? [off] : []));
     return box;
-  }));
+  }), more);
 }
 // A board off the project: the program stays, and so does the board in the list of boards. Its build goes with the last
 // board of its kind; when that has more in it than which board it is (its wiring, its pins), that is asked first
@@ -856,7 +850,6 @@ $('projsel').onchange = async () => {
   const v = $('projsel').value;
   if (v === '+new') return newProject();
   if (v === '+folder') return openFolder();
-  if (v === '+build') { $('projsel').value = proj.id; return anotherBuild(); }
   try { await useProject(await pfs.open(v)); } catch (e) { log(e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 };
 $('wnew').onclick = () => newProject();
@@ -911,10 +904,6 @@ async function useTarget(v) {
   if (serial) await waitFor(serial);
   else if (ofProject(ident.parseId(lastId)?.serial)) await park();
 }
-$('buildsel').onchange = async () => {
-  if ($('buildsel').value === '+new') { drawBuilds(); return anotherBuild(); }
-  await useTarget($('buildsel').value);
-};
 // The open project on another board: one of those this browser knows, by its nickname, or any from the list. A known
 // board of a kind the project has a build for takes that build; the list always makes a new one.
 async function anotherBuild() {
@@ -2525,7 +2514,7 @@ $('aichat-open').onclick = async (ev) => {
 // ------------------------------------------------------------------ start: the project open last time
 (async () => {
   $('src').readOnly = true;
-  $('buildsel').hidden = true;
+  $('targets').hidden = true;
   drawBoards(); refreshOnline();
   const all = await listProjects();
   const last = localStorage.getItem('craft-ide.project'), p = all.find((x) => x.id === last);
