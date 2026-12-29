@@ -343,8 +343,8 @@ async function installEsp(ctx, r) {
 // How a board takes its program, for the page to say
 export function method(chip, viaProbe = false) {
   if (ESP_CHIPS.includes(chip)) return chip === 'esp32c3' || chip === 'esp32c6' ? 'fw' : 'esp';
-  if (chip === 'efr32' || chip === 'cc26x2' || chip === 'max32' || chip === 'sam' || chip === 'stm32h5' || chip === 'stm32g0' || viaProbe) return 'probe';
-  return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
+  if (chip === 'efr32' || chip === 'cc26x2' || chip === 'max32' || chip === 'sam' || chip === 'stm32h5' || chip === 'stm32g0' || chip === 'stm32wba' || chip === 'stm32wl3' || viaProbe) return 'probe';
+  return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', stm32l4: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
 }
 
 export async function install(ctx, r) {

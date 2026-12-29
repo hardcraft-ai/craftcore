@@ -17,8 +17,8 @@
 const PORTS = [
   { vid: 0x2e8a, pid: 0x000a, what: 'a Raspberry Pi Pico running a program', boards: ['pico', 'pico_w', 'pico2', 'pico2_w', 'tiny2040'] },
   { vid: 0x2e8a, what: 'a Raspberry Pi board', boards: ['pico', 'pico_w', 'pico2', 'pico2_w', 'tiny2040'] },
-  { vid: 0x0483, pid: 0x5740, what: 'an STM32F0 running craftcore', boards: ['stm32f072', 'stm32f042'] },
-  { vid: 0x0483, pids: [0x374b, 0x374e, 0x374f, 0x3752, 0x3753, 0x3754], what: "an ST-LINK's serial port (a Nucleo)", boards: ['nucleo_g071rb', 'nucleo_h563zi'] },
+  { vid: 0x0483, pid: 0x5740, what: 'an STM32 running craftcore', boards: ['stm32f072', 'stm32f042', 'stm32l432'] },
+  { vid: 0x0483, pids: [0x374b, 0x374e, 0x374f, 0x3752, 0x3753, 0x3754], what: "an ST-LINK's serial port (a Nucleo)", boards: ['nucleo_g071rb', 'nucleo_h563zi', 'nucleo_h563zi_net', 'nucleo_wba55cg', 'nucleo_wl33cc1'] },
   { vid: 0x1915, pid: 0x520f, what: 'an nRF52840 running craftcore', boards: ['xiao_nrf52840'] },
   { vid: 0x2886, what: "Seeed's bootloader", boards: ['xiao_nrf52840'] },
   { vid: 0x1366, what: "a J-Link's serial port (a kit with its own debugger)", boards: ['efr32mg22', 'efr32mg24', 'simg301', 'nrf52dk', 'max32657'] },
@@ -36,7 +36,10 @@ const FW = {
   'fw-pico': ['pico', 'pico_w', 'pico2', 'pico2_w', 'tiny2040'],
   'fw-stm32': ['stm32f072', 'stm32f042'],
   'fw-stm32g0': ['nucleo_g071rb'],
-  'fw-stm32h5': ['nucleo_h563zi'],
+  'fw-stm32h5': ['nucleo_h563zi', 'nucleo_h563zi_net'],
+  'fw-stm32l4': ['stm32l432'],
+  'fw-stm32wba': ['nucleo_wba55cg'],
+  'fw-stm32wl3': ['nucleo_wl33cc1'],
   'fw-nrf52': ['xiao_nrf52840', 'nrf52dk'],
   'fw-efr32': ['efr32mg22', 'efr32mg24', 'simg301'],
   'fw-cc26x2': ['cc2652'],
@@ -44,6 +47,9 @@ const FW = {
   'fw-sam': ['same51_cnano', 'pic32cm_cnano'],
   'fw-esp32': ['maker_esp32', 'feather_esp32s3', 'xiao_esp32c3', 'xiao_esp32c6'],
 };
+
+// The boards this file knows by their port, and by their program (for the tests: every board of the IDE is here)
+export const known = () => ({ ports: PORTS.flatMap((p) => p.boards), programs: Object.values(FW).flat() });
 
 export function fromPort(info = {}) {
   const { usbVendorId: vid, usbProductId: pid } = info;

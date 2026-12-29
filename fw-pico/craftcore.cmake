@@ -13,6 +13,7 @@ set(CRAFTCORE_FW ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 include(${CRAFTCORE_COMMON}/modules.cmake)
 option(CRAFT_WIFI_POWERSAVE "Wi-Fi power saving (battery builds); off = lowest latency" OFF)
+option(CRAFT_LOG "The log of events in flash (++log)" ON)
 option(CRAFT_BOOT_TEST "Fault injection in the bootloader and the ++fw commands that drive it (update tests only)" OFF)
 set(CRAFT_BOOT_VERSION "1" CACHE STRING "Bootloader version")
 
@@ -39,7 +40,7 @@ function(craft_firmware TARGET)
     endif()
 
     # The line protocol, the commands and the identity are common/ (shared with fw-stm32); the rest is the Pico's
-    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_FW}/src/hal.c ${CRAFTCORE_FW}/src/periph.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
+    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_FW}/src/log.c ${CRAFTCORE_FW}/src/hal.c ${CRAFTCORE_FW}/src/periph.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_FW}/src ${CRAFTCORE_FW}/boot ${CRAFTCORE_FW}/config)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}"
@@ -47,6 +48,8 @@ function(craft_firmware TARGET)
         CRAFT_HAL_WAIT_US=1
         CRAFT_UARTS=2
         CRAFT_STORE=1
+        CRAFT_LOG=$<IF:$<BOOL:${CRAFT_LOG}>,2,0>
+        CRAFT_LOG_WORD_ELSEWHERE=1
         CRAFT_TARGET="${BOARD}"
         CRAFT_RADIO=${RADIO}
         CRAFT_BOOTLOADER=${BOOTLOADER}

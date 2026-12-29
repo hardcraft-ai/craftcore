@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // The CC26x2's part of craftcore (common/platform.h): the clock, time, the watchdog, the unique id, the LED, ++fw,
-// and a UART as the link of the line protocol.
+// why it started (++last), and a UART as the link of the line protocol.
 //
 // The core runs at 48 MHz from the chip's own oscillator, as its boot leaves it. The UART (UART0, 115200 baud, 8N1)
 // takes received bytes into a ring in its interrupt, so that a long reply sent meanwhile loses none. The watchdog
 // runs from the start and is fed in craft_poll(): a device that stops calling it restarts within four seconds. It
 // stops while a debugger holds the core.
+#include <string.h>
+
 #include "craft.h"
 #include "cc26x2.h"
+#include "fault.h"
 #include "ieee154.h"
 #include "line.h"
+#include "log.h"
 #include "platform.h"
 #include "radio154.h"
 
@@ -128,6 +132,50 @@ static void uart_write(const void *data, size_t n) {
     }
 }
 
+// ---- why the chip started (++last): the chip keeps the source of its last reset. Every reset clears its RAM and the
+// registers of its always-on part too, but not the 4 kB of RAM beside the sensor controller: .noinit is there (link.ld.in)
+
+#define ASKED 0xa5ced0a5u
+static uint32_t asked __attribute__((section(".noinit")));          // restart_program() goes without a reset: its mark
+static uint32_t start_source;
+static bool start_again, start_power;
+
+static void start_cause_read(void) {
+    start_source = HWREG(AON_PMCTL_BASE + AON_PMCTL_O_RESETCTL) & AON_PMCTL_RESETCTL_RESET_SRC_M;
+    start_again = asked == ASKED;
+    asked = 0;
+    start_power = !start_again && (start_source == AON_PMCTL_RESETCTL_RESET_SRC_PWR_ON || start_source == AON_PMCTL_RESETCTL_RESET_SRC_VDDS_LOSS
+                                   || start_source == AON_PMCTL_RESETCTL_RESET_SRC_VDDR_LOSS);
+    craft_fault_read();
+}
+
+static bool start_watchdog(void) { return !start_again && start_source == AON_PMCTL_RESETCTL_RESET_SRC_WARMRESET; }
+
+static const char *start_cause(void) {
+    if (start_again) return "a software reset (++rst)";
+    switch (start_source) {
+    case AON_PMCTL_RESETCTL_RESET_SRC_WARMRESET: return "the watchdog (the program stopped calling craft_poll)";
+    case AON_PMCTL_RESETCTL_RESET_SRC_SYSRESET:  return "a software reset (++rst, or a debugger)";
+    case AON_PMCTL_RESETCTL_RESET_SRC_CLK_LOSS:  return "a clock lost";
+    case AON_PMCTL_RESETCTL_RESET_SRC_VDDR_LOSS:
+    case AON_PMCTL_RESETCTL_RESET_SRC_VDDS_LOSS: return "the supply dipped";
+    case AON_PMCTL_RESETCTL_RESET_SRC_PIN_RESET: return "the reset pin (the button, or a debugger)";
+    case AON_PMCTL_RESETCTL_RESET_SRC_PWR_ON:    return "power on";
+    }
+    return "nothing it knows";
+}
+
+#if CRAFT_LOG
+static void start_log(void) {
+    if (start_power) craft_log_start(CRAFT_START_POWER, 0, 0, true);
+    else if (start_watchdog() && fault_last.was) craft_log_start(CRAFT_START_FAULT, fault_last.pc, fault_last.lr, false);
+    else if (start_watchdog()) craft_log_start(CRAFT_START_WATCHDOG, 0, 0, false);
+    else if (start_again || start_source == AON_PMCTL_RESETCTL_RESET_SRC_SYSRESET) craft_log_start(CRAFT_START_ASKED, 0, 0, false);
+    else if (start_source == AON_PMCTL_RESETCTL_RESET_SRC_PIN_RESET) craft_log_start(CRAFT_START_PIN, 0, 0, false);
+    else craft_log_start(CRAFT_START_OTHER, start_source, 0, false);
+}
+#endif
+
 // The program from its start again, without the boot ROM: the peripherals off, then as the ROM would start it
 static void __attribute__((noreturn, naked)) start(uint32_t sp, uint32_t pc) {
     __asm volatile("msr msp, r0\n cpsie i\n bx r1");
@@ -151,16 +199,34 @@ void craft_platform_reboot(void) {
     while (UART(FR) & UART_FR_BUSY) {}
     wait_ms(5);
     __disable_irq();
-    if (HWREG(AON_PMCTL_BASE + AON_PMCTL_O_PWRSTAT) & AON_PMCTL_PWRSTAT_JTAG_PD_ON) restart_program();
+    if (HWREG(AON_PMCTL_BASE + AON_PMCTL_O_PWRSTAT) & AON_PMCTL_PWRSTAT_JTAG_PD_ON) {
+        asked = ASKED;
+        restart_program();
+    }
     HWREG(AON_PMCTL_BASE + AON_PMCTL_O_RESETCTL) |= AON_PMCTL_RESETCTL_SYSRESET;
     for (;;) {}
 }
 
-const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  ";
+const char craft_platform_help[] = "++radio [help|ch|listen|scan|power|send] (IEEE 802.15.4: Thread, Zigbee)  "
+    "++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
-    (void)trusted;
+    if (craft_is_cmd(line, "last", &a)) {
+        craft_reply("last start: ");
+        if (!start_watchdog() || !craft_fault_say()) craft_reply(start_cause());
+        craft_reply("\n");
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        // for tests of the watchdog: the program stops as a hung one would, and the chip starts again within 4 s
+        if (!trusted) { craft_reply("error: over the serial port only\n"); return true; }
+        craft_reply("ok, hanging: the watchdog restarts the chip within 4 s\n");
+        while (UART(FR) & UART_FR_BUSY) {}
+        __disable_irq();
+        if (a && !strcmp(a, "fault")) __asm volatile("udf #0");     // a fault instead: ++last says where
+        for (;;) {}
+    }
     if (craft_is_cmd(line, "radio", &a)) {
         ieee154_command(a);
         return true;
@@ -185,16 +251,23 @@ void fw_command(const char *args, bool trusted, void (*reply)(const char *)) {
 static void uart_sink(const void *data, size_t n) { uart_write(data, n); }
 
 void craft_init(const craft_device_t *device) {
+    start_cause_read();
     craft_set_device(device);
     clock_init();
     watchdog_init();
     uart_init();
+#if CRAFT_LOG
+    start_log();
+#endif
 }
 
 void craft_poll(void) {
     // The serial port of a debug probe is as trusted as USB: whoever holds it holds the debug port too
     static craft_input_t uart_in = { .sink = uart_sink, .trusted = true };
     craft_watchdog();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
     while (rx_tail != rx_head) craft_feed(&uart_in, rx[rx_tail++ % sizeof rx]);
     radio154_poll();
 }

@@ -6,7 +6,7 @@ like them. A device gets:
 
 Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md).
 
-- the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++rst` and `++help`;
+- the line protocol on a USB serial port (CDC), with `++id`, `++ver`, `++fw`, `++led`, `++up`, `++rst` and `++help`;
 - `++uf2`, or a 1200 baud touch on its port, to restart into the board's bootloader: its drive takes a `.uf2`, and
   the [console](../console) installs over the bootloader's serial port from the browser;
 - the line protocol on Bluetooth LE too, through the same service as on a Pico W (its name ends in the last digits of
@@ -17,7 +17,12 @@ Which pin has which part of the chip, and what surprised us: [NOTES.md](NOTES.md
   when it installs a program; `++ble forget` (over USB or an encrypted link) forgets them. A computer that keeps
   its own key then refuses the device ("peer removed pairing information"): remove the device in the computer's
   Bluetooth settings too, and it pairs again;
-- the watchdog from the start: a device that stops calling `craft_poll()` restarts within 5 s.
+- the watchdog from the start: a device that stops calling `craft_poll()` restarts within 5 s. `++last` says what
+  started the chip (the watchdog, a software reset, the reset pin, power on); after a fault, the address of the
+  instruction too. `++hang [fault]` stops the program on purpose (over USB or an encrypted link);
+- a log of events over its restarts: `++log`, the newest 16, in RAM that neither a start nor the UF2 bootloader
+  clears; power off empties it, and on an nRF5340 and an nRF52832 the reset pin too, which takes the RAM's contents
+  ([how it works](../fw-stm32g0/README.md#the-log-of-events)).
 
 The bootloader keeps Nordic's SoftDevice (S140 7.3) in flash up to 0x27000, and the program starts there. With
 Bluetooth on (the default) the program enables the SoftDevice: it keeps RAM below 0x20006000, the radio, RTC0,
@@ -38,7 +43,8 @@ board no bootloader:
   the DK's own J-Link (the console's *Debug probe*, or the IDE's *Build and write*): the build writes a `.bin` from 0
   and a `.hex`, no `.uf2`;
 - LED1 on P0.17 is the device's LED; LED2–LED4 (P0.18–P0.20) and buttons 1–4 (P0.13–P0.16, with the pin's pull-up)
-  are the program's; P0.21 is reset;
+  are the program's; P0.21 is reset: the program makes it that at its first start, in a UICR that says nothing of it
+  yet (a chip fully erased, or new), as the chip has it as an ordinary pin until then;
 - the crystal is started at power-up, so the baud rate is right.
 
 ## Nordic's nRF5340 DK
@@ -56,6 +62,17 @@ The line protocol is on the chip's own USB, as on an nRF52840 board, but there i
   full erase through the probe;
 - LED1 on P0.28 is the device's LED; LED2–LED4 (P0.29–P0.31) and buttons 1–4 (P0.23, P0.24, P0.08, P0.09) are the
   program's.
+
+## Nordic's DKs from the command line
+
+```sh
+sh fw-nrf52/tools/flash.sh build/hello.bin 000960123456     # writes a program, checks it and starts it
+sh fw-nrf52/tools/reset.sh 000960123456 pin                 # or core
+```
+
+The number is the J-Link's serial number. The tools need Node 20 or later with the package `usb`
+([jlink.mjs](../fw-efr32/tools/jlink.mjs)). They erase only the pages the program needs: the UICR and the nRF5340's
+network core stay as they are.
 
 ## The radio as an nRF24L01+ talks
 
@@ -91,6 +108,7 @@ craft_firmware(mydevice VERSION 0.1.0)
 |---|---|
 | `CRAFT_BOARD` | `xiao_nrf52840` (its red LED, P0.26), `nrf52840` (no LED), `nrf52dk` or `nrf5340dk` (Nordic's DKs, above) |
 | `CRAFT_LED` | another LED pin: `P0.26`, or `P0.26-` for one that lights when the pin is low |
+| `CRAFT_LOG` | `ON` (the default) for the log of events in RAM, `OFF` for none |
 | `CRAFT_BLE` | `ON` (the default) for Bluetooth LE through the SoftDevice, `OFF` for a device without it |
 
 The device writes to the chip's registers through Nordic's headers (`nrf.h`), and times things with `craft_ms()`.

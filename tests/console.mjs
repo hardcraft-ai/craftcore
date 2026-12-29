@@ -91,7 +91,7 @@ await test('a board is found from its port and its answer', async () => {
   // a Nucleo's ST-LINK could be either Nucleo; craftcore's answer tells which
   const st = ident.fromPort({ usbVendorId: 0x0483, usbProductId: 0x374b });
   assert.equal(ident.identify({ usb: st }).board, null);
-  assert.deepEqual(ident.identify({ usb: st }).boards, ['nucleo_g071rb', 'nucleo_h563zi']);
+  assert.deepEqual(ident.identify({ usb: st }).boards, ['nucleo_g071rb', 'nucleo_h563zi', 'nucleo_h563zi_net', 'nucleo_wba55cg', 'nucleo_wl33cc1']);
   assert.equal(ident.identify({ usb: st, id: ident.parseId('hello-1a2b3c, serial 0033001D3232, fw-stm32g0 0.1.0') }).board, 'nucleo_g071rb');
   // a Pico: which of the five is asked once, then known by its serial number
   const pico = ident.fromPort({ usbVendorId: 0x2e8a, usbProductId: 0x000a });
@@ -102,6 +102,17 @@ await test('a board is found from its port and its answer', async () => {
   // a port the page does not know: no guess
   const odd = ident.fromPort({ usbVendorId: 0x1234, usbProductId: 1 });
   assert.equal(ident.identify({ usb: odd }).board, null);
+});
+
+await test('every board of the IDE is known by a port and by a program', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../console/ide/index.html', import.meta.url), 'utf8');
+  const list = page.slice(page.indexOf('const BOARDS = ['), page.indexOf('\n];', page.indexOf('const BOARDS = [')));
+  const ids = [...list.matchAll(/\{ id: '([a-z0-9_]+)'/g)].map((m) => m[1]);
+  assert.ok(ids.length > 20);
+  const { ports, programs } = ident.known();
+  assert.deepEqual(ids.filter((b) => !ports.includes(b)), []);
+  assert.deepEqual(ids.filter((b) => !programs.includes(b)), []);
 });
 
 console.log(`${n} tests passed`);

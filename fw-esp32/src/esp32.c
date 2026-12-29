@@ -15,9 +15,11 @@
 #include "freertos/task.h"
 #include "fw.h"
 #include "line.h"
+#include "log.h"
 #include "platform.h"
 #include "radio.h"
 #include "soc/soc_caps.h"
+#include "start.h"
 
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
 static void link_open(void) {
@@ -84,12 +86,24 @@ void craft_platform_reboot(void) {
 
 uint32_t craft_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-const char craft_platform_help[] = "++wifi [ssid password | off]  ";
+const char craft_platform_help[] =
+    "++wifi [ssid password | off]  ++last (why it started)  ++hang [fault] (stop, for the watchdog to restart it)  ";
 
 // "++wifi off" forgets the network; otherwise the first word is the name, in quotes if it has spaces, the rest the password
 bool craft_platform_command(const char *line, bool trusted) {
     const char *a;
     char b[160], ssid[33] = "", pass[65] = "";
+    if (craft_is_cmd(line, "last", &a)) {
+        start_say();
+        return true;
+    }
+    if (craft_is_cmd(line, "hang", &a)) {
+        if (!trusted) { craft_reply("error: only over USB or Bluetooth\n"); return true; }
+        craft_reply("ok, hanging: the watchdog restarts the chip in 5 s\n");
+        link_flush();
+        vTaskDelay(pdMS_TO_TICKS(20));
+        start_hang(a);
+    }
     if (!craft_is_cmd(line, "wifi", &a)) return false;
     if (a && !trusted) {
         craft_reply("error: Wi-Fi settings can only be changed over USB or Bluetooth\n");
@@ -117,6 +131,7 @@ void craft_init(const craft_device_t *device) {
     craft_set_device(device);
     led_open();
     link_open();
+    start_read();
     net_init();
     ble_init();
     esp_task_wdt_add(NULL);             // this task comes to craft_poll() at least every five seconds
@@ -129,6 +144,9 @@ void craft_poll(void) {
     fw_poll();
     net_poll();
     ble_poll();
+#if CRAFT_LOG
+    craft_log_poll();
+#endif
     int n = link_read(b, sizeof b);
     for (int i = 0; i < n; i++) craft_feed(&in, (uint8_t)b[i]);
 }

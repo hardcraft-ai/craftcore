@@ -39,6 +39,9 @@ was asked.
 - Closing an SPI must leave SSI set: without it the part takes itself for a second controller on the bus, sets MODF and
   stays locked.
 - The watchdog's status register has a bit that stays set while it runs: wait for its update bits only, not for zero.
+- **Ethernet:** the PHY is a LAN8742A at address 0 on RMII; it gives the 50 MHz the MAC runs from, and the MAC's DMA does
+  not come out of its reset without it. RMII is chosen in SBS (its clock on first) before the MAC's clocks. TXD1 is PB15.
+  The DMA's tail pointers stand past the last descriptor: it then goes by the owner's bit alone.
 - **For probe tools:** the core is behind access port 1; access port 0 is a bus without it. The identity is at
   0x44024000, not at 0xE0044000 as on many STM32s, which reads 0. The flash is written 16 bytes at a time, each once
   between erases of its 8 kB sector.

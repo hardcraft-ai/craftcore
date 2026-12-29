@@ -13,6 +13,7 @@
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default cc2652)
 #   CRAFT_LED     the LED's pin, e.g. DIO7, or DIO7- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins, e.g. DIO3,DIO2 (the LaunchPad's serial port through its XDS110)
+#   CRAFT_LOG     ON (the default) for the log of events (++log): the newest 64, over a restart but not a power cut
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, and the register names,
 # start-up trims and radio patch of TI's driver library, each file at a fixed commit, checked against its SHA-256.
@@ -22,11 +23,13 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "cc2652" CACHE STRING "board name for ++fw and ++id")
 set(CRAFT_LED "DIO7" CACHE STRING "LED pin (DIO7, or DIO7- when it lights low); empty for none")
 set(CRAFT_UART "DIO3,DIO2" CACHE STRING "UART TX,RX pins")
+option(CRAFT_LOG "The log of events in the sensor controller's RAM (++log)" ON)
 set(CHIP_FLASH 352K)
 set(CHIP_RAM 80K)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/fetch.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -110,13 +113,9 @@ foreach(I RANGE 0 ${LAST} 2)
     list(GET TI_FILES ${I} FILE)
     list(GET TI_FILES ${J} HASH)
     if(NOT EXISTS ${TI_DIR}/${FILE})
-        file(DOWNLOAD
+        craft_fetch(
             https://raw.githubusercontent.com/zephyrproject-rtos/hal_ti/${TI_COMMIT}/simplelink/source/ti/devices/cc13x2_cc26x2/${FILE}
-            ${TI_DIR}/${FILE} EXPECTED_HASH SHA256=${HASH} STATUS ST)
-        list(GET ST 0 CODE)
-        if(CODE)
-            message(FATAL_ERROR "fetching ${FILE}: ${ST}")
-        endif()
+            ${TI_DIR}/${FILE} ${HASH})
     endif()
 endforeach()
 
@@ -144,14 +143,15 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_CC26X2}/link.ld.in ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld @ONLY)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/ieee154.c
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_COMMON}/ieee154.c
         ${CRAFTCORE_CC26X2}/src/startup.c ${CRAFTCORE_CC26X2}/src/cc26x2.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_CC26X2}/src/hal.c ${CRAFTCORE_CC26X2}/src/periph.c ${CRAFTCORE_CC26X2}/src/radio154.c
         ${TI_DIR}/rf_patches/rf_patch_cpe_ieee_802_15_4.c
         ${TI_DIR}/driverlib/setup.c ${TI_DIR}/driverlib/setup_rom.c ${TI_DIR}/driverlib/chipinfo.c ${TI_DIR}/driverlib/aux_sysif.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_CC26X2}/src
         ${TI_DIR} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
-        CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-cc26x2" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0 ${PIN_DEFS})
+        CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-cc26x2" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
+        CRAFT_LOG=$<BOOL:${CRAFT_LOG}> CRAFT_LOG_ENTRIES=64 ${PIN_DEFS})
     set(CPU -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

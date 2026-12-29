@@ -12,6 +12,7 @@
 #   CRAFT_BOARD   the board's name in ++fw and ++id (default max32657)
 #   CRAFT_LED     the LED's pin, e.g. P0.13, or P0.13- for one that lights when the pin is low; empty for none
 #   CRAFT_UART    the UART's TX and RX pins (the chip has them on P0.9,P0.5)
+#   CRAFT_LOG     ON (the default) for the log of events (++log): the newest 64, over a restart but not a power cut
 #
 # What the build fetches (not kept in this repository; see NOTICE): Arm's CMSIS core headers, and Analog Devices'
 # register headers as the Zephyr project keeps them, each file at a fixed commit, checked against its SHA-256.
@@ -21,9 +22,11 @@ set(CRAFTCORE_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(CRAFT_BOARD "max32657" CACHE STRING "board name for ++fw and ++id")
 set(CRAFT_LED "P0.13" CACHE STRING "LED pin (P0.13, or P0.13- when it lights low); empty for none")
 set(CRAFT_UART "P0.9,P0.5" CACHE STRING "UART TX,RX pins")
+option(CRAFT_LOG "The log of events in RAM (++log)" ON)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../common/ramrun.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../common/modules.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../common/fetch.cmake)
 include(FetchContent)
 FetchContent_Declare(cmsis_core
     URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
@@ -74,13 +77,9 @@ foreach(I RANGE 0 ${LAST} 2)
     list(GET ADI_FILES ${I} FILE)
     list(GET ADI_FILES ${J} HASH)
     if(NOT EXISTS ${ADI_DIR}/${FILE})
-        file(DOWNLOAD
+        craft_fetch(
             https://raw.githubusercontent.com/zephyrproject-rtos/hal_adi/${ADI_COMMIT}/MAX/Libraries/CMSIS/Device/Maxim/MAX32657/Include/${FILE}
-            ${ADI_DIR}/${FILE} EXPECTED_HASH SHA256=${HASH} STATUS ST)
-        list(GET ST 0 CODE)
-        if(CODE)
-            message(FATAL_ERROR "fetching ${FILE}: ${ST}")
-        endif()
+            ${ADI_DIR}/${FILE} ${HASH})
     endif()
 endforeach()
 
@@ -108,13 +107,13 @@ function(craft_firmware TARGET)
     configure_file(${CRAFTCORE_MAX32}/link.ld ${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld COPYONLY)
     craft_ram_run(${CMAKE_CURRENT_BINARY_DIR}/craft_link.ld)
     target_sources(${TARGET} PRIVATE
-        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c
+        ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_COMMON}/log.c
         ${CRAFTCORE_MAX32}/src/startup.c ${CRAFTCORE_MAX32}/src/max32.c ${CRAFTCORE_MAX32}/src/hal.c ${CRAFTCORE_MAX32}/src/periph.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_MAX32}/src
         ${ADI_DIR} ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}" CRAFT_FW="fw-max32" CRAFT_TARGET="${CRAFT_BOARD}" CRAFT_RADIO=0
-        CONFIG_TRUSTED_EXECUTION_SECURE=1 ${PIN_DEFS})
+        CONFIG_TRUSTED_EXECUTION_SECURE=1 CRAFT_LOG=$<BOOL:${CRAFT_LOG}> CRAFT_LOG_ENTRIES=64 ${PIN_DEFS})
     set(CPU -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard)
     target_compile_options(${TARGET} PRIVATE ${CPU} -Os -g -ffunction-sections -fdata-sections -std=gnu11 -Wall)
     target_link_options(${TARGET} PRIVATE ${CPU} -nostartfiles --specs=nano.specs --specs=nosys.specs

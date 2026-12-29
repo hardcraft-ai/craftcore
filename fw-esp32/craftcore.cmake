@@ -15,11 +15,24 @@
 #                 Maker ESP32; xiao_esp32c3, xiao_esp32c6: Seeed's XIAO boards (their LEDs are left alone);
 #                 esp32s3, esp32, esp32c3 or esp32c6: any board with the chip, no LED
 #
+#   CRAFT_LOG     where the log of events is (++log): flash (the default: the last 8 kB of the partition for data, over
+#                 a power cut and an update), ram (the newest 8 events, over a restart alone) or off
+#
 # craft_images() adds <project>-full.bin (bootloader, partition table and program, for the first installation at
 # address 0, or 0x1000 on an ESP32) and <project>.fw (the program alone, for ++fw).
 set(CRAFTCORE_ESP32 ${CMAKE_CURRENT_LIST_DIR})
 set(CRAFT_BOARD "feather_esp32s3" CACHE STRING "feather_esp32s3, maker_esp32, xiao_esp32c3, xiao_esp32c6, esp32s3, esp32, esp32c3 or esp32c6")
 set(CRAFT_LED "")
+set(CRAFT_LOG "flash" CACHE STRING "The log of events: flash, ram or off")
+if(CRAFT_LOG STREQUAL "flash")
+    set(ENV{CRAFT_LOG_WHERE} 2)
+elseif(CRAFT_LOG STREQUAL "ram")
+    set(ENV{CRAFT_LOG_WHERE} 1)
+elseif(CRAFT_LOG STREQUAL "off")
+    set(ENV{CRAFT_LOG_WHERE} 0)
+else()
+    message(FATAL_ERROR "CRAFT_LOG '${CRAFT_LOG}': flash, ram or off")
+endif()
 if(CRAFT_BOARD STREQUAL "feather_esp32s3")
     set(CRAFT_CHIP esp32s3)
     set(CRAFT_LED 13)

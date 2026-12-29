@@ -28,6 +28,11 @@ cmake -S . -B build -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk -DPICO_BOARD=pico
 ninja -C build        # build/probe-pico.uf2: hold BOOTSEL, plug the Pico in, copy the file to its drive
 ```
 
+A probe that runs this firmware already needs no button: the vendor command `0x81` restarts it into the USB
+bootloader, and `picotool load -x build/probe-pico.uf2` writes the new firmware and starts it. On macOS unmount the
+bootloader's drive first (`diskutil unmount`): a mounted drive that vanishes at the restart can hang the system's FAT
+driver.
+
 ## What it does
 
 - CMSIS-DAP v2 over a bulk vendor interface named `CMSIS-DAP v2`, with a Microsoft OS 2.0 descriptor so Windows
@@ -41,4 +46,7 @@ ninja -C build        # build/probe-pico.uf2: hold BOOTSEL, plug the Pico in, co
 - Packets of 64 bytes, four of them queued.
 - Tested on a Pico 2 W against an STM32F103: the whole 32 kB flash read in 0.2 s, written and checked in 2.9 s.
   The supply read 3.19 V where a J-Link read 3.36 V: good to some 5 %, enough to tell a missing, 3.3 V or 5 V supply.
+- With probe-rs 0.32 (`probe-rs run --chip STM32WLE5JC --probe 2e8a:000c`) on a Pico 2 W against an STM32WLE5:
+  flashed in 1.8 s, and the defmt log read over RTT. probe-rs needs firmware 0.1.1 or later: it wants a USB device
+  version of 2.20 or more from this USB ID, and the packet count under DAP Info 0xFE.
 - The watchdog is on: a hung probe restarts within a second.

@@ -1,0 +1,11 @@
+# i.MX boards from the browser
+
+> A page that brings up an i.MX 6 or i.MX 7 Linux board over USB: U-Boot goes into the board's memory through the chip's boot ROM (serial download protocol, WebHID), then the storage is written and the system started through U-Boot's fastboot (WebUSB). Chrome or Edge on a computer. Source: https://github.com/hardcraft-ai/craftcore (Apache-2.0).
+
+## Documents
+
+- [A board's package](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/tools/imx/README.md): what the .imxboard file holds and how to make one
+- [sdp.js](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/console/sdp.js): the boot ROM's protocol
+- [fastboot.js](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/console/fastboot.js): fastboot, U-Boot commands and images in pieces
+- [imx.js](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/console/imx.js): the steps of a package
+- [The console](https://raw.githubusercontent.com/hardcraft-ai/craftcore/main/console/README.md)

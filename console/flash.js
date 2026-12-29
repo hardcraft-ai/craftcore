@@ -40,6 +40,24 @@ const nrf52 = {
   },
 };
 
+// nRF5340, the application core's flash: the same controller by its secure address, but a page is erased by a word of ones
+// written to its start
+const NVMC53 = 0x50039000;
+const nrf53 = {
+  async erase(t, page) {
+    await t.write32(NVMC53 + 0x504, 2);
+    await t.write32(page, 0xffffffff);
+    await until(t, NVMC53 + 0x400, 1, 1, 'erase');
+    await t.write32(NVMC53 + 0x504, 0);
+  },
+  async write(t, addr, data) {
+    await t.write32(NVMC53 + 0x504, 1);
+    await t.write(addr, words(data));
+    await until(t, NVMC53 + 0x400, 1, 1, 'write');
+    await t.write32(NVMC53 + 0x504, 0);
+  },
+};
+
 // STM32F0: FLASH. Unlocked with its two keys; pages erased one by one, the program written in half-words.
 const FLASH = 0x40022000;
 const stm32f0 = {
@@ -389,7 +407,87 @@ const stm32g0 = {
   },
 };
 
-export const DRIVERS = { nrf52, stm32f0, stm32g0, stm32h5, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
+// STM32L41x to L46x: the STM32G0's controller, one bank. The core's caches would keep giving what was in the flash before:
+// off and emptied first (the program turns them on again), and the flag for an empty flash is elsewhere.
+const stm32l4 = {
+  ...stm32g0,
+  async start(t) {
+    const acr = await t.read32(FLASH);
+    if (acr & 0x600) {
+      await t.write32(FLASH, (acr & ~0x600) >>> 0);
+      await t.write32(FLASH, ((acr & ~0x600) | 0x1800) >>> 0);
+      await t.write32(FLASH, (acr & ~0x1e00) >>> 0);
+    }
+    await stm32g0.start(t);
+  },
+  async done(t) {
+    if ((await t.read32(FLASH + 0x10)) & 0x20000) await t.write32(FLASH + 0x10, 0x20000);    // PEMPTY: a 1 turns it over
+  },
+};
+
+// STM32WBA: FLASH, its non-secure registers. One bank of 8 kB pages; what is written goes in by 16 bytes, once each
+// between erases.
+const stm32wba = {
+  async start(t) {
+    await until(t, FLASH + 0x20, 0x30000, 0, 'start');
+    if ((await t.read32(FLASH + 0x28)) >>> 31) {
+      await t.write32(FLASH + 0x08, 0x45670123);
+      await t.write32(FLASH + 0x08, 0xcdef89ab);
+      if ((await t.read32(FLASH + 0x28)) >>> 31) throw new Error('the flash stays locked');
+    }
+    await t.write32(FLASH + 0x20, 0x20fb);                   // old errors cleared
+  },
+  async end(t, what, addr) {
+    await until(t, FLASH + 0x20, 0x30000, 0, what);
+    const bad = (await t.read32(FLASH + 0x20)) & 0x20fa;
+    await t.write32(FLASH + 0x20, 0x20fb);
+    await t.write32(FLASH + 0x28, 0);
+    if (bad) throw new Error(`flash ${bad & 0x10 ? 'write protected' : `error 0x${bad.toString(16)}`} at 0x${addr.toString(16)}`);
+  },
+  async erase(t, page) {
+    const cr = 2 | ((page - t.chip.flash) / t.chip.page) << 3;
+    await this.start(t);
+    await t.write32(FLASH + 0x28, cr);
+    await t.write32(FLASH + 0x28, cr | 0x10000);
+    await this.end(t, 'erase', page);
+  },
+  async write(t, addr, data) {
+    const w = words(data);
+    while (w.length & 3) w.push(0xffffffff);
+    await this.start(t);
+    await t.write32(FLASH + 0x28, 1);
+    await t.write(addr, w);
+    await this.end(t, 'write', addr);
+  },
+};
+
+// STM32WL3: its flash controller takes commands. ADDRESS is a word's number from the start of the flash; a page is
+// erased whole (2 kB), and a write is a burst of four words from DATA0..3. IRQRAW bit 0 says a command ended, bits 2
+// and 3 that it failed; all are cleared by writing them.
+const WL3 = 0x40001000;
+const stm32wl3 = {
+  async command(t, cmd, addr, what) {
+    await t.write32(WL3 + 0x10, 0x1f);
+    await t.write32(WL3 + 0x18, (addr - t.chip.flash) >>> 2);
+    await t.write32(WL3, cmd);
+    await until(t, WL3 + 0x10, 1, 1, what);
+    const raw = await t.read32(WL3 + 0x10);
+    await t.write32(WL3 + 0x10, 0x1f);
+    if (raw & 0xc) throw new Error(`flash ${what} failed (0x${raw.toString(16)}) at 0x${addr.toString(16)}`);
+  },
+  async erase(t, page) { await this.command(t, 0x11, page, 'erase'); },
+  async write(t, addr, data) {
+    const w = words(data);
+    while (w.length & 3) w.push(0xffffffff);
+    for (let i = 0; i < w.length; i += 4) {
+      if (w[i] === 0xffffffff && w[i + 1] === 0xffffffff && w[i + 2] === 0xffffffff && w[i + 3] === 0xffffffff) continue;
+      await t.write(WL3 + 0x40, w.slice(i, i + 4));
+      await this.command(t, 0xcc, addr + i * 4, 'write');
+    }
+  },
+};
+
+export const DRIVERS = { nrf52, nrf53, stm32f0, stm32g0, stm32l4, stm32h5, stm32wba, stm32wl3, efr32s2, efr32s3, cc26x2, max32657, same5x, pic32cm };
 
 export async function erasePages(t, from, to) {
   const d = DRIVERS[t.chip.family], page = t.chip.page;

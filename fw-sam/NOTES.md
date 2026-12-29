@@ -51,3 +51,8 @@ fit in 12 kB.
   stop answering until the reset pin is pulled, while the program runs on. The identity is at 0x41002018.
 - The nEDBG clears the debug port's errors only with the CMSIS-DAP command WriteABORT, not with a transfer to ABORT,
   and reads RDBUFF itself after an access port read: read again, it is 0 on the PIC32CM.
+- **The nEDBG cuts the chip's supply on request**, itself staying on: a text file on its USB drive that says `CMD:0V`, then
+  one with `CMD:3V3` (debugger firmware 1.16 or newer; nothing happens to a board fed from elsewhere). `tools/power.sh`
+  does it, from Linux only: macOS 15 hung on the drive for ten minutes when twenty cuts followed one another, and
+  everything that ran `lsof` with it. The drive takes these commands on both boards, though their KIT-INFO.TXT says there is no drag and drop.
+- OpenOCD 0.12.0 on Linux ended in a buffer overflow of its own when it opened an nEDBG; `tools/nedbg.mjs` does not need it.

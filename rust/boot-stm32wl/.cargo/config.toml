@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+[build]
+target = "thumbv7em-none-eabi"
+
+[target.thumbv7em-none-eabi]
+rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x"]

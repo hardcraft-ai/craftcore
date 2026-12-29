@@ -7,12 +7,18 @@ craftcore contains parts of them:
 - Raspberry Pi Pico SDK (BSD-3-Clause), with the libraries it brings (TinyUSB, BTstack, lwIP, Mbed TLS, cyw43-driver,
   each under its own licence): fw-pico, and the console's browser bundles for the Pico boards.
 - Arm CMSIS 6 core headers (Apache-2.0): fw-stm32, fw-nrf52, fw-efr32, fw-cc26x2, fw-max32, fw-sam,
-  fw-stm32g0, fw-stm32h5.
+  fw-stm32g0, fw-stm32l4, fw-stm32h5, fw-stm32wba, fw-stm32wl3.
+- lwIP (BSD-3-Clause): fw-stm32h5 with CRAFT_NET.
 - STMicroelectronics CMSIS device headers for the STM32F0 (Apache-2.0): fw-stm32; for the STM32G0 (Apache-2.0): fw-stm32g0; for the
-  STM32H5 (Apache-2.0): fw-stm32h5.
+  STM32L4 (Apache-2.0): fw-stm32l4; for the STM32H5 (Apache-2.0): fw-stm32h5; for the STM32WBA (Apache-2.0): fw-stm32wba; for the STM32WL3 (Apache-2.0): fw-stm32wl3.
 - Silicon Labs' device headers for the EFR32MG22, EFR32MG24 and SiMG301 (Zlib), from the Simplicity SDK: fw-efr32.
 - Silicon Labs' RAIL radio library for the SiMG301 (a compiled library and its headers, Zlib), from the Simplicity SDK:
   fw-efr32.
+- STMicroelectronics' link layer library for the STM32WBA radio (a compiled library, its headers, a few sources around
+  it, and the chip's transmit power table from one of its examples; ST's licence SLA0044: for use with ST's chips),
+  from STM32CubeWBA: fw-stm32wba with CRAFT_RADIO154 or CRAFT_BLE on, both off by default. With CRAFT_BLE also ST's
+  Bluetooth LE host stack for the STM32WBA (a compiled library, its headers and their command wrappers, the same
+  licence).
 - Texas Instruments' register headers, start-up trims, radio command headers and IEEE 802.15.4 radio patch for the
   CC13x2 and CC26x2 (BSD-3-Clause), from its driver library as the Zephyr project keeps it: fw-cc26x2.
 - Analog Devices' register headers for the MAX32657 (Apache-2.0), from its MSDK as the Zephyr project keeps it: fw-max32.
@@ -22,8 +28,23 @@ craftcore contains parts of them:
   sources of the Adafruit nRF52 bootloader (MIT): fw-nrf52 with Bluetooth. The SoftDevice itself is not part of the
   firmware; it is in the board's flash with its bootloader.
 - micro-ecc (BSD-2-Clause): fw-nrf52 with Bluetooth, for the P-256 of LE Secure Connections pairing.
-- TinyUSB (MIT): fw-stm32, fw-nrf52.
+- TinyUSB (MIT): fw-stm32, fw-stm32l4, fw-nrf52.
 - Espressif's ESP-IDF (Apache-2.0), with the libraries it brings (FreeRTOS, lwIP, Mbed TLS, newlib, NimBLE,
   its compiled radio libraries, each under its own licence): fw-esp32. The builder installs it; nothing here fetches it.
 - LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.
 - The Anthropic TypeScript SDK (MIT): the console's chat module, built by tools/chat.
+- Rust crates from crates.io, at the versions in each Cargo.lock: Embassy (embassy-stm32, embassy-executor,
+  embassy-time, embassy-sync, embassy-futures and what they bring), lora-phy, cortex-m, cortex-m-rt, defmt and
+  panic-probe (each MIT or Apache-2.0): rust/hello-lora-e5. embassy-boot and embedded-storage (each MIT or
+  Apache-2.0): rust/craftcore-boot, and through it rust/boot-stm32wl and rust/hello-lora-e5. rust/craftcore itself
+  uses none, and rust/fwpack only rust/craftcore. sequential-storage and embedded-storage-async (each MIT or
+  Apache-2.0): rust/craftcore-store, and through it rust/hello-lora-e5. chacha20poly1305 of the RustCrypto project
+  and what it brings (each MIT or Apache-2.0): the same two, for sealed settings. embassy-rp and embassy-usb (each
+  MIT or Apache-2.0) with what they bring, which is under MIT or Apache-2.0 too but for rp-pac and rp2040-boot2
+  (BSD-3-Clause; the latter is the Pico SDK's second stage of start-up, the first 256 bytes of the bootloader):
+  rust/boot-rp2040 and rust/hello-pico. cyw43 and embassy-net (each MIT or Apache-2.0), smoltcp and
+  managed (0BSD), static_cell and portable-atomic (MIT or Apache-2.0), trouble-host and bt-hci (each MIT or
+  Apache-2.0), p256, aes, cmac, rand and rand_chacha of the RustCrypto and rust-random projects (each MIT or
+  Apache-2.0), heapless (MIT or Apache-2.0): rust/hello-pico-w. The CYW43439's firmware, its Wi-Fi and Bluetooth
+  parts (Infineon, Permissive Binary License 1.0), is not in this repository: rust/hello-pico-w/build.rs fetches it,
+  and a program built from it carries it.

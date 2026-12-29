@@ -4,6 +4,9 @@
 #include "hal.h"
 #include "stm32h5.h"
 #include CRAFT_CHIP_PINS
+#ifdef CRAFT_NET
+#include "eth.h"
+#endif
 
 int craft_pin(const char *name) {               // "PA5", "PG12"
     if (!name || name[0] != 'P' || name[1] < 'A' || name[1] > 'H' || name[2] < '0' || name[2] > '9') return -1;
@@ -17,6 +20,9 @@ int craft_pin(const char *name) {               // "PA5", "PG12"
     if (pin == PA(13) || pin == PA(14) || pin == CRAFT_TX_PIN || pin == CRAFT_RX_PIN) return -1;    // the debug port, the serial port
 #ifdef CRAFT_LED_PIN
     if (pin == CRAFT_LED_PIN) return -1;
+#endif
+#ifdef CRAFT_NET
+    if (eth_pin(pin)) return -1;
 #endif
     return pin;
 }

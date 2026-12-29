@@ -1,0 +1,91 @@
+# hello on a board with an STM32L432 on USB, in C: does a board that runs it do what it says it does?
+#
+# Nothing needs to be wired to the board but its USB cable and a J-Link on its debug port. The J-Link writes the program
+# and pulls the reset pin (fw-stm32l4/tools), which needs Node 20 or later.
+#
+#   testcraft run health.tc --set serial=0123456789ABCDEF01234567 --set debugger=000123456789 --set host=
+#
+# serial: the chip's own, which is its USB serial number too. debugger: the J-Link's. host: the computer both are plugged
+# into, empty for this one.
+
+suite         hello-stm32l4 health
+tests         hello-stm32l4
+board         a board with an STM32L432 on USB
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32l4/README.md
+requirements  fw-stm32l4/README.md; examples/hello-stm32l4/README.md
+
+input         serial  debugger  host
+library       dev       testcraft py dev:Device
+
+setup
+    # Every result belongs to the chip: its own serial number, from ++id
+    ${s} =         dev.attach        ${serial}    debugger=${debugger}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# The board names itself with the chip's own number, and runs this firmware.
+test  Identity  [commit]
+    ${id} =        dev.identity
+    check          ${id.firmware}    == fw-stm32l4
+    should-contain  ${id.name}       hello-
+
+# Lines come back whole. A changed line points to the USB stack or the line protocol.
+test  Lines  [commit]
+    ${e} =         dev.echo          200    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 200 ms
+
+# The board restarts by itself and says that it was asked to.
+test  Restart  [commit]
+    ${r} =         dev.restart       20
+    check          ${r.seconds}      <= 5 s
+    ${l} =         dev.last
+    should-contain  ${l}             a software reset
+
+# The reset pin, pulled low by the J-Link as the button does: the chip starts again and says it was the pin.
+test  Reset pin  [merge]
+    ${r} =         dev.reset_pin     20
+    check          ${r.seconds}      <= 5 s
+    should-contain  ${r.last}        the reset pin
+
+# A debugger's reset, through the core's own register.
+test  Debugger's reset  [merge]
+    ${r} =         dev.reset_core    20
+    check          ${r.seconds}      <= 5 s
+    should-contain  ${r.last}        a software reset
+
+# A free pin follows its pull-up and pull-down. PB3 must have nothing wired to it. The answer to ++pin up is the level at once, before the pull has charged the line, so the
+# pin is read again.
+test  Pin pulls  [commit]
+    dev.ask        ++pin PB3 up
+    ${u} =         dev.value         ++pin PB3
+    check          ${u.value}        == 1
+    dev.ask        ++pin PB3 down
+    ${d} =         dev.value         ++pin PB3
+    check          ${d.value}        == 0
+    dev.ask        ++pin PB3 in
+
+# The LED's state follows ++led. That it lights is for the operator's eye or a camera on the bench.
+test  LED  [commit]
+    dev.tell       ++led 1
+    ${a} =         dev.value         ++led
+    check          ${a.value}        == 1
+    dev.tell       ++led 0
+    ${b} =         dev.value         ++led
+    check          ${b.value}        == 0
+
+# The chip's own measurements are possible ones: its supply and its temperature, against the factory's readings.
+test  Supply and temperature  [commit]
+    ${v} =         dev.value         ++vdd
+    check          ${v.value}        >= 1.7 V
+    check          ${v.value}        <= 3.6 V
+    ${t} =         dev.value         ++temp
+    check          ${t.value}        >= 5
+    check          ${t.value}        <= 60
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

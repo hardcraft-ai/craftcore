@@ -1,0 +1,65 @@
+# hello on a NUCLEO-H563ZI, in C: does it keep working, start after start and hour after hour?
+#
+# Restarts the board again and again, sends lines by the thousand and watches
+# it for an hour. What a single run of health.tc cannot show: the start that fails one time in fifty, the clock
+# that does not switch to the PLL, the receive ring that loses a byte after thousands of lines, the watchdog that restarts the
+# chip now and then without anyone seeing (++up goes back).
+#
+#   testcraft run endurance.tc --stage nightly --set probe=0033001D3232510339353236 --set host=bench-pc
+#
+# probe: the ST-LINK's USB serial number. host: the computer it is plugged into, empty for this one.
+
+suite         hello-stm32h5 endurance
+tests         hello-stm32h5
+board         ST NUCLEO-H563ZI
+poc           written from the firmware by its developer (an AI), limits from the first runs on one board
+designed-by   the firmware's developer (an AI), from the code and fw-stm32h5/README.md
+requirements  fw-stm32h5/README.md: What a device gets, Tested
+
+input         probe  host
+library       dev       testcraft py dev:Device
+
+setup
+    ${s} =         dev.attach        probe=${probe}    host=${host}
+    ${id} =        dev.identity
+    unit           ${id.serial}
+    record         version    ${id.version}
+
+# A restart, and the chip answering again with its own serial number.
+test  Restart  [nightly]  repeat 100
+    ${r} =         dev.restart       5
+    check          ${r.up_ms}        <= 1000 ms
+    check          ${r.seconds}      <= 2 s
+
+# A fault is told from a hang: ++last gives the address of the instruction, in the flash, and only for the start after it.
+test  Fault  [nightly]  repeat 5
+    ${f} =         dev.hang          15    how=fault
+    should-contain  ${f.last}        after a fault at 0x0800
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        stopped calling craft_poll
+
+# A program that stops is restarted by the watchdog (4 s without craft_poll), and the chip says so. ++hang stops it
+# as a hung program would, interrupts off.
+test  Watchdog  [nightly]  repeat 5
+    ${h} =         dev.hang          15
+    should-contain  ${h.last}        the watchdog
+    check          ${h.restarted_s}  >= 3 s             # 3.95 to 3.96 s on the first board: the watchdog's 4 s on the chip's own 32 kHz
+    check          ${h.restarted_s}  <= 6 s
+
+# Lines by the thousand come back whole.
+test  Serial lines, many  [nightly]
+    ${e} =         dev.echo          5000    48
+    check          ${e.wrong}        == 0
+    check          ${e.slowest_ms}   <= 500 ms
+
+# An hour of ++id and ++up every ten seconds: every answer, and no restart of its own.
+test  An hour  [nightly]
+    ${s} =         dev.soak          60    10    network=false
+    log            ${s.first_failure}
+    check          ${s.usb_failed}   == 0
+    check          ${s.restarts}     == 0
+
+teardown
+    dev.close
+
+# SPDX-License-Identifier: Apache-2.0

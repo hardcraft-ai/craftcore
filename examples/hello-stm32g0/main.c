@@ -7,6 +7,7 @@
 //   ++pin PA5 [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
 //   ++adc PA5           the voltage of a pin, in millivolts
 //   ++watch [ms]        a line with the button's state every ms milliseconds, until ++watch 0
+//   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N
 //
 // Any other line is answered with "hello, " and the line.
 #include <stdio.h>
@@ -15,6 +16,7 @@
 
 #include "craft.h"
 #include "hal.h"
+#include "log.h"
 
 static int button = -1;             // low when pressed
 static uint32_t blink_ms, watch_ms, blink_at, watch_at;
@@ -58,6 +60,24 @@ static void adc(const char *a) {
 
 static bool pressed(void) { return button >= 0 && !craft_pin_read(button); }
 
+#if CRAFT_LOG
+// ++note: events of hello's own, one a turn of the main loop
+static const char *const events[] = { "note", NULL };
+static uint32_t note_at, note_left;
+static void note_poll(void) {
+    if (!note_left) return;
+    note_left--;
+    craft_log(CRAFT_LOG_OWN, note_at, ~note_at);
+    note_at++;
+}
+#endif
+
+#if CRAFT_LOG
+#define NOTE_HELP "  ++note [N [COUNT]]"
+#else
+#define NOTE_HELP ""
+#endif
+
 static bool command(const char *line) {
     const char *a;
     if (craft_is_cmd(line, "blink", &a)) {
@@ -77,6 +97,14 @@ static bool command(const char *line) {
         watch_link = craft_link();
         watch_at = craft_ms();
         craft_reply_int((int)watch_ms);
+#if CRAFT_LOG
+    } else if (craft_is_cmd(line, "note", &a)) {
+        char *end = NULL;
+        if (!craft_trusted()) { craft_reply("error: only over USB or a cable\n"); return true; }
+        note_at = a ? (uint32_t)strtoul(a, &end, 10) : 0;
+        note_left = a && *end ? (uint32_t)strtoul(end, NULL, 10) : 1;
+        craft_reply_int((int)note_left);
+#endif
     } else {
         return false;
     }
@@ -93,13 +121,19 @@ int main(void) {
     static const craft_device_t device = {
         .name = "hello", .title = "Hello", .what = "Hardcraft hello, an ST Nucleo to try",
         .command = command, .line = line,
-        .help = "++blink [ms]  ++button  ++pin PA5 [0|1|in|up|down]  ++adc PA5  ++watch [ms]\n",
+        .help = "++blink [ms]  ++button  ++pin PA5 [0|1|in|up|down]  ++adc PA5  ++watch [ms]" NOTE_HELP "\n",
     };
+#if CRAFT_LOG
+    craft_log_names(events);
+#endif
     craft_init(&device);
     button = craft_pin(HELLO_BUTTON);
     if (button >= 0) craft_pin_mode(button, CRAFT_PIN_UP);
     for (;;) {
         craft_poll();
+#if CRAFT_LOG
+        note_poll();
+#endif
         uint32_t now = craft_ms();
         if (blink_ms && now - blink_at >= blink_ms) {
             craft_led(!craft_led_state());

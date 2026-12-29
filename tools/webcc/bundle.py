@@ -265,7 +265,8 @@ if ESP:
     if len([x for x in next(c for c in archive.split("&&") if " qc " in c).split() if x.endswith((".o", ".obj"))]) != 1:
         sys.exit(f"bundle: {own} has more objects than {a.source}'s: the browser cannot stand in for it")
 else:
-    own = next(x for x in la if x.endswith(a.source + ".o") or x.endswith(a.source + ".obj"))
+    # by its whole name: lwIP's mdns_domain.c ends in main.c too
+    own = next(x for x in la if x.endswith(("/" + a.source + ".o", "/" + a.source + ".obj")))
 r = subprocess.run([x for x in la if x != "-fno-lto"] + ["-###"], cwd=B, capture_output=True, text=True)
 line = next(l for l in r.stderr.splitlines() if "collect2" in l)
 ca = shlex.split(line)[1:]
@@ -350,6 +351,9 @@ meta = {
     "board": a.board, "target": a.target,
     "chip": ESP["target"] if ESP else "stm32" if "CRAFT_SYSMEM" in defines else "nrf52" if "CRAFT_APP" in defines
             else "stm32g0" if "fw-stm32g0" in defines.get("CRAFT_FW", "")
+            else "stm32l4" if "fw-stm32l4" in defines.get("CRAFT_FW", "")
+            else "stm32wba" if "fw-stm32wba" in defines.get("CRAFT_FW", "")
+            else "stm32wl3" if "fw-stm32wl3" in defines.get("CRAFT_FW", "")
             else "stm32h5" if "fw-stm32h5" in defines.get("CRAFT_FW", "")
             else "sam" if "fw-sam" in defines.get("CRAFT_FW", "")
             else "efr32" if "CRAFT_CHIP_HEADER" in defines

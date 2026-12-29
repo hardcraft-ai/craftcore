@@ -3,7 +3,7 @@
 // (ADIv5), the core (halt, run, reset, registers), which chip it is, and writing its flash. Works the same in the
 // browser (WebUSB) and in Node (the usb package's WebUSB).
 //
-//   const t = await attach(probe)      → { dpidr, core, chip, ... }
+//   const t = await attach(probe)      → { dpidr, core, chip, ... }; attach(probe, { underReset: true }) for a sleeping one
 //   await t.read32(a), t.write32(a, v), t.read(a, words), t.write(a, words)
 //   await t.halt(), t.run(), t.resetHalt(), t.reset(), t.regs()
 //   await t.runFromRam(base, bytes)         a program linked for RAM: loaded and started, the flash untouched
@@ -31,7 +31,16 @@ const MULTIDROP = [0x01002927];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (v, n = 8) => '0x' + (v >>> 0).toString(16).padStart(n, '0');
 
-export async function attach(probe, { ap = 0 } = {}) {
+// underReset: the reset pin is held low while the debug port is found, and the core is stopped at its first instruction
+// when it is let go. For a program that sleeps with the debug port off, or that takes the port's pins: it never runs.
+export async function attach(probe, { ap = 0, underReset = false } = {}) {
+  if (!underReset) return attached(probe, ap, false);
+  await probe.reset(true);
+  await sleep(20);
+  try { return await attached(probe, ap, true); } finally { await probe.reset(false).catch(() => {}); }
+}
+
+async function attached(probe, ap, underReset) {
   let select = -1, csw = 0, cswBase = 0;
 
   // One go at a list. After a WAIT or FAULT the errors are cleared and what got through is told, for the caller
@@ -273,6 +282,15 @@ export async function attach(probe, { ap = 0 } = {}) {
     },
   };
 
+  if (underReset) {
+    await write32(DHCSR, KEY | 3);
+    await write32(DEMCR, (await read32(DEMCR)) | 1);
+    await probe.reset(false);
+    await sleep(20);
+    if (!await waitHalted(1000)) throw new Error('the core does not stop at its reset: is the probe\'s reset wire on the chip\'s reset pin?');
+    await write32(DEMCR, (await read32(DEMCR)) & ~1);
+  }
+
   const cpuid = await read32(CPUID);
   t.core = CORES[(cpuid >> 4) & 0xfff] ?? `core ${hex(cpuid)}`;
   t.chip = await identify(t);
@@ -325,9 +343,18 @@ export async function attach(probe, { ap = 0 } = {}) {
       await run();
     };
   }
-  if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0') {
+  if (t.chip.family === 'stm32wl3') {
+    // The same for the STM32WL3, whose DBGMCU is on APB0 and needs its clock; the watchdog also keeps running through a reset
+    const halt = t.halt;
+    t.halt = async () => {
+      await write32(0x48400054, ((await read32(0x48400054)) | 0x8000) >>> 0);    // RCC APB0ENR: DBGMCU's clock
+      await write32(0x40008004, ((await read32(0x40008004)) | 0x4000) >>> 0);    // DBGMCU DBG_APB0_FZ: the IWDG
+      await halt();
+    };
+  }
+  if (t.chip.family === 'stm32h5' || t.chip.family === 'stm32g0' || t.chip.family === 'stm32l4' || t.chip.family === 'stm32wba') {
     // Its watchdog, once started, counts on while the core is stopped, unless it is told to wait for the debugger
-    const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : 0x44024008;
+    const halt = t.halt, g0 = t.chip.family === 'stm32g0', freeze = g0 ? 0x40015808 : t.chip.family === 'stm32l4' ? 0xe0042008 : t.chip.family === 'stm32wba' ? 0xe0044008 : 0x44024008;
     t.halt = async () => {
       if (g0) await write32(0x4002103c, ((await read32(0x4002103c)) | 0x08000000) >>> 0);      // RCC: that register's clock
       await write32(freeze, ((await read32(freeze)) | 0x1000) >>> 0);       // DBGMCU, the IWDG
@@ -354,6 +381,18 @@ async function identify(t) {
   if (part && (part >>> 16) === 0x5) {
     const pages = await safe(0x10000014), size = await safe(0x10000010);
     return { family: 'nrf52', name: `nRF${part.toString(16).toUpperCase()}`, flash: 0, flashSize: pages * size, page: size };
+  }
+  if (/M33/.test(t.core ?? '') && (await safe(0x00ff020c)) === 0x5340) {      // nRF5340, its application core: FICR INFO.PART
+    const pages = await safe(0x00ff0224), size = await safe(0x00ff0220);
+    return { family: 'nrf53', name: 'nRF5340', flash: 0, flashSize: pages * size, page: size };
+  }
+  // STM32WL3: no DBGMCU IDCODE; SYSCFG JTAG_ID has the part (0x2027) with ST's maker code, FLASH SIZE the last word of
+  // the flash. The flash at 0x10040000 in 2 kB pages; the 64-bit unique number at 0x10001EF0
+  const wl3 = await safe(0x40000004);
+  if (wl3 !== null && (wl3 & 0x0ffffffe) === 0x02027040) {
+    const size = await safe(0x40001014);
+    return { family: 'stm32wl3', name: (size >>> 17) & 1 ? 'STM32WL33' : 'STM32WL30/31', flash: 0x10040000,
+      flashSize: (((size ?? 0) & 0xffff) + 1) * 4, page: 2048 };
   }
   const did = await safe(0x41002018);                          // Microchip SAM D5x/E5x and PIC32CM MC: the DSU's DID (before the
                                                                // STM32s: a read at their 0xE0042000 hangs its bus)
@@ -383,7 +422,9 @@ async function identify(t) {
     if (!c || STM32_FAMILIES[c[0]].idcode !== reg) continue;
     const fam = STM32_FAMILIES[c[0]], kb = ((await safe(fam.flashSize)) ?? 0) & 0xffff;
     if (c[0] === 'H5') return { family: 'stm32h5', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
+    if (c[0] === 'WBA') return { family: 'stm32wba', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 8192, uid: fam.uid };
     if ([0x460, 0x466, 0x456].includes(id & 0xfff)) return { family: 'stm32g0', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 2048, uid: fam.uid };
+    if ([0x435, 0x464, 0x462].includes(id & 0xfff)) return { family: 'stm32l4', name: c[1], flash: 0x08000000, flashSize: kb * 1024, page: 2048, uid: fam.uid };
     return { family: 'stm32', series: c[0], name: c[1], flash: fam.flashStart ?? 0x08000000, flashSize: kb * 1024, uid: fam.uid };
   }
   const ti = await safe(0x50001318);                           // CC13x2, CC26x2: FCFG1 ICEPICK_DEVICE_ID, USER_ID
@@ -418,6 +459,7 @@ export async function deviceSerial(t) {
   if (c.family === 'efr32s2') return be(await t.read32(0x0fe0804c)) + be(await t.read32(0x0fe08048));   // DEVINFO EUI64H, EUI64L
   if (c.family === 'efr32s3') return be(await t.read32(0x0fe0811c)) + be(await t.read32(0x0fe08118));
   if (c.family === 'nrf52') return be(await t.read32(0x10000064)) + be(await t.read32(0x10000060));      // FICR DEVICEID[1], [0]
+  if (c.family === 'nrf53') return be(await t.read32(0x00ff0208)) + be(await t.read32(0x00ff0204));
   if (c.family === 'cc26x2') return be(await t.read32(0x500012f4)) + be(await t.read32(0x500012f0));   // FCFG1 MAC_15_4_1, _0
   if (c.family === 'max32657') {                               // the information block: 48 bits in each pair of words, the last eight a checksum
     for (const k of [0x1234, 0x55bcbe69, 0x7688c189, 0x82306612]) await t.write32(0x50029040, k);
@@ -430,6 +472,7 @@ export async function deviceSerial(t) {
   }
   if (c.family === 'same5x') return be(await t.read32(0x008061fc)) + (await t.read(0x00806010, 3)).map(be).join('');
   if (c.family === 'pic32cm') return be(await t.read32(0x0080a00c)) + (await t.read(0x0080a040, 3)).map(be).join('');
+  if (c.family === 'stm32wl3') return (await t.read(0x10001ef0, 2)).map(le).join('');                  // UID64 as stored
   if (c.uid) return (await t.read(c.uid, 3)).map(le).join('');                                         // STM32: UID, 96 bits as stored
   return null;
 }
