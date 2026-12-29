@@ -590,16 +590,21 @@ async function listProjects(selectId) {
 // The boards the project is for, in the list beside it, by their nicknames: each known board of a kind it has a build
 // for. A build none of them is of goes by its board's name; of two builds for one kind of board, the build's name too.
 const aimKey = () => 'craft-ide.aim.' + proj.id;
+// Known boards taken off this project while another of their kind stays in it
+const outKey = () => 'craft-ide.out.' + proj.id;
+const outs = () => (proj ? JSON.parse(localStorage.getItem(outKey()) || '[]') : []);
+const isOut = (serial) => outs().includes(serial);
+function rejoin(serial) { if (serial && isOut(serial)) localStorage.setItem(outKey(), JSON.stringify(outs().filter((x) => x !== serial))); }
 function aimedAt() {      // the board meant: the one waited for, the one on the port, the one chosen last
-  const fits = (s) => s && ident.recall(s)?.board === board && s;
+  const fits = (s) => s && !isOut(s) && ident.recall(s)?.board === board && s;
   return fits(waiting) || (port && fits(ident.parseId(lastId)?.serial)) || fits(localStorage.getItem(aimKey())) ||
-    (ident.devices().filter((d) => d.board === board).sort((x, y) => (y.project === proj.id) - (x.project === proj.id) || online.has(y.serial) - online.has(x.serial))[0]?.serial ?? '');
+    (ident.devices().filter((d) => d.board === board && !isOut(d.serial)).sort((x, y) => (y.project === proj.id) - (x.project === proj.id) || online.has(y.serial) - online.has(x.serial))[0]?.serial ?? '');
 }
 let buildsShown = '';
 const allBuilds = () => desc.builds.filter((b) => BOARDS.some((x) => x.id === b.board));
 // a build by the names its boards were given here; a board not met yet by what it is
 function buildTitle(b) {
-  const mine = ident.devices().filter((d) => d.board === b.board).map((d) => d.name || d.device).sort((x, y) => x.localeCompare(y));
+  const mine = ident.devices().filter((d) => d.board === b.board && !isOut(d.serial)).map((d) => d.name || d.device).sort((x, y) => x.localeCompare(y));
   return (mine.join(', ') || boardOf(b.board).name) + (desc.builds.filter((x) => x.board === b.board).length > 1 ? ` · ${b.id}` : '');
 }
 function drawBuilds() {
@@ -622,7 +627,7 @@ function drawBuilds() {
 // What the project is written to: each known board of a kind it has a build for; a build none of them is of, by itself
 function targets() {
   if (!proj || !projectLayout()) return [];
-  const known = ident.devices(), title = (d) => d.name || d.device;
+  const known = ident.devices().filter((d) => !isOut(d.serial)), title = (d) => d.name || d.device;
   return desc.builds.flatMap((b) => {
     const twin = b.board && desc.builds.filter((x) => x.board === b.board).length > 1 ? ` · ${b.id}` : '';
     const mine = known.filter((d) => b.board && d.board === b.board).sort((x, y) => title(x).localeCompare(title(y)));
@@ -653,8 +658,49 @@ function drawTargets() {
     if (t.open) b.setAttribute('aria-current', 'true');
     if (t.mark) b.append(Object.assign(document.createElement('i'), { textContent: t.mark.ok ? ' ✓' : ' ✗', className: t.mark.ok ? 'ok' : 'virhe' }));
     b.onclick = () => useTarget(t.v);
-    return b;
+    const off = Object.assign(document.createElement('button'), { type: 'button', className: 'pois', textContent: '−', title: `Take ${t.title} off this project` });
+    off.setAttribute('aria-label', off.title);
+    off.onclick = () => dropTarget(t.v).catch((e) => log(`${t.title}: ${e.message}`, 'e'));
+    const box = document.createElement('span');
+    if (t.open) box.className = 'auki';
+    box.append(b, off);
+    return box;
   }));
+}
+// A board off the project: the program stays, and so does the board in the list of boards. Its build goes with the last
+// board of its kind; when that has more in it than which board it is (its wiring, its pins), that is asked first
+async function dropTarget(v) {
+  if (busy || writing || building || connecting) return log('still busy: one moment', 'i');
+  const p = proj, all = targets(), t = all.find((x) => `${x.build}|${x.serial}` === v);
+  if (!t || all.length < 2) return;
+  const rest = all.filter((x) => x !== t), last = !rest.some((x) => x.build === t.build);
+  const dir = prj.buildDir(t.build), own = [...new Set([...listed, ...files.keys()])].filter((f) => f.startsWith(dir));
+  if (last) {
+    const plain = (await fileText(prj.buildFile(t.build)).catch(() => '')).trim() === prj.buildToml({ board: t.board }).trim();
+    if (own.length > 1 || !plain) {
+      const r = await findStep({ title: `Take ${t.title} off ${p.name}?`, text: `Its own files are deleted${p.where === 'disk' ? ' from the folder on the disk' : ''}: ${own.map((f) => f.slice(dir.length)).join(', ')}. The program stays.`,
+        buttons: [{ label: 'Back', value: null }, { label: 'Take it off', value: 'ok', main: true }] });
+      if ($('finddlg').open) $('finddlg').close();
+      if (r.value !== 'ok' || proj !== p || busy || writing || building) return;
+    }
+  }
+  if (t.build === build && t.serial === aimedAt()) {
+    const next = rest.find((x) => online.has(x.serial)) || rest[0];      // rather one that is plugged in
+    await useTarget(`${next.build}|${next.serial}`);
+  }
+  if (proj !== p) return;
+  if (last) {
+    keepView();
+    for (const f of own) { if (listed.includes(f)) await p.remove(f); files.delete(f); }
+    made.delete(t.build); marks.delete(v);
+    if (own.includes(current)) { current = null; await openFile([...files.keys()].at(-1) || 'app/main.c'); }
+    await drawTree(true);
+    desc = await prj.describe(p, undefined, fileText);
+    drawTabs();
+  } else localStorage.setItem(outKey(), JSON.stringify([...outs(), t.serial]));
+  panes.delete(keyOf(t)); fresh.delete(keyOf(t));
+  drawBuilds();
+  await listen();      // its port is let go
 }
 function mark(v, ok, text) { marks.set(v, { ok, text }); drawTargets(); }
 async function useBuild(id, { quiet = false } = {}) {
@@ -879,7 +925,7 @@ async function anotherBuild() {
   let answer = 'find', serial = '', b = board;
   for (let want = null; answer === 'find';) {
     const mine = myRows($('buildlist'), 'buildmine', (all) => (want ? want.serial || '' : (all.find((d) => !has(d.board)) || all.find((d) => d.board !== board))?.serial || ''),
-      (d) => (d.board === board ? 'open now' : has(d.board) ? 'in the project' : ''));
+      (d) => (d.board === board && !isOut(d.serial) ? 'open now' : has(d.board) && !isOut(d.serial) ? 'in the project' : ''));
     $('buildmine').hidden = !mine.length;
     $('buildboard').value = want?.board || board;
     ($('buildlist').onchange = () => { $('buildboardrow').hidden = !!mine.length && !!rowOf($('buildlist')); })();
@@ -1529,7 +1575,7 @@ function autoOpen() {
   return (opening ??= (async () => {
     if (port || shut || !navigator.serial) return false;
     if (method(boardOf(board).chip, !!boardOf(board).probe) === 'probe') return probeFits() && serialMiss !== target ? matchSerial() : false;
-    const can = (await there()).filter((x) => ident.fromPort(x.getInfo())?.boards.includes(board) && (!parked.has(x) || parked.get(x).serial === aimedAt()));
+    const can = (await there()).filter((x) => !isOut(onPort.get(x)) && ident.fromPort(x.getInfo())?.boards.includes(board) && (!parked.has(x) || parked.get(x).serial === aimedAt()));
     // of several, the one of the device this project was made for
     let mine = can.length > 1 ? can.filter((x) => { const d = ident.recall(onPort.get(x)); return d && d.board === board && d.project === proj?.id; }) : can;
     if (mine.length > 1 && proj) mine = mine.filter((x) => onPort.get(x) === localStorage.getItem(aimKey()));
@@ -1713,6 +1759,7 @@ async function settle() {
 // A project made for a board that is not plugged in: said until it is
 let waiting = null;
 async function waitFor(serial) {
+  rejoin(serial);
   waiting = serial;
   if (proj) localStorage.setItem(aimKey(), serial);
   const at = port && ident.parseId(lastId)?.serial;
@@ -2137,6 +2184,7 @@ async function boardFound({ boards, id, what }, again, pick) {
   const has = (x) => projectLayout() && desc.builds.find((y) => y.board === x);
   const name = boardOf(b).name, same = proj && has(b);
   if (same) {
+    rejoin(serial);
     if (same.id !== build) await useBuild(same.id);
     status(`${name}: press Run`, 'ok');
     if (!again && !nameless) return null;
@@ -2158,6 +2206,7 @@ async function boardFound({ boards, id, what }, again, pick) {
   if (r.value === 'own') {
     await useProject(await pfs.open(own.id));
     const mine = has(b);
+    rejoin(serial);
     if (mine && mine.id !== build) await useBuild(mine.id);
     status(mine ? 'press Run' : `${own.name} has no build for the ${name}`, mine ? 'ok' : 'virhe');
     if (!mine) log(`${own.name} has no build for the ${name}`, 'w');
