@@ -19,7 +19,7 @@
 <header class="bar">
   <a class="merkki" href="https://github.com/hardcraft-ai/craftcore" title="craftcore on GitHub">craftcore <small>IDE</small></a>
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
-  <select id="buildsel" hidden title="The build: one way to make the device (a board, and the modules wired to it), in builds/ of the project"></select>
+  <select id="buildsel" hidden title="The board to build for and write to" aria-label="The board"></select>
   <select id="board" hidden title="The board this build is for (kept in its build.toml)"></select>
   <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
@@ -553,16 +553,33 @@ async function listProjects(selectId) {
   if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
   return all;
 }
-// The builds of the project in the list beside it; the one in use chosen
+// The boards the project is for, in the list beside it, by their nicknames: each known board of a kind it has a build
+// for. A build none of them is of goes by its board's name; of two builds for one kind of board, the build's name too.
+const aimKey = () => 'craft-ide.aim.' + proj.id;
+function aimedAt() {      // the board meant: the one waited for, the one on the port, the one chosen last
+  const fits = (s) => s && ident.recall(s)?.board === board && s;
+  return fits(waiting) || (port && fits(ident.parseId(lastId)?.serial)) || fits(localStorage.getItem(aimKey())) ||
+    (ident.devices().filter((d) => d.board === board).sort((x, y) => (y.project === proj.id) - (x.project === proj.id) || online.has(y.serial) - online.has(x.serial))[0]?.serial ?? '');
+}
+let buildsShown = '';
 function drawBuilds() {
   const sel = $('buildsel'), now = proj && projectLayout() ? desc.builds.find((b) => b.id === build) : null;
-  // the project says its board: a list only where there is something to choose, several builds or no board yet
-  sel.hidden = !now || desc.builds.length < 2;
   $('board').hidden = !proj || !!now?.board;
   $('where').textContent = !proj ? 'no project open' : `${proj.where === 'disk' ? `folder ${proj.name} on the disk` : `${proj.name}, in this browser`}, for ${boardOf(board).name}`;
-  if (!now) return;
-  sel.replaceChildren(...desc.builds.map((b) => new Option(`${b.id}${b.board ? '' : ' (no board)'}`, b.id)), new Option('New build…', '+new'));
-  sel.value = build || '';
+  if (!now) { sel.hidden = true; return; }
+  const known = ident.devices(), title = (d) => d.name || d.device;
+  const rows = desc.builds.flatMap((b) => {
+    const twin = b.board && desc.builds.filter((x) => x.board === b.board).length > 1 ? ` · ${b.id}` : '';
+    const mine = known.filter((d) => b.board && d.board === b.board).sort((x, y) => title(x).localeCompare(title(y)));
+    return mine.length ? mine.map((d) => [title(d) + twin, `${b.id}|${d.serial}`]) : [[b.board ? boardOf(b.board).name + twin : `${b.id} (no board)`, `${b.id}|`]];
+  });
+  sel.hidden = rows.length < 2;      // a list only where there is something to choose
+  const shown = JSON.stringify(rows);
+  if (shown !== buildsShown || !sel.options.length) {      // not under the user's hand for nothing
+    buildsShown = shown;
+    sel.replaceChildren(...rows.map(([t, v]) => new Option(t, v)), new Option('Another board…', '+new'));
+  }
+  sel.value = `${build}|${aimedAt()}`;
 }
 async function useBuild(id, { quiet = false } = {}) {
   const b = desc.builds.find((x) => x.id === id) || desc.builds[0];
@@ -766,9 +783,11 @@ $('board').onchange = async () => {
 };
 $('buildsel').onchange = async () => {
   const v = $('buildsel').value;
-  if (v !== '+new') return useBuild(v);
-  $('buildsel').value = build || '';
-  return anotherBuild();
+  if (v === '+new') { drawBuilds(); return anotherBuild(); }
+  const cut = v.lastIndexOf('|'), id = v.slice(0, cut), serial = v.slice(cut + 1);
+  waiting = null;
+  if (id !== build) await useBuild(id);
+  if (serial) await waitFor(serial);
 };
 // The open project on another board: one of those this browser knows, by its nickname, or any from the list. A known
 // board of a kind the project has a build for takes that build; the list always makes a new one.
@@ -886,8 +905,8 @@ async function buildAndWrite(ram = false) {
   const details = [], t0 = performance.now();
   try {
     await settle();      // on its port a board restarts into its loader by itself
-    const other = misfit();
-    if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not a ${boardOf(board).name}: left alone.`, 'i');
+    const kind = misfit(), other = kind || unwaited();      // of the right kind, but another was chosen
+    if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not ${kind ? `a ${boardOf(board).name}` : ident.recall(waiting)?.name || 'the one chosen'}: left alone.`, 'i');
     const ctx = {
       log: (t, k) => (k === 'd' ? details.push(t) : log(t, k === 'e' ? 'e' : 'i')),
       status: (t) => status(t),
@@ -1134,7 +1153,8 @@ function autoOpen() {
     if (method(boardOf(board).chip, !!boardOf(board).probe) === 'probe') return target && serialMiss !== target ? matchSerial() : false;
     const can = (await there()).filter((x) => ident.fromPort(x.getInfo())?.boards.includes(board));
     // of several, the one of the device this project was made for
-    const mine = can.length > 1 ? can.filter((x) => { const d = ident.recall(onPort.get(x)); return d && d.board === board && d.project === proj?.id; }) : can;
+    let mine = can.length > 1 ? can.filter((x) => { const d = ident.recall(onPort.get(x)); return d && d.board === board && d.project === proj?.id; }) : can;
+    if (mine.length > 1 && proj) mine = mine.filter((x) => onPort.get(x) === localStorage.getItem(aimKey()));
     if (mine.length !== 1 || port) return false;
     try { await serialOpen(mine[0]); return true; } catch { return false; }      // another program holds it
   })().finally(() => { opening = null; }));
@@ -1237,6 +1257,7 @@ function drawBoards() {
     box.append(b, off);
     return box;
   }));
+  drawBuilds();
 }
 // One of them pressed: its project, a new one for it, its name
 async function boardStep(serial) {
@@ -1279,6 +1300,7 @@ async function removeBoard(d) {
   status(`${name} removed`);
 }
 // The port open now is some other board's than the one the build is for
+const unwaited = () => { const at = port && ident.recall(ident.parseId(lastId)?.serial); return !!at && !!waiting && at.serial !== waiting; };
 function misfit() {
   if (!port) return false;
   const known = ident.recall(ident.parseId(lastId)?.serial)?.board, can = ident.fromPort(port.getInfo())?.boards || [];
@@ -1301,6 +1323,8 @@ async function settle() {
 let waiting = null;
 async function waitFor(serial) {
   waiting = serial;
+  if (proj) localStorage.setItem(aimKey(), serial);
+  drawBuilds();
   await refreshOnline();
   await settle(); toldWaiting();
 }
@@ -1394,6 +1418,7 @@ function showDevice(b, id) {
   d.onclick = id ? () => rename(id, b) : null; d.style.cursor = id ? 'pointer' : '';
   if (id) d.title += '\nPress to rename';
   d.hidden = false;
+  drawBuilds();
 }
 async function demoProject(b) {
   const all = await pfs.projects();
