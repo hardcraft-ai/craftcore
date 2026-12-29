@@ -142,7 +142,7 @@
 <dialog id="newdlg">
   <form method="dialog" id="newform">
     <h3>New project</h3>
-    <fieldset id="newmine"><legend>For which board?</legend><div id="newlist"></div></fieldset>
+    <fieldset id="newmine" class="omat"><legend>For which board?</legend><div id="newlist"></div></fieldset>
     <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
     <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
@@ -163,10 +163,11 @@
 
 <dialog id="builddlg">
   <form method="dialog">
-    <h3>A new build</h3>
-    <p class="huom">The same program on other hardware: a board of its own, and later the modules wired to it.</p>
-    <label>Board <select id="buildboard"></select></label>
-    <div class="rivi"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="paa">Add</button></div>
+    <h3 id="buildtitle"></h3>
+    <fieldset id="buildmine" class="omat"><legend>Which one?</legend><div id="buildlist"></div></fieldset>
+    <button type="button" id="buildfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
+    <label id="buildboardrow">Board <select id="buildboard"></select></label>
+    <div class="rivi"><button type="button" id="buildcancel">Cancel</button><button value="ok" class="paa">OK</button></div>
   </form>
 </dialog>
 
@@ -632,18 +633,24 @@ async function templateFiles(b, id) {
 }
 // The boards this browser has met come first, by the names on their stickers: the one plugged in, or else the one seen
 // last, is chosen already, and its name is offered for the project. want: { board, serial }, one just found
-let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
-function newBoards(want, taken) {
+// The rows of a dialog that asks for a board; says: what more a row tells of its board
+function myRows(list, group, pick, says = () => '') {
   const mine = ident.devices().filter((d) => BOARDS.some((b) => b.id === d.board)), at = ident.parseId(lastId)?.serial;
   const on = (d) => (d.serial === at ? 2 : online.has(d.serial) ? 1 : 0);
   mine.sort((x, y) => on(y) - on(x));
-  const pick = want ? want.serial || '' : mine[0]?.serial || '';
+  const chosen = pick(mine);
   const row = (value, name, small) => {
-    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: 'mine', value, checked: value === pick });
+    const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'radio', name: group, value, checked: value === chosen });
     l.append(i, Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: small }));
     return l;
   };
-  $('newlist').replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, boardOf(d.board).name + (on(d) ? ' · plugged in' : ''))), row('', 'Another board', 'pick it from the list'));
+  list.replaceChildren(...mine.map((d) => row(d.serial, d.name || d.device, [boardOf(d.board).name, on(d) && 'plugged in', says(d)].filter(Boolean).join(' · '))), row('', 'Another board', 'pick it from the list'));
+  return mine;
+}
+const rowOf = (list) => list.querySelector('input:checked')?.value || '';
+let newNamed = '';     // the name the page put in the line: it follows the board until the user writes another
+function newBoards(want, taken) {
+  const mine = myRows($('newlist'), 'mine', (all) => (want ? want.serial || '' : all[0]?.serial || ''));
   $('newmine').hidden = !mine.length;
   if (want) $('newboard').value = want.board;
   const chosen = () => {
@@ -661,10 +668,12 @@ function newBoards(want, taken) {
   $('newlist').onchange = chosen;
   chosen();
 }
-const newSerial = () => $('newlist').querySelector('input:checked')?.value || '';
+const newSerial = () => rowOf($('newlist'));
 $('newcancel').onclick = () => $('newdlg').close('');
 $('newfind').onclick = () => $('newdlg').close('find');
-$('newfind').hidden = !navigator.serial || !navigator.usb;
+$('buildcancel').onclick = () => $('builddlg').close('');
+$('buildfind').onclick = () => $('builddlg').close('find');
+$('newfind').hidden = $('buildfind').hidden = !navigator.serial || !navigator.usb;
 async function newProject(given = null) {
   $('newname').value = newNamed = '';
   const taken = (await pfs.projects()).map((p) => p.name);
@@ -761,9 +770,33 @@ $('buildsel').onchange = async () => {
   $('buildsel').value = build || '';
   return anotherBuild();
 };
+// The open project on another board: one of those this browser knows, by its nickname, or any from the list. A known
+// board of a kind the project has a build for takes that build; the list always makes a new one.
 async function anotherBuild() {
-  const id = await newBuild();
-  if (id) await useBuild(id);
+  const p = proj;
+  if (!p || !projectLayout()) return;
+  const has = (b) => desc.builds.find((x) => x.board === b);
+  $('buildtitle').textContent = `${p.name} on another board`;
+  let answer = 'find', serial = '', b = board;
+  for (let want = null; answer === 'find';) {
+    const mine = myRows($('buildlist'), 'buildmine', (all) => (want ? want.serial || '' : (all.find((d) => !has(d.board)) || all.find((d) => d.board !== board))?.serial || ''),
+      (d) => (d.board === board ? 'open now' : has(d.board) ? 'in the project' : ''));
+    $('buildmine').hidden = !mine.length;
+    $('buildboard').value = want?.board || board;
+    ($('buildlist').onchange = () => { $('buildboardrow').hidden = !!mine.length && !!rowOf($('buildlist')); })();
+    $('builddlg').returnValue = '';
+    $('builddlg').showModal();
+    (mine.length ? $('buildlist').querySelector('input:checked') : $('buildboard')).focus();
+    answer = await new Promise((ok) => ($('builddlg').onclose = () => ok($('builddlg').returnValue)));
+    if (answer === 'find') { want = (await findBoard(true)) || null; continue; }
+    serial = mine.length ? rowOf($('buildlist')) : '';
+    b = serial ? mine.find((d) => d.serial === serial).board : $('buildboard').value;
+  }
+  if (answer !== 'ok' || proj?.id !== p.id) return;
+  const id = (serial && (b === board ? build : has(b)?.id)) || await newBuild(b);
+  if (!id) return;
+  await useBuild(id);
+  if (serial) { ident.remember(serial, { project: p.id }); await waitFor(serial); }
 }
 
 // ------------------------------------------------------------------ the compiler (webcc.js in a worker)
@@ -1374,14 +1407,6 @@ async function demoProject(b) {
 }
 async function newBuild(b) {
   if (!proj || !projectLayout()) return null;
-  if (!b) {
-    $('buildboard').value = board;
-    $('builddlg').returnValue = '';
-    $('builddlg').showModal();
-    const answer = await new Promise((ok) => ($('builddlg').onclose = () => ok($('builddlg').returnValue)));
-    if (answer !== 'ok') return null;
-    b = $('buildboard').value;
-  }
   const id = await prj.addBuild(proj, listed, b);
   desc = await prj.describe(proj);
   await drawTree(true);

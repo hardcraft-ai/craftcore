@@ -173,12 +173,12 @@ dialog .rivi { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 #tervetuloa ol.askeleet li { margin: 4px 0; }
 #tervetuloa #wconnect { font-size: 15px; padding: 8px 16px; }
 dialog .huom { margin: 0; color: var(--himmea); font: 12.5px/1.45 var(--mono); white-space: pre-line; }
-#newdlg { width: min(30rem, 92vw); box-sizing: border-box; } #newdlg label { grid-template-columns: minmax(0, 1fr); } #newdlg select { width: 100%; min-width: 0; }
-#newmine { border: 0; margin: 0; padding: 0; } #newmine legend { padding: 0; font-size: 13px; color: var(--himmea); }
-#newlist { max-height: 40vh; overflow: auto; margin: 6px 0; }
-#newlist label { display: flex; gap: 8px; align-items: baseline; margin: 0 0 6px; padding: 8px 10px; border: 1px solid var(--viiva); border-radius: 8px; color: var(--teksti); cursor: pointer; }
-#newlist label:has(:checked) { border-color: var(--korostus); } #newlist small { color: var(--himmea); }
-#newmine[hidden], #newboardrow[hidden] { display: none; }
+#newdlg, #builddlg { width: min(30rem, 92vw); box-sizing: border-box; } #newdlg label, #builddlg label { grid-template-columns: minmax(0, 1fr); } #newdlg select, #builddlg select { width: 100%; min-width: 0; }
+.omat { border: 0; margin: 0; padding: 0; } .omat legend { padding: 0; font-size: 13px; color: var(--himmea); }
+.omat > div { max-height: 40vh; overflow: auto; margin: 6px 0; }
+#newdlg .omat label, #builddlg .omat label { display: flex; gap: 8px; align-items: baseline; margin: 0 0 6px; padding: 8px 10px; border: 1px solid var(--viiva); border-radius: 8px; color: var(--teksti); cursor: pointer; }
+#newdlg .omat label:has(:checked), #builddlg .omat label:has(:checked) { border-color: var(--korostus); } .omat small { color: var(--himmea); }
+.omat[hidden], #newboardrow[hidden], #buildboardrow[hidden] { display: none; }
 #finddlg { width: min(34rem, 92vw); box-sizing: border-box; }
 #findsteps { margin: 0 0 4px; padding-left: 1.4em; } #findsteps li { margin: 8px 0; } #findsteps:empty, #findtext:empty, #finditems:empty, #findnote:empty { display: none; }
 #findtext { margin: 0 0 8px; }
