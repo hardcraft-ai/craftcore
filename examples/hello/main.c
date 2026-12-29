@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// hello: the first program for every board craftcore knows, the same file for all of them. Everything craftcore gives
-// (++id, ++ver, ++led, ++fw where the board has it), and a few commands of its own that need nothing wired to the board:
-//
-//   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
-//   ++temp              the chip's own temperature, in degrees Celsius
-//   ++vdd               the supply voltage, in volts
-//   ++button            the board's button: 1 while pressed
-//   ++pin PIN [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
-//   ++adc PIN           the voltage of a pin, in millivolts
-//   ++watch [ms]        a line of what the board measures by itself every ms milliseconds, until ++watch 0
-//   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N
-//
-// A pin goes by the chip's own name for it: GP15, PA5, P0.13, DIO7, GPIO5. What a board does not have, it says.
-// Any other line is answered with "hello, " and the line.
+#define GREETING "Hello from the board!"     // ++hello says it: change it, press Write, and send ++hello
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -128,7 +116,9 @@ static void note_poll(void) {
 static bool command(const char *line) {
     const char *a;
     char v[16];
-    if (craft_is_cmd(line, "blink", &a)) {
+    if (craft_is_cmd(line, "hello", &a)) {
+        craft_reply(GREETING "\n");
+    } else if (craft_is_cmd(line, "blink", &a)) {
         blink_ms = a ? (uint32_t)atoi(a) : 250;
         blink_at = craft_ms();
         if (!blink_ms) craft_led(false);
@@ -165,7 +155,7 @@ static bool command(const char *line) {
 }
 
 static void line(const char *data, size_t len) {
-    craft_reply("hello, ");
+    craft_reply(GREETING " You said: ");
     craft_out(data, len);
     craft_reply("\n");
 }
@@ -174,7 +164,7 @@ CRAFT_MAIN {
     static const craft_device_t device = {
         .name = "hello", .title = "Hello", .what = "Hardcraft hello",
         .command = command, .line = line,
-        .help = "++blink [ms]  ++temp  ++vdd  ++button  ++pin PIN [0|1|in|up|down]  ++adc PIN  ++watch [ms]" NOTE_HELP "\n",
+        .help = "++hello  ++blink [ms]  ++temp  ++vdd  ++button  ++pin PIN [0|1|in|up|down]  ++adc PIN  ++watch [ms]" NOTE_HELP "\n",
     };
 #if CRAFT_LOG
     craft_log_names(events);
@@ -196,3 +186,21 @@ CRAFT_MAIN {
         }
     }
 }
+
+// ---- about
+//
+// hello: the first program for every board craftcore knows, the same file for all of them. Everything craftcore gives
+// (++id, ++ver, ++led, ++fw where the board has it), and a few commands of its own that need nothing wired to the board:
+//
+//   ++hello             says GREETING
+//   ++blink [ms]        blink the LED every ms milliseconds; 0 stops
+//   ++temp              the chip's own temperature, in degrees Celsius
+//   ++vdd               the supply voltage, in volts
+//   ++button            the board's button: 1 while pressed
+//   ++pin PIN [0|1|in|up|down]   set a pin high or low, or make it an input (with a pull-up or pull-down); alone: read it
+//   ++adc PIN           the voltage of a pin, in millivolts
+//   ++watch [ms]        a line of what the board measures by itself every ms milliseconds, until ++watch 0
+//   ++note [N [COUNT]]  an event into the log of what happened (++log), COUNT of them numbered from N
+//
+// A pin goes by the chip's own name for it: GP15, PA5, P0.13, DIO7, GPIO5. What a board does not have, it says.
+// Any other line is answered with GREETING and the line itself.
