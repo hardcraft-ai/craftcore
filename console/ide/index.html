@@ -21,7 +21,6 @@
   <select id="projsel" title="The project: in this browser, or a folder on the disk"></select>
   <select id="buildsel" hidden title="The board to build for and write to" aria-label="The board"></select>
   <select id="board" hidden title="The board this build is for (kept in its build.toml)"></select>
-  <span id="device" hidden title="The device on the serial port"></span>
   <span class="ero"></span>
   <button id="build" title="Compile and link here, in this browser (Ctrl+B)">Build</button>
   <button id="buildall" hidden title="Build this one program for every board of the project (Ctrl+Shift+B)">Build all</button>
@@ -98,37 +97,36 @@
     </div>
     <div class="vali" id="vali" title="Drag to share the height"></div>
     <div class="ala">
-      <div class="lohko">
-        <nav id="targets" hidden aria-label="The project's boards, each with its serial lines"></nav>
-        <div class="otsake">
-          <b>Serial</b>
-          <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
-          <button id="serial" title="Open the board's serial port">Serial port</button>
-          <button id="serialpick" title="Choose the port yourself from the browser's list of every serial port">…</button>
-          <span id="serialtila">closed</span>
-          <button id="live" hidden title="Send this device's readings to live.hardcraft.ai, where anyone can watch them: the page makes the device there once and keeps its key in this browser">Send to live</button>
-          <span class="kasva"></span>
-          <span id="quick"></span>
-          <button id="serclear" title="Clear the serial lines">Clear</button>
-        </div>
-        <pre id="serlog"></pre>
-        <form id="lineform"><input id="line" placeholder="a line to the board (↑ for the last ones)" disabled autocomplete="off"><button disabled id="send">Send</button></form>
+      <nav id="targets" hidden aria-label="The project's boards, each with its serial lines"></nav>
+      <div class="otsake probe" id="proberow" hidden>
+        <select id="probesel" title="The debug probes this page may use: what chip each was found on, what it is, its serial number"></select>
+        <button id="pname" title="Name this probe, or mark it not to be used (one that serves something else)">✎</button>
+        <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
+        <button id="preset" disabled title="Restart the chip through the probe">Reset</button>
+        <span id="probetila"></span>
       </div>
-      <div class="lohko">
-        <div class="otsake">
-          <b>Log</b>
-          <span class="kasva"></span>
-          <button id="clear" title="Clear these messages">Clear</button>
-        </div>
-        <div class="otsake probe" id="proberow" hidden>
-          <select id="probesel" title="The debug probes this page may use: what chip each was found on, what it is, its serial number"></select>
-          <button id="pname" title="Name this probe, or mark it not to be used (one that serves something else)">✎</button>
-          <button id="probe" title="Connect the debug probe and find the chip">Probe</button>
-          <button id="preset" disabled title="Restart the chip through the probe">Reset</button>
-          <span id="probetila"></span>
-        </div>
-        <pre id="log"></pre>
-      </div>
+      <pre id="serlog"></pre>
+      <form id="lineform">
+        <input id="line" disabled autocomplete="off"><button disabled id="send">Send</button>
+        <button type="button" id="serial" title="Open the board's serial port">Serial port</button>
+        <details id="more">
+          <summary title="The serial port, the board's commands, and clearing the lines">⋯</summary>
+          <div>
+            <span id="device" hidden title="The device on the serial port"></span>
+            <span id="serialtila">closed</span>
+            <span id="quick"></span>
+            <div class="rivi">
+              <button type="button" id="serialclose" title="Let the serial port go, for another program to use. It stays closed until you open it">Close the port</button>
+              <button type="button" id="serialpick" title="Choose the port yourself from the browser's list of every serial port">Another port…</button>
+              <select id="baud" title="The serial port's speed"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+            </div>
+            <div class="rivi">
+              <button type="button" id="live" hidden title="Send this device's readings to live.hardcraft.ai, where anyone can watch them: the page makes the device there once and keeps its key in this browser">Send to live</button>
+              <button type="button" id="clear" title="Clear these lines">Clear the lines</button>
+            </div>
+          </div>
+        </details>
+      </form>
     </div>
   </section>
 
@@ -234,20 +232,22 @@ $('newboard').value = localStorage.getItem('craft-ide.board') || 'pico_w';
 // ------------------------------------------------------------------ the output
 const logTaps = new Set(), lineTaps = new Set();
 // detail: what only a pointer held over the line shows (and Claude reads)
+// The page's own messages go among the board's lines, each with a pill that tells it from what the board said
 function log(text, kind = '', onclick = null, detail = '') {
-  const el = $('log'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const el = $('serlog'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const s = document.createElement('span');
-  if (kind) s.className = kind;
+  s.className = `ide ${kind}`.trim();
   if (onclick) { s.classList.add('p'); s.onclick = onclick; }
-  s.textContent = text.replace(/\n$/, '') + '\n';
+  s.append(Object.assign(document.createElement('b'), { textContent: 'ide' }), text.replace(/\n$/, '') + '\n');
   if (detail) s.title = detail;
   el.append(s);
   while (el.childNodes.length > 3000) el.firstChild.remove();
   if (atEnd) el.scrollTop = el.scrollHeight;
   for (const t of logTaps) t.push(detail ? `${text} (${detail})` : text);
 }
-$('clear').onclick = () => $('log').replaceChildren();
-// the board's serial lines, in the console on the left
+$('clear').onclick = () => { $('serlog').replaceChildren(); $('more').open = false; };
+document.addEventListener('pointerdown', (e) => { if (!$('more').contains(e.target)) $('more').open = false; });
+// the board's serial lines, in the console under the editor
 // Each of the project's boards has its own lines: those of the tab chosen are in #serlog, the others' wait here
 const panes = new Map(), fresh = new Set(), marks = new Map();      // by a target's key; fresh: lines not seen yet; marks: how its last build or write went
 let paneKey = '';
@@ -281,7 +281,6 @@ function showPane(key, move = true) {
   panes.delete(key); fresh.delete(key);
   paneKey = key;
 }
-$('serclear').onclick = () => $('serlog').replaceChildren();
 function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
 function progress(f) { const p = $('progress'); if (f == null) p.hidden = true; else { p.hidden = false; p.value = f; } }
 if (!navigator.usb || !navigator.serial) log('This page writes boards over WebUSB and Web Serial: open it in Chrome or Edge on a computer to do that. Building works anywhere.', 'w');
@@ -603,7 +602,7 @@ function drawBuilds() {
   $('where').textContent = !proj ? 'no project open' : `${proj.where === 'disk' ? `folder ${proj.name} on the disk` : `${proj.name}, in this browser`}, for ${boardOf(board).name}`;
   if (!now) { sel.hidden = true; return; }
   const all = targets(), rows = all.map((t) => [t.title, `${t.build}|${t.serial}`]);
-  sel.hidden = rows.length < 2;      // a list only where there is something to choose
+  sel.hidden = !rows.length;      // one board too: it says what Write writes
   $('writeall').hidden = rows.length < 2;
   const shown = JSON.stringify(rows);
   if (shown !== buildsShown || !sel.options.length) {      // not under the user's hand for nothing
@@ -1149,7 +1148,7 @@ $('buildram').onclick = () => busy ? log('still writing: one moment', 'i') : bui
 // and when a probe last seen on this board's chip is plugged in
 function probeRow() {
   const fits = (d) => { const i = probes.info(d), want = preferred(); return !i.hidden && !!want && want.test(i.chip || ''); };
-  $('proberow').hidden = !(method(boardOf(board).chip, !!boardOf(board).probe) === 'probe' || target || probeList.some(fits));
+  $('proberow').hidden = !(method(boardOf(board).chip, !!boardOf(board).probe) === 'probe' || (target && (preferred()?.test(target.chip.name) ?? true)) || probeList.some(fits));
 }
 function updateMethod() {
   probeRow();
@@ -1169,7 +1168,8 @@ let back = history.length;
 function serialState(text, ok = false) {
   $('serialtila').textContent = text; $('serialtila').className = ok ? 'ok' : '';
   $('line').disabled = $('send').disabled = !writer;
-  $('serial').textContent = writer ? 'Close' : 'Serial port';
+  $('serial').hidden = !!writer; $('serialclose').disabled = !writer;
+  $('line').placeholder = writer ? 'a line to the board (Tab: its commands, ↑: the last ones)' : 'the serial port is closed';
   if (!writer) { $('quick').replaceChildren(); deviceCmds = []; liveStop(); }
   $('live').hidden = !writer || !craft;
 }
@@ -1195,7 +1195,7 @@ function ask(line, { wait: ms = 2000, match = () => true, quiet = false } = {}) 
   });
 }
 async function sendRaw(line, quiet = false) {
-  if (!writer) throw new Error('the serial port is not open: ask the user to press "Serial port" under the editor');
+  if (!writer) throw new Error('the serial port is not open: ask the user to press "Serial port" beside the line under the editor');
   if (!hush && !quiet) serLog('> ' + line, 's');
   await write(enc.encode(line + '\n'));
 }
@@ -1295,7 +1295,7 @@ async function serialOpen(p, bare = false) {
 }
 function drawQuick(cmds) {
   deviceCmds = cmds; $('live').hidden = false;
-  $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.title = 'Send it (double-click), or put it in the line'; b.onclick = () => { $('line').value = c + ' '; $('line').focus(); }; b.ondblclick = () => sendRaw(c); return b; }));
+  $('quick').replaceChildren(...cmds.map((c) => { const b = document.createElement('button'); b.textContent = c; b.type = 'button'; b.title = 'Put it in the line'; b.onclick = () => { $('more').open = false; $('line').value = c + ' '; $('line').focus(); }; return b; }));
 }
 // a craftcore device answers ++id: then its ++help gives a button for each of its commands
 let lastId = null;     // what the device on the port answered to ++id
@@ -1331,7 +1331,7 @@ const LIVE_EVERY = 5000;
 let deviceCmds = [], liveRun = null;
 function liveButton() {
   $('live').textContent = liveRun ? 'Live ●' : 'Send to live';
-  $('live').classList.toggle('ok', !!liveRun);
+  $('live').classList.toggle('ok', !!liveRun); $('more').classList.toggle('ok', !!liveRun);
 }
 function liveStop(why) {
   if (!liveRun) return;
@@ -1461,7 +1461,7 @@ function autoOpen() {
 function serialHint() {
   if (shut || port) return;
   $('serial').classList.add('paa');
-  $('serialtila').textContent = '← see what the board says';
+  $('line').placeholder = 'open the serial port to see what the board says →';
 }
 // a board plugged in, or back from its loader
 navigator.serial?.addEventListener('connect', async () => {
@@ -1674,8 +1674,8 @@ function serialLink() {
     },
   };
 }
+$('serialclose').onclick = () => { $('more').open = false; if (port) { shut = true; shutPorts.add(port); return serialClose(); } };
 $('serial').onclick = async () => {
-  if (writer) { shut = true; shutPorts.add(port); return serialClose(); }
   if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
   try {
     // with a probe: the port whose program gives the probe's chip; when none this page may use does, the browser
@@ -1696,6 +1696,7 @@ $('serial').onclick = async () => {
 };
 // The browser's whole list, always: for when the page's own choice is not the one wanted
 $('serialpick').onclick = async () => {
+  $('more').open = false;
   if (!navigator.serial) return log('This browser has no Web Serial: use Chrome or Edge on a computer.', 'e');
   try {
     const p = await navigator.serial.requestPort();
@@ -1714,6 +1715,13 @@ $('lineform').onsubmit = (ev) => {
   sendRaw(v).then(() => ($('line').value = ''), (e) => serLog(e.message, 'e'));
 };
 $('line').onkeydown = (ev) => {
+  if (ev.key === 'Tab' && !ev.shiftKey && /^\+\S*$/.test($('line').value)) {      // the board's commands that begin so, one after another
+    const can = deviceCmds.filter((c) => c.startsWith($('line').dataset.tab ?? $('line').value));
+    if (!can.length) return;
+    ev.preventDefault();
+    $('line').dataset.tab ??= $('line').value;
+    $('line').value = can[(can.indexOf($('line').value) + 1) % can.length];
+  } else if (ev.key !== 'Shift') delete $('line').dataset.tab;
   if (ev.key === 'ArrowUp' && back > 0) { $('line').value = history[--back]; ev.preventDefault(); }
   else if (ev.key === 'ArrowDown') { back = Math.min(history.length, back + 1); $('line').value = history[back] || ''; ev.preventDefault(); }
 };
@@ -1748,7 +1756,7 @@ async function newBuild(b) {
   const id = await prj.addBuild(proj, listed, b);
   desc = await prj.describe(proj);
   await drawTree(true);
-  log(`a new build ${id} for the ${boardOf(b).name}: builds/${id}/build.toml`, 'i');
+  log(`✓ ${boardOf(b).name} added`, 'ok', null, `builds/${id}/build.toml`);
   return id;
 }
 // One step of the finder. items and buttons: { label, small, value, act, main }. act runs inside the click, since the
@@ -2093,8 +2101,8 @@ async function boardFound({ boards, id, what }, again, pick) {
     if (now) { ident.remember(now.serial, { board: b, project: p.id, id: now }); showDevice(b, now); }
     const unnamed = now && !ident.recall(now.serial).name;
     if (now && (unnamed || first)) {
-      const l = await findStep({ title: '✓ The demo runs', text: first ? '' : 'Its answer is in the serial lines below.', ask: unnamed ? askName(now.serial, b) : null,
-        steps: first ? ['The board answers in the serial lines below.', 'Change the program: app/main.c, open in the editor.', 'Press Write, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
+      const l = await findStep({ title: '✓ The demo runs', text: first ? '' : 'Its answer is in the lines below.', ask: unnamed ? askName(now.serial, b) : null,
+        steps: first ? ['The board answers in the lines below.', 'Change the program: app/main.c, open in the editor.', 'Press Write, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
       keepName(now.serial, l); showDevice(b, now);
     }
   } else return r.value;
