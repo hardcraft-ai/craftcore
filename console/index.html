@@ -494,6 +494,8 @@ function regLoad() {
 const reg = regLoad();
 const portKey = new WeakMap();   // a USB port this page has asked, and the device that answered on it
 const usbId = (i) => i.usbVendorId != null ? `${i.usbVendorId.toString(16).padStart(4, '0')}:${(i.usbProductId || 0).toString(16).padStart(4, '0')}` : '';
+// the IDE keeps the same registry: what it writes is taken up here, not written over
+window.addEventListener('storage', (e) => { if (e.key === REG_KEY) { const r = regLoad(); reg.devices = r.devices; reg.usb = r.usb; showDevices(); } });
 function regSave() { localStorage.setItem(REG_KEY, JSON.stringify(reg)); showDevices(); }
 // "hello-e327da, serial E66428C51F256422, fw-rust-pico-w 0.3.6": the device's key is its serial number
 function parseId(id) {

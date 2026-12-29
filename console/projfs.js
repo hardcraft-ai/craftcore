@@ -45,6 +45,16 @@ const folders = async () => {
 };
 
 // ---------------------------------------------------------------- a project over a directory handle
+// Chrome now and then finds that a file changed under the handle it has just given (InvalidStateError), or cannot read
+// it that moment (NotReadableError), with nobody else at it. Done anew from the start, handle and all, it goes through
+async function steady(f) {
+  for (let n = 0; ; n++) {
+    try { return await f(); } catch (e) {
+      if (n >= 5 || !['InvalidStateError', 'NotReadableError'].includes(e.name)) throw e;
+      await new Promise((ok) => setTimeout(ok, 20 << n));
+    }
+  }
+}
 function project(id, name, where, root) {
   const parts = (path) => {
     const p = path.split('/').filter((x) => x && x !== '.');
@@ -72,20 +82,20 @@ function project(id, name, where, root) {
     },
     async read(path) {
       const p = parts(path);
-      const f = await (await dir(p.slice(0, -1))).getFileHandle(p.at(-1));
-      return (await f.getFile()).text();
+      return steady(async () => (await (await (await dir(p.slice(0, -1))).getFileHandle(p.at(-1))).getFile()).text());
     },
     async bytes(path) {
       const p = parts(path);
-      const f = await (await dir(p.slice(0, -1))).getFileHandle(p.at(-1));
-      return new Uint8Array(await (await f.getFile()).arrayBuffer());
+      return steady(async () => new Uint8Array(await (await (await (await dir(p.slice(0, -1))).getFileHandle(p.at(-1))).getFile()).arrayBuffer()));
     },
     async write(path, data) {
       const p = parts(path);
-      const f = await (await dir(p.slice(0, -1), true)).getFileHandle(p.at(-1), { create: true });
-      const w = await f.createWritable();
-      await w.write(data);
-      await w.close();
+      await steady(async () => {
+        const f = await (await dir(p.slice(0, -1), true)).getFileHandle(p.at(-1), { create: true });
+        const w = await f.createWritable();
+        await w.write(data);
+        await w.close();
+      });
     },
     async remove(path) {
       const p = parts(path);
