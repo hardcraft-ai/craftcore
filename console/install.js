@@ -19,6 +19,10 @@
 //     progress(fraction),     // 0..1, or null when done
 //     choose(label),          // show a button with this label; resolves true when clicked, false if given up.
 //                             // The browser's device chooser opens only from a click, hence the button.
+//     pick(what, settle, found), // optional, instead of choose: shows how to pick the board in the browser's list and
+//                             // opens that list, by itself while the click that began the write still allows it.
+//                             // what: { name, pick, hand, sent, label }; settle() opens the list and gives the device;
+//                             // found() gives it when the page may use it already. Resolves the device, or null.
 //     link,                   // the board's serial line, or null: { port, craft, ask(line, {wait, match}),
 //                             //   close(), reopen(ms) -> true when the same board answers on it again,
 //                             //   hush(on): optional, the lines not shown while on }
@@ -138,13 +142,29 @@ export async function toBootsel(link) {
   try { await port.open({ baudRate: 1200 }); await wait(100); await port.close(); } catch {}
 }
 
+// A board back from its restart, in its loader: the device when this page may use it already, or null. A page that
+// can open the browser's list (ctx.pick) does not wait long for a kind of loader it was never allowed: the list can
+// open without another click only within some five seconds of the last one.
+const allowedOnce = (kind, now) => { try { if (now) localStorage.setItem('craft-loader-' + kind, '1'); return !!localStorage.getItem('craft-loader-' + kind); } catch { return true; } };
+async function comesBack(ctx, kind, found, ms) {
+  let d = null;
+  for (const end = performance.now() + (!ctx.pick ? ms : allowedOnce(kind) ? 3000 : 1000); !d && performance.now() < end;) { await wait(200); d = await found(); }
+  return d;
+}
+
 // The page could not reach the board in its loader by itself: say what to do, and wait for the click that lets the
 // browser ask which device
-async function byHand(ctx, sent, { name, loader, hand, label, pick, settle }) {
-  ctx.log(sent ? `Press "${label}" and pick ${pick}: the browser asks this once.`
-    : `The ${name} is not connected: ${hand}. Then press "${label}" and pick ${pick}.`, 'i');
-  if (!(await ctx.choose(label))) return null;
-  try { return await settle(); } catch { return null; }
+async function byHand(ctx, sent, { kind, name, hand, label, pick, settle, found }) {
+  let d = null;
+  if (ctx.pick) d = await ctx.pick({ name, pick, hand, sent, label }, settle, found);
+  else {
+    ctx.log(sent ? `Press "${label}" and pick ${pick}: the browser asks this once.`
+      : `The ${name} is not connected: ${hand}. Then press "${label}" and pick ${pick}.`, 'i');
+    if (!(await ctx.choose(label))) return null;
+    try { d = await settle(); } catch { return null; }
+  }
+  if (d) allowedOnce(kind, true);
+  return d;
 }
 
 async function afterWrite(ctx, t0, t1, what) {
@@ -160,11 +180,11 @@ async function installPico(ctx, r) {
   if (!target && usbLink) {
     ctx.status('restarting the Pico into BOOTSEL…'); sent = true;
     await toBootsel(usbLink);
-    for (let i = 0; i < 40 && !target; i++) { await wait(200); target = await allowedBootsel(); }
+    target = await comesBack(ctx, 'pico', allowedBootsel, 8000);
   }
   if (!target) {
-    target = await byHand(ctx, sent, { name: 'Pico', loader: 'BOOTSEL', label: 'Choose the Pico', pick: '"RP2 Boot"',
-      hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice });
+    target = await byHand(ctx, sent, { kind: 'pico', name: 'Pico', label: 'Choose the Pico', pick: '"RP2 Boot"',
+      hand: 'hold the BOOTSEL button on the Pico while you plug USB in, then let go', settle: bootselDevice, found: allowedBootsel });
     if (!target) { ctx.status('not written'); ctx.log('Nothing written. No "RP2 Boot" in the list? The Pico is not in BOOTSEL.', 'i'); return false; }
   }
   if (target.chip !== r.chip) throw new Error(`that Pico is an ${target.chip.toUpperCase()} (${target.chip === 'rp2040' ? 'Pico, Pico W or Tiny 2040' : 'Pico 2 or Pico 2 W'}); this was built for an ${r.chip.toUpperCase()}: choose its board and build again`);
@@ -184,12 +204,12 @@ async function installStm32(ctx, r) {
     ctx.status('restarting the board into DFU…'); sent = true;
     await usbLink.ask('++dfu', { wait: 800 });
     await usbLink.close();
-    for (let i = 0; i < 40 && !device; i++) { await wait(200); device = await findDfu(); }
+    device = await comesBack(ctx, 'stm32', findDfu, 8000);
   }
   if (!device) {
-    device = await byHand(ctx, sent, { name: 'STM32', loader: 'DFU mode', label: 'Choose the STM32', pick: '"STM32 BOOTLOADER"',
+    device = await byHand(ctx, sent, { kind: 'stm32', name: 'STM32', label: 'Choose the STM32', pick: '"STM32 BOOTLOADER"',
       hand: 'put it into DFU mode by hand: hold BOOT0 high (a button or jumper marked BOOT0 or BOOT) while you plug USB in or press RESET, then let go',
-      settle: () => navigator.usb.requestDevice({ filters: dfu.FILTERS }) });
+      settle: () => navigator.usb.requestDevice({ filters: dfu.FILTERS }), found: findDfu });
     if (!device) {
       ctx.status('not written');
       ctx.log('Nothing written. No "STM32 BOOTLOADER" in the list? The board is not in DFU mode.' +
@@ -217,12 +237,12 @@ async function installNrf52(ctx, r) {
     const port = usbLink.port;
     await usbLink.close();
     try { await port.open({ baudRate: 1200 }); await port.close(); } catch {}
-    for (let i = 0; i < 40 && !boot; i++) { await wait(250); boot = await findBoot(); }
+    boot = await comesBack(ctx, 'nrf52', findBoot, 10000);
   }
   if (!boot) {
-    boot = await byHand(ctx, sent, { name: 'board', loader: 'bootloader', label: 'Choose the bootloader', pick: 'the board (on a XIAO: "XIAO nRF52840")',
+    boot = await byHand(ctx, sent, { kind: 'nrf52', name: 'board', label: 'Choose the bootloader', pick: r.board === 'xiao_nrf52840' ? '"XIAO nRF52840"' : 'the board (on a XIAO: "XIAO nRF52840")',
       hand: 'press the board\'s reset button twice, quickly: its LED pulses and a drive (XIAO-SENSE, for one) appears',
-      settle: () => navigator.serial.requestPort({ filters: nrf.FILTERS }) });
+      settle: () => navigator.serial.requestPort({ filters: nrf.FILTERS }), found: findBoot });
     if (!boot) { ctx.status('not written'); ctx.log('Nothing written. The board not in the list? It is not in its bootloader.', 'i'); return false; }
   }
   ctx.status('writing…'); ctx.progress(0);
@@ -323,9 +343,9 @@ async function installEsp(ctx, r) {
   let port = ctx.link && ctx.link.port;
   if (port) await ctx.link.close();
   else {
-    ctx.log('The board is not connected: press "Choose the ESP32" and pick its serial port (a board without a USB bridge: hold BOOT while you press RESET first).', 'i');
-    if (!(await ctx.choose('Choose the ESP32'))) { ctx.status('not written'); return false; }
-    port = await navigator.serial.requestPort({ filters: esp.FILTERS });
+    port = await byHand(ctx, false, { kind: 'esp32', name: 'board', label: 'Choose the ESP32', pick: 'its serial port',
+      hand: 'plug it in (one without a USB bridge: then hold BOOT while you press RESET)', settle: () => navigator.serial.requestPort({ filters: esp.FILTERS }) });
+    if (!port) { ctx.status('not written'); return false; }
   }
   ctx.status('restarting the board into its loader…');
   const e = await esp.connect(port);

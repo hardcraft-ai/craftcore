@@ -28,7 +28,6 @@
   <button id="buildram" hidden title="Build for the board's RAM, load it through the debug probe and start it: the flash is not touched, and a restart brings back the program in it">Run in RAM</button>
   <label id="viaprobelabel" hidden title="Write through the connected debug probe instead of the board's own loader"><input type="checkbox" id="viaprobe"> via probe</label>
   <progress id="progress" max="1" value="0" hidden></progress>
-  <button id="ask" class="paa" hidden></button>
   <span id="status">the compiler loads on the first build</span>
   <span class="kasva"></span>
   <a id="dl" hidden download title="The program, to keep or to write some other way">download</a>
@@ -563,7 +562,6 @@ function drawBuilds() {
 }
 async function useBuild(id, { quiet = false } = {}) {
   const b = desc.builds.find((x) => x.id === id) || desc.builds[0];
-  askDone(false);
   build = b ? b.id : null;
   board = boardOf((b && b.board) || localStorage.getItem('craft-ide.board') || 'pico_w').id;
   $('board').value = board;
@@ -576,7 +574,7 @@ async function useBuild(id, { quiet = false } = {}) {
 }
 async function useProject(p, { build: want } = {}) {
   if (anyDirty() && !confirm('Some files have changes that are not saved. Leave them?')) { $('projsel').value = proj ? proj.id : ''; return; }
-  askDone(false); waiting = null;
+  waiting = null;
   proj = p; files.clear(); current = null; diagnostics = []; built = null; wstate = null; hideWiring();
   localStorage.setItem('craft-ide.project', p.id);
   desc = await prj.describe(p);
@@ -731,7 +729,6 @@ $('forget').onclick = async () => {
   await listProjects();
 };
 $('board').onchange = async () => {
-  askDone(false);
   board = $('board').value; built = null; $('dl').hidden = true;
   // the board corrected while its device is on the port: that is what the device is remembered as from now on
   const on = port && ident.parseId(lastId), can = on && ident.identify({ usb: ident.fromPort(port.getInfo()), id: { ...on, serial: '' } }).boards;
@@ -842,36 +839,21 @@ async function buildNow(ram = false) {
   } finally { $('build').disabled = $('buildwrite').disabled = $('buildram').disabled = false; }
 }
 let busy = false;
-// A write that waits for the user's click (the browser's device chooser opens only from one). The button stands beside
-// the status line, so a new status does not take it away; Write pressed again is the same click, and
-// another board or project gives the write up.
-let asking = null;
-function askClick(label) {
-  return new Promise((ok) => { asking = ok; $('ask').textContent = label; $('ask').hidden = false; status('waiting for you'); });
-}
-function askDone(yes) {
-  if (!asking) return false;
-  const ok = asking; asking = null; $('ask').hidden = true;
-  ok(yes);
-  return true;
-}
-$('ask').onclick = () => askDone(true);
-async function buildAndWrite(ram = false, guided = false) {
+async function buildAndWrite(ram = false) {
   if (busy) throw new Error('the page is busy writing: try again in a moment');
   const r = !ram && built && built.board === board ? built : await buildNow(ram);
   if (!r.ok) throw new Error('did not build');
   busy = true;
   const details = [], t0 = performance.now();
-  let said = '';
   try {
     await settle();      // on its port a board restarts into its loader by itself
     const other = misfit();
     if (other) log(`The ${ident.recall(ident.parseId(lastId)?.serial)?.name || 'board'} on the serial port is not a ${boardOf(board).name}: left alone.`, 'i');
     const ctx = {
-      log: (t, k) => { if (k === 'd') details.push(t); else { said = t; log(t, k === 'e' ? 'e' : 'i'); } },
+      log: (t, k) => (k === 'd' ? details.push(t) : log(t, k === 'e' ? 'e' : 'i')),
       status: (t) => status(t),
       progress,
-      choose: guided ? (label) => askStep(label, said) : askClick,
+      pick: pickStep,
       link: other ? null : serialLink(),
       target,
       viaProbe: $('viaprobe').checked || !!boardOf(board).probe,
@@ -885,11 +867,10 @@ async function buildAndWrite(ram = false, guided = false) {
       if (!port) serialHint();
     }
     return ok;
-  } finally { busy = false; askDone(false); progress(null); refreshOnline(); }
+  } finally { busy = false; progress(null); refreshOnline(); }
 }
 $('build').onclick = () => buildNow().catch((e) => log('build: ' + e.message, 'e'));
 $('buildwrite').onclick = () => {
-  if (askDone(true)) return;
   if (busy) return log('still writing: one moment', 'i');
   buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); status('not written', 'virhe'); });
 };
@@ -1404,11 +1385,30 @@ function findStep({ title, steps = [], text = '', items = [], note = '', buttons
     } else main?.focus();
   });
 }
-// The click a write needs for the browser's list, as a step of the finder: what to pick is what the write just said
-async function askStep(label, text) {
-  const r = await findStep({ title: 'One more list', text, buttons: [QUIT, { label, value: 'ok', main: true }] });
+// A write needs the board picked in the browser's list: in its loader the board is another device to the browser. The
+// list opens from a click only, but one some seconds old will do: then it opens by itself, with this beside it
+async function pickStep({ name, pick, hand, sent }, settle, found) {
+  let self = sent && navigator.userActivation?.isActive, note = '', got = null;
+  status('waiting for you');
+  while (!got) {
+    const step = findStep({ title: sent ? `Pick ${pick} in the browser's list` : `The ${name} is not connected`, note,
+      text: sent ? 'The board has restarted to be written, and the browser takes it for a new device. It asks this once.' : '',
+      steps: sent ? [`The list is at the top of the window. Click ${pick} there.`, 'Press Connect.']
+        : [`${hand[0].toUpperCase()}${hand.slice(1)}.`, `Press Show the list, click ${pick} there, and press Connect.`],
+      buttons: [QUIT, { label: 'Show the list', value: 'look', act: settle, main: true }] });
+    const show = $('findbuttons').querySelector('.paa');
+    if (self) { self = false; show.click(); }
+    // allowed before, and only slow to come: no need to ask. Not looked for while the browser's list is open
+    let open = true;
+    const comes = (async () => { while (open) { await wait(400); const d = open && !show.disabled && (await found?.()); if (d && open) return { value: 'look', got: d }; } })();
+    const r = await Promise.race([step, comes]);
+    open = false;
+    if (!r.value) break;
+    got = r.got;
+    note = r.error?.name === 'SecurityError' ? '' : r.error ? r.error.message : `Nothing picked. Is it not in the list? Then ${hand}.`;
+  }
   $('finddlg').close();
-  return r.value === 'ok';
+  return got;
 }
 // The name on the board's sticker: two boards of a kind look the same to the browser and to the eye
 const askName = (serial, b) => ({ label: 'Give it a nickname, and write that on a sticker on the board', value: ident.recall(serial)?.name || ident.nextName(b),
@@ -1664,7 +1664,7 @@ async function boardFound({ boards, id, what }, again, pick) {
     $('finddlg').close();
     for (;;) {
       let why = 'The log says what happened.';
-      if (await buildAndWrite(false, true).catch((e) => { log('write: ' + e.message, 'e'); why = e.message; })) break;
+      if (await buildAndWrite().catch((e) => { log('write: ' + e.message, 'e'); why = e.message; })) break;
       if (proj?.id !== p.id) return null;
       status('not written', 'virhe');
       const l = await findStep({ title: 'The demo is not on the board yet', text: why, steps: ['Check that the board is plugged in.', 'Press Try again.'],
