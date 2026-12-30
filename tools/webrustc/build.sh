@@ -63,6 +63,12 @@ extended = false
 tools = []
 submodules = false
 cargo-native-static = true
+# asked for, though the boards' core library has no C in it
+[target.$BOARDS]
+cc = "$SDK/bin/clang"
+cxx = "$SDK/bin/clang++"
+ar = "$SDK/bin/llvm-ar"
+ranlib = "$SDK/bin/llvm-ranlib"
 [target.wasm32-wasip1]
 wasi-root = "$SDK/share/wasi-sysroot"
 linker = "$SDK/bin/clang"
