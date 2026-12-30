@@ -470,7 +470,7 @@ index 42be14683..00f7be78a 100644
  
 +    // The compiler for the browser makes programs for Arm Cortex-M: the native one's other targets are left out
 +    if env::var("TARGET").is_ok_and(|t| t.contains("wasi")) {
-+        components.retain(|c| !matches!(*c, "aarch64" | "webassembly"));
++        components.retain(|c| !matches!(*c, "aarch64" | "x86" | "webassembly"));
 +    }
 +
      for component in REQUIRED_COMPONENTS {
