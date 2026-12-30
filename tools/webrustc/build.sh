@@ -58,7 +58,7 @@ experimental-targets = ""
 [build]
 build = "$HOST"
 host = ["wasm32-wasip1"]
-target = ["${BOARDS// /", "}"]
+target = [$(printf '"%s", ' $BOARDS)]
 docs = false
 extended = false
 tools = []
