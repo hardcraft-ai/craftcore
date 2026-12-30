@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The boards with an RP2040: a Raspberry Pi Pico, a Pico W, a Pimoroni Tiny 2040.
+//! The boards with an RP2040 (a Raspberry Pi Pico, a Pico W, a Pimoroni Tiny 2040) or an RP2350 (a Pico 2, a Pico 2 W).
 use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
 use core::future::Future;
@@ -9,14 +9,19 @@ use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 use craftcore::fw::Update;
 use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
+#[cfg(feature = "rp2040")]
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
+#[cfg(feature = "rp2350")]
+use craftcore_boot::layout::RP2350_4M as LAYOUT;
 use craftcore_boot::BootSlots;
 use embassy_futures::join::join3;
 use embassy_futures::select::{select4, Either4};
 use embassy_rp::adc::{self, Adc};
 use embassy_rp::flash::{Blocking, Flash};
 use embassy_rp::gpio::{AnyPin, Flex, Pull};
-use embassy_rp::peripherals::{ADC, ADC_TEMP_SENSOR, BOOTSEL, FLASH, USB};
+#[cfg(feature = "rp2040")]
+use embassy_rp::peripherals::BOOTSEL;
+use embassy_rp::peripherals::{ADC, ADC_TEMP_SENSOR, FLASH, USB};
 use embassy_rp::usb::{Driver, InterruptHandler};
 use embassy_rp::watchdog::Watchdog;
 use embassy_rp::{bind_interrupts, pac, rom_data};
@@ -24,8 +29,8 @@ use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embassy_usb::class::cdc_acm::{self, CdcAcmClass};
 use embassy_usb::Builder;
 
-#[cfg(not(any(feature = "pico", feature = "pico_w", feature = "tiny2040")))]
-compile_error!("choose the board: --features pico, pico_w or tiny2040");
+#[cfg(not(any(feature = "pico", feature = "pico_w", feature = "tiny2040", feature = "pico2", feature = "pico2_w")))]
+compile_error!("choose the board: --features pico, pico_w, tiny2040, pico2 or pico2_w");
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => InterruptHandler<USB>;
@@ -38,18 +43,22 @@ pub const BOARD: &str = "tiny2040";
 pub const BOARD: &str = "pico_w";
 #[cfg(feature = "pico")]
 pub const BOARD: &str = "pico";
+#[cfg(feature = "pico2")]
+pub const BOARD: &str = "pico2";
+#[cfg(feature = "pico2_w")]
+pub const BOARD: &str = "pico2_w";
 
-/// The LED's pin, and the level that lights it: a Pico's green one, a Tiny 2040's green one of three. A Pico W's is on
-/// its radio chip
+/// The LED's pin, and the level that lights it: a Pico's green one, a Tiny 2040's green one of three. A W's is on its
+/// radio chip
 #[cfg(feature = "tiny2040")]
 const LED: (u8, bool) = (19, false);
-#[cfg(feature = "pico")]
+#[cfg(any(feature = "pico", feature = "pico2"))]
 const LED: (u8, bool) = (25, true);
 
 /// The pins that are the board's own: the LED, or what goes to the radio chip
-#[cfg(not(feature = "pico_w"))]
+#[cfg(not(feature = "wifi"))]
 const TAKEN: &[u8] = &[LED.0];
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "wifi")]
 const TAKEN: &[u8] = &[23, 24, 25, 29];
 
 /// The board's name in an update file: an image built for another board, or by the C craftcore, is refused
@@ -59,6 +68,10 @@ const TARGET: &str = "tiny2040_rust";
 const TARGET: &str = "pico_w_rust";
 #[cfg(feature = "pico")]
 const TARGET: &str = "pico_rust";
+#[cfg(feature = "pico2")]
+const TARGET: &str = "pico2_rust";
+#[cfg(feature = "pico2_w")]
+const TARGET: &str = "pico2_w_rust";
 
 /// The ids the Pico SDK's own USB serial port has: a computer treats this program's port as it treats that one
 const USB_VID: u16 = 0x2e8a;
@@ -71,14 +84,14 @@ const PACKET: usize = 64;
 const DOG: Duration = Duration::from_secs(8);
 /// A program that has run this long has got going: the bootloader's count of restarts begins anew
 const GOING: Duration = Duration::from_secs(10);
-const FLASH_SIZE: usize = 2 * 1024 * 1024;
+const FLASH_SIZE: usize = if cfg!(feature = "rp2350") { 4 } else { 2 } * 1024 * 1024;
 type PicoFlash = Flash<'static, FLASH, Blocking, FLASH_SIZE>;
 
 static LED_ON: AtomicBool = AtomicBool::new(false);
 
 /// The board's LED.
 pub fn led(on: bool) {
-    #[cfg(not(feature = "pico_w"))]
+    #[cfg(not(feature = "wifi"))]
     {
         let sio = pac::SIO.gpio_out(0);
         if on == LED.1 {
@@ -88,7 +101,7 @@ pub fn led(on: bool) {
         }
     }
     LED_ON.store(on, Relaxed);
-    #[cfg(feature = "pico_w")]
+    #[cfg(feature = "wifi")]
     cortex_m::asm::sev(); // the radio's future looks at it on the next round
 }
 
@@ -96,17 +109,62 @@ pub fn led_state() -> bool {
     LED_ON.load(Relaxed)
 }
 
-#[cfg(not(feature = "pico_w"))]
+#[cfg(not(feature = "wifi"))]
 fn led_init() {
     led(false);
+    #[cfg(feature = "rp2350")]
+    pac::PADS_BANK0.gpio(LED.0 as usize).modify(|w| w.set_iso(false)); // its pins start cut off from the chip
     pac::IO_BANK0.gpio(LED.0 as usize).ctrl().write(|w| w.set_funcsel(5)); // the program's own (SIO)
     pac::SIO.gpio_oe(0).value_set().write_value(1 << LED.0);
 }
 
 /// The board's button, BOOTSEL: true while pressed.
 pub fn button() -> bool {
+    #[cfg(feature = "rp2040")]
     // SAFETY: one core, and the read is over before anything else runs
-    embassy_rp::bootsel::is_bootsel_pressed(unsafe { BOOTSEL::steal() })
+    return embassy_rp::bootsel::is_bootsel_pressed(unsafe { BOOTSEL::steal() });
+    #[cfg(feature = "rp2350")]
+    cortex_m::interrupt::free(|_| {
+        // The button is on the flash's select line: nobody may read the flash meanwhile. The one core is here, and the
+        // DMA (the radio's firmware goes that way) is waited for
+        for n in 0..16 {
+            let channel = pac::DMA.ch(n);
+            while channel.read_addr().read() < 0x2000_0000 && channel.ctrl_trig().read().busy() {}
+        }
+        while pac::XIP_CTRL.stream_ctr().read().0 > 0 {}
+        // SAFETY: the flash is idle and stays so
+        let status = unsafe { select_line() };
+        status & (1 << 17) == 0 // INFROMPAD: low while pressed
+    })
+}
+
+/// The status of the flash's select line while the chip lets go of it: embassy-rp's `bootsel`, which has this for an
+/// RP2040 only, with the RP2350's registers. In RAM, as the flash cannot be read meanwhile.
+///
+/// # Safety
+///
+/// Nothing may read the flash before this is over.
+#[cfg(feature = "rp2350")]
+#[inline(never)]
+#[link_section = ".data.ram_func"]
+unsafe fn select_line() -> u32 {
+    const SS: usize = 3; // of IO_QSPI: after USB's two and the clock
+    let status: u32;
+    core::arch::asm!(
+        "ldr {before}, [{ss}, #4]",
+        "str {value}, [{ss}, #4]", // the output off: the button's 1 kilohm pulls the line down, or its pull-up lifts it
+        "2:", // it settles: some 12 000 cycles, 80 microseconds
+        "subs {value}, #8",
+        "bne 2b",
+        "ldr {value}, [{ss}]",
+        "str {before}, [{ss}, #4]",
+        "dsb",
+        ss = in(reg) pac::IO_QSPI.gpio(SS).as_ptr(),
+        before = out(reg) _,
+        value = inout(reg) 2 << 14 => status, // OEOVER: disable; and what the wait counts down from
+        options(nostack),
+    );
+    status
 }
 
 fn measure(mut channel: adc::Channel<'_>) -> u32 {
@@ -165,9 +223,9 @@ struct Board<'a> {
     /// Asked for by `++bootsel`: done once the answer has gone out
     bootsel: bool,
     update: Update<BootSlots<'a, PicoFlash>>,
-    #[cfg(feature = "pico_w")]
+    #[cfg(feature = "wifi")]
     wifi: crate::net::Settings<craftcore_boot::Part<'a, PicoFlash>>,
-    #[cfg(feature = "pico_w")]
+    #[cfg(feature = "wifi")]
     host: Str<32>,
 }
 
@@ -191,7 +249,7 @@ impl Platform for Board<'_> {
         Some(crate::ms())
     }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
-        #[cfg(feature = "pico_w")]
+        #[cfg(feature = "wifi")]
         if let Some(a) = is_cmd(line, "wifi") {
             self.wifi.command(a, self.host.as_str(), reply).await;
             return true;
@@ -208,9 +266,9 @@ impl Platform for Board<'_> {
         true
     }
     fn help(&self) -> &str {
-        #[cfg(feature = "pico_w")]
+        #[cfg(feature = "wifi")]
         return "++wifi [NAME PASSWORD | off]  ++bootsel (to the board's own USB drive)  ";
-        #[cfg(not(feature = "pico_w"))]
+        #[cfg(not(feature = "wifi"))]
         "++bootsel (to the board's own USB drive)  "
     }
     async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
@@ -262,13 +320,25 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let dog = RefCell::new(Watchdog::new(p.WATCHDOG));
     dog.borrow_mut().start(DOG);
     let feed = || dog.borrow_mut().feed(DOG);
-    #[cfg(not(feature = "pico_w"))]
+    #[cfg(not(feature = "wifi"))]
     led_init();
 
-    // The board's unique id is its flash chip's
-    let mut uid = [0u8; 8];
-    let mut flash: PicoFlash = Flash::new_blocking(p.FLASH);
-    let _ = flash.blocking_unique_id(&mut uid);
+    // The board's unique id: an RP2040's flash chip has it, an RP2350 has its own. As the Pico SDK gives it, so that a
+    // board is the same one whichever language its program is in
+    #[cfg(feature = "rp2040")]
+    let (flash, uid) = {
+        let (mut flash, mut uid): (PicoFlash, _) = (Flash::new_blocking(p.FLASH), [0u8; 8]);
+        let _ = flash.blocking_unique_id(&mut uid);
+        (flash, uid)
+    };
+    #[cfg(feature = "rp2350")]
+    let (flash, uid): (PicoFlash, _) = (Flash::new_blocking(p.FLASH), {
+        const CHIP_INFO: u32 = 1; // gives four words: what was given, the package, the device's id, the wafer's
+        let mut info = [0u32; 9];
+        // SAFETY: the boot ROM's function writes at most the nine words it is told of
+        let _ = unsafe { rom_data::get_sys_info(info.as_mut_ptr(), info.len(), CHIP_INFO) };
+        (((info[3] as u64) << 32) | info[2] as u64).to_be_bytes()
+    });
 
     // Firmware update (++fw): the two slots are in the same flash
     const FW: &str = "fw-pico";
@@ -282,7 +352,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     // SAFETY: written above, once, and never again
     let version: &'static str = unsafe { (*VERSION.0.as_ptr()).as_str() };
     let info = Info { name, title: name, what: name, fw: FW, version };
-    #[cfg(feature = "pico_w")]
+    #[cfg(feature = "wifi")]
     let wifi = {
         let mut wifi = crate::net::Settings::new(craftcore_boot::Part::new(&flash, LAYOUT.settings, &feed), &uid);
         wifi.start().await;
@@ -293,14 +363,14 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
         uid,
         bootsel: false,
         update,
-        #[cfg(feature = "pico_w")]
+        #[cfg(feature = "wifi")]
         wifi,
-        #[cfg(feature = "pico_w")]
+        #[cfg(feature = "wifi")]
         host: Str::new(),
     };
     let mut craft = Craft::new(info, board, device);
     // What the network calls the board, and its answer to who is there
-    #[cfg(feature = "pico_w")]
+    #[cfg(feature = "wifi")]
     let (host, id) = {
         let (mut host, mut id) = (Str::<32>::new(), Str::<96>::new());
         let _ = host.write_str(craft.name());
@@ -316,7 +386,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     config.manufacturer = Some("Hardcraft");
     config.product = Some(name);
     config.serial_number = Some(serial.as_str());
-    config.max_power = if cfg!(feature = "pico_w") { 250 } else { 100 };
+    config.max_power = if cfg!(feature = "wifi") { 250 } else { 100 };
     let (mut config_desc, mut bos_desc, mut control_buf) = ([0u8; 128], [0u8; 16], [0u8; 64]);
     let mut state = cdc_acm::State::new();
     let mut builder =
@@ -329,7 +399,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
         let mut input = Input::<512>::new(true);
         let mut out = Out { buf: [0; 1024], len: 0 };
         let mut bytes = [0u8; PACKET];
-        #[cfg(feature = "pico_w")]
+        #[cfg(feature = "wifi")]
         let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
         loop {
             feed();
@@ -347,9 +417,9 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
                 rx.wait_connection().await;
                 rx.read_packet(&mut bytes).await
             };
-            #[cfg(feature = "pico_w")]
+            #[cfg(feature = "wifi")]
             let network = crate::net::read(&mut link_bytes);
-            #[cfg(not(feature = "pico_w"))]
+            #[cfg(not(feature = "wifi"))]
             let network = core::future::pending::<()>();
             match select4(packet, Timer::after_millis(500), control.control_changed(), network).await {
                 Either4::First(Ok(n)) => {
@@ -365,7 +435,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
                         bootsel();
                     }
                 }
-                #[cfg(feature = "pico_w")]
+                #[cfg(feature = "wifi")]
                 Either4::Fourth((from, n)) => {
                     for &c in &link_bytes[..n] {
                         craft.feed(links.input(from), c, &mut out).await;
@@ -373,7 +443,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
                     crate::net::reply(from, &out.buf[..out.len]).await;
                     out.len = 0;
                 }
-                #[cfg(not(feature = "pico_w"))]
+                #[cfg(not(feature = "wifi"))]
                 Either4::Fourth(()) => {}
             }
             if out.len > 0 {
@@ -396,7 +466,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
             }
         }
     };
-    #[cfg(feature = "pico_w")]
+    #[cfg(feature = "wifi")]
     let app = embassy_futures::join::join(
         app,
         crate::radio::run(

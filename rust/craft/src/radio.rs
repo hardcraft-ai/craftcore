@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Pico W's radio chip (CYW43439): Wi-Fi, and the board's LED, which hangs on it. It takes its firmware at every start, which is
+//! A Pico W's and a Pico 2 W's radio chip (CYW43439): Wi-Fi, and the board's LED, which hangs on it. It takes its firmware at every start, which is
 //! some tenths of a second in which the rest of the program already runs; the LED follows once the chip is up.
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
@@ -23,7 +23,11 @@ bind_interrupts!(struct Irqs {
 /// DHCP, names, the line protocol's two, the console page's three, `++id`'s and mDNS, and four for the program
 const SOCKETS: usize = 13;
 
-/// What the radio takes of the RP2040
+/// What the system clock is divided by for the radio's bus: 31 MHz of 125, and 25 MHz of an RP2350's 150. With 2 there
+/// too the bus is too fast for a Pico 2 W, as Embassy's own examples have found
+const DIVIDER: u8 = if cfg!(feature = "rp2350") { 3 } else { 2 };
+
+/// What the radio takes of the chip
 pub struct Parts {
     pub pio: Peri<'static, PIO0>,
     pub dma: Peri<'static, DMA_CH0>,
@@ -49,7 +53,7 @@ pub async fn run(p: Parts, name: &str, id: &str, led: impl Fn() -> bool) {
     let spi = radio_spi::RadioSpi::new(
         &mut pio.common,
         pio.sm0,
-        2,
+        DIVIDER,
         pio.irq0,
         Output::new(p.select, Level::High),
         p.data,

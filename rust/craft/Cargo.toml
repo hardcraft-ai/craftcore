@@ -10,17 +10,23 @@ publish = false
 
 [features]
 # The board, one of them
-pico = []
-tiny2040 = []
-# Its LED is on the radio chip: the radio's driver comes with it, and Wi-Fi
-pico_w = ["dep:cyw43", "dep:craftcore-store", "dep:embassy-net", "dep:embassy-sync", "dep:embedded-storage"]
+pico = ["rp2040"]
+tiny2040 = ["rp2040"]
+pico_w = ["rp2040", "wifi"]
+pico2 = ["rp2350"]
+pico2_w = ["rp2350", "wifi"]
+# What a board brings with it: its chip
+rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-none", "embassy-rp/rom-v2-intrinsics"]
+rp2350 = ["embassy-rp/rp235xa", "embassy-rp/imagedef-none"]
+# and on a Pico W and a Pico 2 W the radio chip, which the LED is on too: its driver, and Wi-Fi
+wifi = ["dep:cyw43", "dep:craftcore-store", "dep:embassy-net", "dep:embassy-sync", "dep:embedded-storage"]
 
 [dependencies]
 craftcore = { path = "../craftcore" }
 craftcore-boot = { path = "../craftcore-boot" }
 # No embassy-executor: its tasks are made by procedural macros, which the browser's compiler does not have. A program's
 # futures run side by side in one (craft::join), and their timers wait in a queue of its own
-embassy-rp = { version = "0.10", default-features = false, features = ["rp2040", "rt", "unstable-pac", "time-driver", "critical-section-impl", "boot2-none", "rom-func-cache", "rom-v2-intrinsics"] }
+embassy-rp = { version = "0.10", default-features = false, features = ["rt", "unstable-pac", "time-driver", "critical-section-impl", "rom-func-cache"] }
 embassy-usb = { version = "0.6", default-features = false }
 embassy-time = { version = "0.5", features = ["generic-queue-32"] }
 embassy-futures = "0.1"
@@ -38,7 +44,7 @@ craftcore = { path = "../craftcore" }
 
 [[example]]
 name = "get"
-required-features = ["pico_w"]
+required-features = ["wifi"]
 
 # embassy-rp's clock dividers without the whole fixed crate, a third of what the browser's bundle would be
 [patch.crates-io]

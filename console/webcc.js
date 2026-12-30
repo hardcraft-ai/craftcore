@@ -583,7 +583,7 @@ async function buildRust(module, bundle, files, progress = () => {}) {
   const fw = new Uint8Array(96 + bin.length); fw.set(header); fw.set(bin, 96);
   const u = uf2([[0, fs.get('/boot.bin')], [meta.flash.state[0], new Uint8Array(meta.flash.state[1]).fill(0xff)], [slot, bin], [meta.flash.manifest, manifest]], FAMILY[meta.chip]);
   times.pack = performance.now() - t;
-  return { ok: true, log, times, size: bin.length, chip: meta.chip, fw, uf2: u };
+  return { ok: true, log, times, size: bin.length, chip: meta.chip, fw, uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u };
 }
 
 // ---------------------------------------------------------------- as a worker

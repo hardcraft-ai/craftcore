@@ -15,7 +15,8 @@ mkdir -p "$1" && cd "$1"; WORK=$PWD; SRC=$WORK/rust; J=${J:-4}
 RUST_REV=5fb8a16f5f8244f9fbfe696487a9da223168a6c7
 LLVM_REV=0a5579eb649d3634a9c30ac873300cc2944fa070
 WASI_VER=29
-BOARDS=thumbv6m-none-eabi
+# Cortex-M0+; M4 and M7 with an FPU; M33 with an FPU
+BOARDS="thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf"
 case $(uname -sm) in
   "Darwin arm64") HOST=aarch64-apple-darwin; SDKH=arm64-macos; OWN=AArch64;;
   "Linux x86_64") HOST=x86_64-unknown-linux-gnu; SDKH=x86_64-linux; OWN=X86;;
@@ -57,18 +58,12 @@ experimental-targets = ""
 [build]
 build = "$HOST"
 host = ["wasm32-wasip1"]
-target = ["$BOARDS"]
+target = ["${BOARDS// /", "}"]
 docs = false
 extended = false
 tools = []
 submodules = false
 cargo-native-static = true
-# asked for, though the boards' core library has no C in it
-[target.$BOARDS]
-cc = "$SDK/bin/clang"
-cxx = "$SDK/bin/clang++"
-ar = "$SDK/bin/llvm-ar"
-ranlib = "$SDK/bin/llvm-ranlib"
 [target.wasm32-wasip1]
 wasi-root = "$SDK/share/wasi-sysroot"
 linker = "$SDK/bin/clang"
@@ -76,6 +71,15 @@ codegen-backends = ["llvm"]
 # rustc runs on the main thread, whose stack is what the linker gives it
 rustflags = ["-Clink-arg=-lwasi-emulated-mman", "-Clink-arg=-Wl,-z,stack-size=33554432", "-Clink-arg=-Wl,--stack-first", "-Clink-arg=-Wl,--max-memory=4294967296"]
 END
+# asked for, though the boards' core library has no C in it
+for t in $BOARDS; do cat >> "$SRC/bootstrap.toml" <<END
+[target."$t"]
+cc = "$SDK/bin/clang"
+cxx = "$SDK/bin/clang++"
+ar = "$SDK/bin/llvm-ar"
+ranlib = "$SDK/bin/llvm-ranlib"
+END
+done
 
 export WASI_SDK_PATH=$SDK WASI_SYSROOT=$SDK/share/wasi-sysroot CARGO_HOME=$WORK/cargo RUSTC_NO_DOCS=1
 unset CARGO_TARGET_DIR RUSTFLAGS
@@ -88,7 +92,7 @@ rm -rf out && mkdir out
 # for the boards, and std for this machine: the libraries' macros and build scripts run here
 (cd "$SRC" && ./x.py build -j"$J" --config bootstrap.toml --stage 2 compiler/rustc)
 gzip -9 -c "$B/stage2-rustc/wasm32-wasip1/release/rustc-main.wasm" > out/rustc.wasm.gz
-(cd "$SRC" && ./x.py build -j"$J" --config bootstrap.toml --stage 1 library --target "$HOST,$BOARDS")
+(cd "$SRC" && ./x.py build -j"$J" --config bootstrap.toml --stage 1 library --target "$HOST,${BOARDS// /,}")
 rm -rf twin && mkdir -p twin/lib/rustlib && cp -RL "$B/stage1/bin" twin/
 cp -L "$B"/stage1/lib/librustc_driver* twin/lib/
 for t in $HOST $BOARDS; do cp -RL "$B/stage1/lib/rustlib/$t" twin/lib/rustlib/; done

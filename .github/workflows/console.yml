@@ -214,31 +214,39 @@ jobs:
   # what is under it, made by the compiler's native twin
   rust:
     runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.bundles.outputs.ready }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: browser bundles
+        id: bundles
         run: |
           mkdir -p cc
           tag=webrustc-$(cat tools/webrustc/build.sh tools/webrustc/patches/*.patch | sha256sum | cut -c1-12)
           if gh release download "$tag" -D "$RUNNER_TEMP/webrustc"; then
             tar xzf "$RUNNER_TEMP"/webrustc/rustc-twin-x86_64-unknown-linux-gnu.tar.gz -C "$RUNNER_TEMP/webrustc"
-            rustup target add thumbv6m-none-eabi
-            (cd rust/boot-rp2040 && cargo build --release --locked --features rescue --target-dir "$RUNNER_TEMP/boot")
-            python3 tools/webrustc/bundle.py pico pico_w tiny2040 --rustc "$RUNNER_TEMP/webrustc/twin/bin/rustc" \
-              --sysroot "$RUNNER_TEMP/webrustc/twin" --boot "$RUNNER_TEMP/boot/thumbv6m-none-eabi/release/boot-rp2040" -o cc
+            rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf
+            (cd rust/boot-rp2040 && cargo build --release --locked --features rescue --target-dir "$RUNNER_TEMP/boot" &&
+              cargo build --release --locked --no-default-features --features rescue,rp2350 --target thumbv8m.main-none-eabihf --target-dir "$RUNNER_TEMP/boot")
+            python3 tools/webrustc/bundle.py pico pico_w tiny2040 pico2 pico2_w --rustc "$RUNNER_TEMP/webrustc/twin/bin/rustc" \
+              --sysroot "$RUNNER_TEMP/webrustc/twin" --boot rp2040="$RUNNER_TEMP/boot/thumbv6m-none-eabi/release/boot-rp2040" \
+              --boot rp2350="$RUNNER_TEMP/boot/thumbv8m.main-none-eabihf/release/boot-rp2040" -o cc
             cp "$RUNNER_TEMP"/webrustc/{rustc.wasm.gz,rustc-licenses.txt} cc/
             node tests/rust.mjs cc
-          else echo "no release $tag yet: the page goes without Rust" | tee cc/none; fi
+            echo "ready=1" >> "$GITHUB_OUTPUT"
+          else echo "no release $tag yet: the page stays as it is" | tee cc/none; fi
           ls -l cc
       - uses: actions/upload-artifact@v4
         with:
           name: rust-cc
           path: cc
 
+  # Not while a new recipe of the Rust compiler is being built (an hour or two): the page would lose Rust for that time.
+  # The webrustc workflow starts this one again when it is done
   page:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.rust.outputs.ready == '1'
     needs: [hello, hello-esp32, hello-stm32, rust]
     runs-on: ubuntu-24.04
     permissions:

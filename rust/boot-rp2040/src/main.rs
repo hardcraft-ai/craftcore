@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The update bootloader for an RP2040 with 2 MB of flash, such as a Raspberry Pi Pico.
+//! The update bootloader for an RP2040 with 2 MB of flash, such as a Raspberry Pi Pico, or an RP2350 with 4 MB, such as
+//! a Pico 2.
 //!
 //! At every start it does what was asked for at the last one (craftcore-boot's `prepare`, which is Embassy's
 //! bootloader): exchanges the two slots when a new program waits, or changes them back when the new program was not
@@ -12,7 +13,10 @@
 use core::cell::RefCell;
 
 use cortex_m_rt::entry;
+#[cfg(feature = "rp2040")]
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
+#[cfg(feature = "rp2350")]
+use craftcore_boot::layout::RP2350_4M as LAYOUT;
 use embassy_rp::flash::{Blocking, Flash};
 use embassy_rp::rom_data;
 use embassy_rp::watchdog::Watchdog;
@@ -31,8 +35,8 @@ static VERSION: [u8; 16] = {
 };
 
 const FLASH_BASE: u32 = 0x1000_0000;
-const FLASH_SIZE: usize = 2 * 1024 * 1024;
-const RAM: core::ops::RangeInclusive<u32> = 0x2000_0000..=0x2004_2000;
+const FLASH_SIZE: usize = if cfg!(feature = "rp2350") { 4 } else { 2 } * 1024 * 1024;
+const RAM: core::ops::RangeInclusive<u32> = 0x2000_0000..=if cfg!(feature = "rp2350") { 0x2008_2000 } else { 0x2004_2000 };
 const DOG: Duration = Duration::from_secs(8);
 /// Marks the count of starts that `rescue` keeps in the watchdog's first scratch register
 #[cfg(feature = "rescue")]

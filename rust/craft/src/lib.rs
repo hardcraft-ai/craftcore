@@ -36,10 +36,10 @@
 #![no_std]
 #![allow(async_fn_in_trait)]
 
-mod rp2040;
-#[cfg(feature = "pico_w")]
+mod rp;
+#[cfg(feature = "wifi")]
 mod radio;
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "wifi")]
 mod net;
 
 pub use core::cell::{Cell, RefCell};
@@ -52,11 +52,11 @@ pub use embassy_futures::select::{select, select3, Either, Either3};
 pub use embassy_rp;
 pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
 
-pub use rp2040::*;
+pub use rp::*;
 
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "wifi")]
 pub use embassy_net;
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "wifi")]
 pub use net::{ip, net};
 
 /// Milliseconds since the start.

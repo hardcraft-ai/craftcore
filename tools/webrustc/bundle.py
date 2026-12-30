@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Boards' bundles for Rust in the browser: what rustc.wasm needs beside the user's main.rs.
 
-    bundle.py BOARD... --rustc STAGE1/bin/rustc --sysroot SYSROOT --boot BOOT.elf -o DIR
+    bundle.py BOARD... --rustc STAGE1/bin/rustc --sysroot SYSROOT --boot CHIP=BOOT.elf... -o DIR
 
 rust/craft and everything under it, compiled for each board by the native twin of the browser's compiler (the same
 sources, so that it reads these libraries), the core library, the linker scripts and the update bootloader. Writes
@@ -18,15 +18,23 @@ BOARDS = {
     "pico": dict(target="thumbv6m-none-eabi", chip="rp2040", name="pico_rust"),
     "pico_w": dict(target="thumbv6m-none-eabi", chip="rp2040", name="pico_w_rust"),
     "tiny2040": dict(target="thumbv6m-none-eabi", chip="rp2040", name="tiny2040_rust"),
+    "pico2": dict(target="thumbv8m.main-none-eabihf", chip="rp2350", name="pico2_rust"),
+    "pico2_w": dict(target="thumbv8m.main-none-eabihf", chip="rp2350", name="pico2_w_rust"),
+}
+# where the parts go, from the start of the flash: craftcore-boot's layouts RP2040_2M and RP2350_4M
+FLASH = {
+    "rp2040": {"state": [0x8000, 0x1000], "program": [0x10000, 0x7F000], "manifest": 0x8F000},
+    "rp2350": {"state": [0x8000, 0x1000], "program": [0x10000, 0xFF000], "manifest": 0x10F000},
 }
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("boards", nargs="+", choices=BOARDS, metavar="BOARD")
 ap.add_argument("--rustc", required=True)
 ap.add_argument("--sysroot", required=True)
-ap.add_argument("--boot", required=True, help="boot-rp2040's program, an ELF file")
+ap.add_argument("--boot", required=True, action="append", metavar="CHIP=ELF", help="boot-rp2040's program for a chip, an ELF file")
 ap.add_argument("-o", "--out", required=True)
 a = ap.parse_args()
+boots = dict(b.split("=", 1) for b in a.boot)
 
 env = {k: v for k, v in os.environ.items() if k not in ("CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER")}
 env["RUSTC"] = os.path.abspath(a.rustc)
@@ -58,7 +66,7 @@ def image(elf):
 def files_of(board):
     """The bundle's files, and where craft's own library is among them"""
     target, files, main = BOARDS[board]["target"], {}, None
-    run = subprocess.run(["cargo", "build", "--release", "--locked", "--lib", "--features", board, "--message-format=json"],
+    run = subprocess.run(["cargo", "build", "--release", "--locked", "--lib", "--target", target, "--features", board, "--message-format=json"],
                          cwd=CRAFT, env=env, stdout=subprocess.PIPE, text=True)
     if run.returncode:
         sys.exit(run.returncode)
@@ -83,7 +91,7 @@ def files_of(board):
     for n in sorted(os.listdir(f"{a.sysroot}/{lib}")):
         if n.endswith((".rlib", ".rmeta")) and not n.startswith("liballoc"):   # nothing here has a heap
             files[f"/sysroot/{lib}/{n}"] = read(f"{a.sysroot}/{lib}/{n}")
-    boot = image(read(a.boot))
+    boot = image(read(boots[BOARDS[board]["chip"]]))
     assert len(boot) <= 0x8000, len(boot)
     files["/boot.bin"] = boot
     files["/example/main.rs"] = read(os.path.join(CRAFT, "examples/hello.rs"))
@@ -127,8 +135,7 @@ for target in sorted({BOARDS[b]["target"] for b in built}):
         write(name + ".rust.pack.gz", {
             "board": name, "language": "rust", "source": "/example/main.rs", "chip": b["chip"], "version": version, "craftTarget": b["name"],
             **({"base": base} if base else {}),
-            # where the parts go, from the start of the flash: craftcore-boot's layout RP2040_2M
-            "flash": {"state": [0x8000, 0x1000], "program": [0x10000, 0x7F000], "manifest": 0x8F000},
+            "flash": FLASH[b["chip"]],
             "rustflags": ["--edition", "2021", "--target", target, "-Copt-level=s", "-Cpanic=abort", "-Ccodegen-units=1", "-Zlocation-detail=none",
                           "-Clinker-flavor=ld.lld", "-Clinker=rust-lld", "-L", "dependency=/deps", "-L", "/link",
                           "--extern", f"craft={main}", "-Clink-arg=--nmagic", "-Clink-arg=-Tlink.x"],

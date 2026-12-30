@@ -7,13 +7,17 @@ license = "Apache-2.0"
 publish = false
 
 [features]
+default = ["rp2040"]
+# The chip, one of them. For an RP2350: --no-default-features --features rp2350 --target thumbv8m.main-none-eabihf
+rp2040 = ["embassy-rp/rp2040"]
+rp2350 = ["embassy-rp/rp235xa"]
 # For a Pico nobody is near: the third start in a row that the program did not clear the count of goes to the boot
 # ROM's USB drive (BOOTSEL). The program clears it when built with its own `rescue`
 rescue = []
 
 [dependencies]
 craftcore-boot = { path = "../craftcore-boot" }
-embassy-rp = { version = "0.10", default-features = false, features = ["rp2040", "rt", "critical-section-impl"] }
+embassy-rp = { version = "0.10", default-features = false, features = ["rt", "critical-section-impl"] }
 embassy-time = "0.5"
 cortex-m = "0.7"
 cortex-m-rt = "0.7"

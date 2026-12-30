@@ -2,5 +2,6 @@
 [build]
 target = "thumbv6m-none-eabi"
 
-[target.thumbv6m-none-eabi]
+# (the Pico 2 and the Pico 2 W: --target thumbv8m.main-none-eabihf)
+[target.'cfg(target_os = "none")']
 rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x"]
