@@ -13,7 +13,7 @@
 <link rel="icon" href="../efr32/favicon.svg">
 <link rel="stylesheet" href="ide.css">
 </head>
-<body>
+<body class="alku">
 <div class="nauha" aria-hidden="true"><i style="background:#d33a2c"></i><i style="background:#ef8a17"></i><i style="background:#22262b"></i><i style="background:#e8c21a"></i><i style="background:#2f6fd0"></i><i style="background:#2f9e57"></i><i style="background:#f4f1ea"></i><i style="background:#8a4fc0"></i><i style="background:#8e9196"></i><i style="background:#8a5a33"></i></div>
 
 <header class="bar">
@@ -33,6 +33,46 @@
   <button id="connect" aria-label="Find my board" title="Find my board: plug it in and press this, and the page finds out which it is, step by step">+</button>
 </nav>
 
+<main id="tervetuloa">
+  <div class="alku">
+    <div class="sanat">
+      <h1>Plug in your board.<br>Go.</h1>
+      <p class="johto">Write a program, put it on real hardware and hear it answer. All of it in this page, nothing to install.</p>
+      <ol class="askeleet"><li>Plug it in</li><li>Find it</li><li>It runs</li></ol>
+      <div id="wstart">
+        <button class="paa" id="wconnect">Find my board</button>
+        <div class="rivi">
+          <button id="wlearn" hidden>Learn Rust in small steps</button>
+          <button id="wnew">New project</button>
+          <button id="wfolder">Open a folder</button>
+        </div>
+        <p id="reopen" hidden></p>
+      </div>
+      <div id="wdoing" hidden><p id="wtext" role="status"></p><progress id="wbar" max="1"></progress></div>
+      <p id="wnote" role="alert"></p>
+      <details>
+        <summary>Which boards, and where my work is kept</summary>
+        <p>Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through the debugger on the board: Silicon Labs' xG22 Explorer Kit, xG24 Pro Kit and SixG301 Explorer Kit, Nordic's nRF52 DK, TI's CC2652R LaunchPad, Analog Devices' MAX32657EVKIT, Microchip's SAM E51 and PIC32CM MC00 Curiosity Nano, and ST's NUCLEO-H563ZI, NUCLEO-G071RB, NUCLEO-WBA55CG and NUCLEO-WL33CC1; Espressif's chips on Cytron's Maker ESP32, Adafruit's ESP32-S3 Feather and Seeed's XIAO ESP32-C3 and ESP32-C6.
+            Chrome or Edge on a computer (WebUSB and Web Serial).</p>
+        <p>A project stays in this browser on this computer: take it elsewhere as a .zip. A folder on the disk is edited where it is, and
+          nothing is written there until you save (Ctrl+S). A program is written in Rust or in C, on
+          <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>, and Claude can write it with you on your own Anthropic key.
+          Only the serial lines, or a ready program onto a board? That is <a href="../">the console</a>.</p>
+      </details>
+    </div>
+    <svg class="kortti" viewBox="0 0 320 460" aria-hidden="true">
+      <g class="johdin"><path d="M160 460V200" stroke="#22262b" stroke-width="16" fill="none"/><rect x="128" y="118" width="64" height="92" rx="8" fill="#22262b"/><rect x="140" y="86" width="40" height="34" fill="#b9bcc0"/></g>
+      <g class="levy">
+        <rect x="76" y="-200" width="168" height="300" rx="12" fill="#1c7a49"/>
+        <g fill="#e8c25a"><circle cx="88" cy="-184" r="5"/><circle cx="88" cy="-164" r="5"/><circle cx="88" cy="-144" r="5"/><circle cx="88" cy="-124" r="5"/><circle cx="88" cy="-104" r="5"/><circle cx="88" cy="-84" r="5"/><circle cx="88" cy="-64" r="5"/><circle cx="88" cy="-44" r="5"/><circle cx="88" cy="-24" r="5"/><circle cx="88" cy="-4" r="5"/><circle cx="88" cy="16" r="5"/><circle cx="88" cy="36" r="5"/><circle cx="88" cy="56" r="5"/><circle cx="88" cy="76" r="5"/><circle cx="232" cy="-184" r="5"/><circle cx="232" cy="-164" r="5"/><circle cx="232" cy="-144" r="5"/><circle cx="232" cy="-124" r="5"/><circle cx="232" cy="-104" r="5"/><circle cx="232" cy="-84" r="5"/><circle cx="232" cy="-64" r="5"/><circle cx="232" cy="-44" r="5"/><circle cx="232" cy="-24" r="5"/><circle cx="232" cy="-4" r="5"/><circle cx="232" cy="16" r="5"/><circle cx="232" cy="36" r="5"/><circle cx="232" cy="56" r="5"/><circle cx="232" cy="76" r="5"/></g>
+        <rect x="124" y="-92" width="72" height="72" rx="4" fill="#22262b"/><circle cx="135" cy="-81" r="3" fill="#8e9196"/>
+        <rect x="134" y="66" width="52" height="38" rx="4" fill="#c9ccd0"/>
+        <rect x="108" y="16" width="26" height="22" rx="3" fill="#f4f1ea"/><circle cx="121" cy="27" r="6" fill="#8e9196"/>
+        <circle class="hehku" cx="205" cy="34" r="30"/><rect class="ledi" x="196" y="29" width="18" height="10" rx="2"/>
+      </g>
+    </svg>
+  </div>
+</main>
 <div class="penkki ilman-chat" id="penkki">
   <aside class="sivu">
     <div class="otsake"><span>Files</span><span class="kasva"></span>
@@ -52,6 +92,13 @@
   <section class="keski" id="keski">
     <nav id="tabs"></nav>
     <div class="editori">
+      <section id="lesson" hidden aria-label="The lesson">
+        <div class="rivi"><nav id="ldots" aria-label="The lessons"></nav><b id="ltitle"></b></div>
+        <p id="lwhat"></p>
+        <p id="ltodo"></p>
+        <p id="lsays" role="status"></p>
+        <div class="rivi" id="lbuttons"></div>
+      </section>
       <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="the open file"></textarea>
       <div id="wview" hidden>
         <div class="otsake wbar">
@@ -63,31 +110,6 @@
           <button id="wfit" title="Fit the drawing to the view, or show it at full size">full size</button>
         </div>
         <div id="wsvg"></div>
-      </div>
-      <div id="tervetuloa">
-        <h1>Firmware for a small board, in the browser.</h1>
-        <p>A project is one program (<code>app/</code>) on <a href="https://github.com/hardcraft-ai/craftcore">craftcore</a>, with a build for each
-          piece of hardware it runs on (<code>builds/</code>): a board, and the modules wired to it. The page builds them with clang
-          for the project's board in under a second, writes the program onto the board over USB, and talks to it on its serial port.
-          Claude, on your own Anthropic key, can write, build and try it with you.</p>
-        <ol class="askeleet">
-          <li>Plug the board in with its USB cable.</li>
-          <li>Press <b>Find my board</b>: the page finds out which it is, step by step, and puts its demo on it.</li>
-          <li>Change the program, and press <b>Run</b>.</li>
-        </ol>
-        <div class="rivi">
-          <button class="paa" id="wconnect">Find my board</button>
-          <button id="wnew">New project</button>
-          <button id="wfolder">Open a folder on the disk</button>
-        </div>
-        <ul>
-          <li>A project in the browser stays in this browser on this computer: take it elsewhere as a .zip.</li>
-          <li>A folder on the disk is edited where it is: git, your editor and the device's own build work on the same files.
-            Nothing is written there until you save (Ctrl+S).</li>
-          <li>Boards: Raspberry Pi Pico, Pico W, Pico 2 and Pico 2 W; Pimoroni Tiny 2040; STM32F072 and STM32F042; Seeed XIAO nRF52840; through the debugger on the board: Silicon Labs' xG22 Explorer Kit, xG24 Pro Kit and SixG301 Explorer Kit, Nordic's nRF52 DK, TI's CC2652R LaunchPad, Analog Devices' MAX32657EVKIT, Microchip's SAM E51 and PIC32CM MC00 Curiosity Nano, and ST's NUCLEO-H563ZI, NUCLEO-G071RB, NUCLEO-WBA55CG and NUCLEO-WL33CC1; Espressif's chips on Cytron's Maker ESP32, Adafruit's ESP32-S3 Feather and Seeed's XIAO ESP32-C3 and ESP32-C6.
-            Chrome or Edge on a computer (WebUSB and Web Serial).</li>
-        </ul>
-        <p id="reopen" hidden></p>
       </div>
     </div>
     <div class="vali" id="vali" title="Drag to share the height"></div>
@@ -190,6 +212,7 @@ import * as probes from '../probes.js';
 import * as wiring from '../wiring.js';
 import * as prj from '../project.js';
 import * as ident from '../identify.js';
+import * as lessons from './lessons.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -244,6 +267,7 @@ function log(text, kind = '', onclick = null, detail = '') {
   while (el.childNodes.length > 3000) el.firstChild.remove();
   if (atEnd) el.scrollTop = el.scrollHeight;
   for (const t of logTaps) t.push(detail ? `${text} (${detail})` : text);
+  if (kind === 'e' || kind === 'w') $('wnote').textContent = text;      // the start page has no console
 }
 $('clear').onclick = () => { $('serlog').replaceChildren(); $('more').open = false; };
 document.addEventListener('pointerdown', (e) => { if (!$('more').contains(e.target)) $('more').open = false; });
@@ -282,8 +306,25 @@ function showPane(key, move = true) {
   paneKey = key;
 }
 // Where the page is, for a screen reader: what everyone has to know is a line in the console
-function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
-function progress(f) { const p = $('progress'); if (f == null) p.hidden = true; else { p.hidden = false; p.value = f; } }
+function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; if (trip && text) $('wtext').textContent = tripText(text); }
+// On the start page in plain words: what is fetched is the compiler and the board's libraries, once
+const tripText = (t) => (/%|loading|^compiler ready/.test(t) ? 'Getting the tools for your board: once, they stay in this browser' : /compil|link|build/.test(t) ? 'Building its program' : t[0].toUpperCase() + t.slice(1));
+function progress(f) {
+  const p = $('progress');
+  if (f == null) p.hidden = true; else { p.hidden = false; p.value = f; }
+  if (f == null) $('wbar').removeAttribute('value'); else $('wbar').value = f;
+}
+// The start page fills the window while no project is open, and stays over the workbench until the first board runs.
+// trip: how far that is: 0 not on the way, 1 plug it in, 2 find it, 3 the program goes on, 4 it runs
+let trip = 0;
+function leg(n) {
+  trip = n;
+  document.body.classList.toggle('alku', !!n || !proj);
+  document.body.dataset.leg = n;
+  $('wstart').hidden = !!n; $('wdoing').hidden = !n;
+  if (n) $('wnote').textContent = '';
+  $('wbar').hidden = n === 4;
+}
 if (!navigator.usb || !navigator.serial) log('This page writes boards over WebUSB and Web Serial: open it in Chrome or Edge on a computer to do that. Building works anywhere.', 'w');
 
 // ------------------------------------------------------------------ the editor and the open files
@@ -584,8 +625,9 @@ async function listProjects(selectId) {
   const all = await pfs.projects();
   const sel = $('projsel');
   sel.replaceChildren(...all.map((p) => new Option(`${p.name}${p.where === 'disk' ? '  (folder)' : ''}`, p.id)),
-    new Option('New project…', '+new'), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
+    new Option('New project…', '+new'), ...(rustBoards.length ? [new Option('Rust, step by step', '+learn')] : []), ...(pfs.canOpenFolders ? [new Option('Open a folder…', '+folder')] : []));
   if (selectId) sel.value = selectId; else if (!proj) sel.value = '';
+  sel.hidden = !all.length;      // the start page has the buttons
   return all;
 }
 // The boards the project is for, in the tabs over the lines, by their nicknames: each known board of a kind it has a build
@@ -735,11 +777,12 @@ async function useProject(p, { build: want } = {}) {
     $('board').value = board; drawBuilds();
   }
   $('zip').hidden = false; $('forget').hidden = false;
-  $('tervetuloa').hidden = true;
+  document.body.classList.toggle('alku', !!trip);
   await listProjects(p.id);
   await drawTree(true);
   const first = ['app/main.rs', 'app/main.c', 'main.c'].find((x) => listed.includes(x)) || listed.find((x) => /\.c$/.test(x)) || listed[0];
   if (first) await openFile(first); else drawTabs();
+  showLesson();
   updateMethod();
   autoOpen().then((ok) => ok || refreshOnline().then(settle)).then(listen);      // of two alike, once each has said who it is
   status(`${p.name}${build ? ' · ' + build : ''} · ${boardOf(board).name}`);
@@ -883,6 +926,7 @@ $('projsel').onchange = async () => {
   const v = $('projsel').value;
   if (v === '+new') return newProject();
   if (v === '+folder') return openFolder();
+  if (v === '+learn') return startLessons();
   try { await useProject(await pfs.open(v)); } catch (e) { log(e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
 };
 $('wnew').onclick = () => newProject();
@@ -902,7 +946,7 @@ $('forget').onclick = async () => {
   await pfs.forget(proj.id);
   proj = null; files.clear(); current = null; listed = [];
   localStorage.removeItem('craft-ide.project');
-  $('src').value = ''; drawTabs(); drawTree(); $('tervetuloa').hidden = false; drawBuilds();
+  $('src').value = ''; drawTabs(); drawTree(); drawBuilds(); showLesson(); leg(0);
   await listProjects();
 };
 $('board').onchange = async () => {
@@ -984,7 +1028,7 @@ function newWorker() {
       const asked = $('build').disabled;      // not while it is fetched ahead of the first build
       if (!building || /loading|%/.test(data.progress)) status(data.progress);
       const part = data.progress.match(/(\d+) %/);
-      if (part && asked) progress(part[1] / 100);
+      if (part && (asked || trip)) progress(part[1] / 100);
       if (/loading the compiler/.test(data.progress)) slow = setTimeout(() => $('build').disabled && log(data.progress, 'i'), 1500);      // from the browser's own store it is there at once
       else if (/^compiler ready/.test(data.progress)) clearTimeout(slow);
     }
@@ -1276,7 +1320,7 @@ async function runAll() {
 }
 const asked = (f, what) => () => (busy || writing ? log('still writing: one moment', 'i') : f().catch((e) => { if (e.message !== 'did not build') { log(e.message, 'e'); status(what, 'virhe'); } }));
 $('build').onclick = asked(() => buildAll(), 'not built');
-$('run').onclick = asked(() => runAll(), 'not written');
+$('run').onclick = asked(async () => { const r = await runAll(); if ([].concat(r).some(Boolean)) checkLesson(); }, 'not written');
 $('buildram').onclick = asked(() => { $('more').open = false; return runOne(true); }, 'not started');
 // The probe's controls show only where they are needed: for a board written through a probe, while one is connected,
 // and when a probe last seen on this board's chip is plugged in
@@ -2043,8 +2087,13 @@ const pickLoader = async () => ({ usb: await navigator.usb.requestDevice({ filte
 const pickProbe = (hid) => async () => ({ probe: await probes.choose({ pick: hid ? 'hid' : '' }) });
 
 // The steps until something is picked: what to do, and what to look for in the browser's list
-async function pickDevice(seen = []) {
-  let r = await findStep({ title: 'Find my board',
+async function pickDevice(seen = [], direct = false) {
+  let r;
+  if (direct && !seen.length) {      // the start page has said what to do: its button is the click the browser's list wants
+    status('Pick your board in the list at the top of the window, and press Connect');
+    try { r = { value: 'look', got: await pickPort(false)() }; } catch (e) { r = e.name === 'NotFoundError' ? { value: 'look', got: null } : null; }
+  }
+  r ??= await findStep({ title: 'Find my board',
     text: seen.length > 1 ? 'More than one is plugged in. Pick yours, or unplug the others and look.' : '',
     steps: ['Plug in your board with its USB cable, and unplug any other boards.',
       'Press Look. The browser opens its list at the top of the window.',
@@ -2175,14 +2224,16 @@ async function findBoard(pick = false) {
   if (!navigator.serial || !navigator.usb) return log('This browser cannot talk to boards: open this page in Chrome or Edge on a computer.', 'e');
   connecting = true;
   let found = null;
+  if (!pick && !proj) { leg(1); status('Looking for your board'); }
   try {
     // not one that is in the project already, nor, for a new project or build, one of those in the list beside the button
     const old = (s) => !!ident.recall(s)?.name && (pick || targets().some((t) => t.serial === s));
     const on = port && ident.parseId(lastId)?.serial, skip = !!on && old(on);
     const seen = skip ? (await there()).filter((x) => x !== port && onPort.get(x) && !old(onPort.get(x))).map((x) => ({ port: x, what: ident.recall(onPort.get(x))?.name || onPort.get(x) }))
       : port ? [] : await seenDevices();
-    let again = !!port && !skip, hit = port && !skip ? { port } : seen.length === 1 ? seen[0] : await pickDevice(seen);
+    let again = !!port && !skip, hit = port && !skip ? { port } : seen.length === 1 ? seen[0] : await pickDevice(seen, !!trip);
     while (hit) {
+      if (trip) leg(2);
       const f = await askDevice(hit);
       if (!f) break;
       hit = await boardFound(f, again, pick);
@@ -2194,6 +2245,7 @@ async function findBoard(pick = false) {
   finally {
     connecting = false;
     if ($('finddlg').open) $('finddlg').close();
+    if (trip) leg(0);
     if ($('status').textContent.startsWith('asking')) status('');
     refreshOnline();
   }
@@ -2257,6 +2309,7 @@ async function boardFound({ boards, id, what, named = null, choose = false }, ag
     if (nb) await useBuild(nb);
     status('press Run', 'ok');
   } else if (r.value === 'demo' || r.value === 'write') {
+    if (r.value === 'write') { if (trip) leg(3); $('finddlg').close(); }
     const p = await demoProject(b);
     if (serial) ident.remember(serial, { project: p.id });
     if (r.value === 'demo') { status('press Run', 'ok'); return null; }
@@ -2281,15 +2334,136 @@ async function boardFound({ boards, id, what, named = null, choose = false }, ag
     const now = ident.parseId(lastId);
     if (now) { ident.remember(now.serial, { board: b, project: p.id, id: now }); showDevice(b, now); }
     const unnamed = now && !ident.recall(now.serial).name;
+    const blinks = first && quick.some((c) => c.name === '++blink');
+    if (blinks) await sendRaw('++blink 250').catch(() => {});      // the board itself says that it is this one
+    if (trip) { leg(4); status('It runs'); }
     if (now && (unnamed || first)) {
-      const l = await findStep({ title: '✓ The demo runs', text: first ? '' : 'Its answer is in the lines below.', ask: unnamed ? askName(now.serial, b) : null,
-        steps: first ? ['The board answers in the lines below.', `Change the program: app/main.${inRust() ? 'rs' : 'c'}, open in the editor.`, 'Press Run, and the board runs your version.'] : [], buttons: [{ label: 'Done', value: 'ok', main: true }] });
+      const l = await findStep({ title: blinks ? '✓ It runs: look at its light' : '✓ The demo runs', text: first ? '' : 'Its answer is in the lines below.', ask: unnamed ? askName(now.serial, b) : null,
+        steps: first ? ['The program is yours to change, open in the editor.', 'Press Run, and the board runs your version.', 'What it says is in the lines below.'] : [],
+        buttons: [...(first && inRust() ? [{ label: 'Learn Rust, step by step', value: 'learn' }] : []), { label: first ? 'Start' : 'Done', value: 'ok', main: true }] });
       keepName(now.serial, l); showDevice(b, now);
+      if (l.value === 'learn') { $('finddlg').close(); await startLessons({ board: b, serial: now.serial }); }
     }
   } else return r.value;
   return null;
 }
 $('connect').onclick = $('wconnect').onclick = () => findBoard();
+
+// ------------------------------------------------------------------ the Rust lessons (lessons.js)
+// A project of its own: app/main.rs is the lesson at hand, and each lesson left waits in lessons/ as the user left it.
+// After Run the board is asked whether it is right.
+const LESSON_MAIN = 'app/main.rs', lessonFile = (id) => `lessons/${id}.rs`;
+const lessonState = () => ({ at: 'light', done: [], ...JSON.parse(localStorage.getItem('craft-ide.lessons') || '{}') });
+const keepLesson = (s) => localStorage.setItem('craft-ide.lessons', JSON.stringify(s));
+const inLessons = () => proj?.where === 'browser' && proj.name === lessons.PROJECT && listed.includes(LESSON_MAIN);
+const lessonList = () => lessons.lessonsFor(desc.builds.some((b) => /_w$/.test(b.board)));
+const lessonNow = () => { const l = lessonList(), s = lessonState(); return l.find((x) => x.id === s.at) || l[0]; };
+const lessonStart = async (id) => {
+  const r = await fetch(`lessons/${id}.rs`, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(`the lesson ${id}: ${r.status}`);
+  return (await r.text()).replace(/^\/\/ SPDX.*\n/, '');
+};
+let lessonLook = 0;      // the look at the board going on: a newer one, or another lesson, ends it
+function lessonSays(text, kind = '') { $('lsays').textContent = text; $('lsays').className = kind; }
+function showLesson() {
+  lessonLook++;
+  $('lesson').hidden = !inLessons();
+  if ($('lesson').hidden) return;
+  const list = lessonList(), l = lessonNow(), i = list.indexOf(l), done = lessonState().done, last = i === list.length - 1;
+  const marked = (id, text) => $(id).replaceChildren(...text.split('`').map((x, n) => (n % 2 ? Object.assign(document.createElement('code'), { textContent: x }) : x)));
+  $('ltitle').textContent = `${i + 1}. ${l.title}`;
+  marked('lwhat', l.what); marked('ltodo', l.todo);
+  $('ldots').replaceChildren(...list.map((x, n) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: done.includes(x.id) ? '✓' : n + 1, title: x.title, className: `${done.includes(x.id) ? 'ok' : ''}${x === l ? ' auki' : ''}`, onclick: () => toLesson(x.id) });
+    b.setAttribute('aria-label', `Lesson ${n + 1}: ${x.title}`);
+    return b;
+  }));
+  const button = (text, act, main) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: main ? 'paa' : '', onclick: () => act().catch((e) => log(e.message, 'e')) });
+  const ok = done.includes(l.id);
+  if (ok) lessonSays(`✓ ${l.learnt}`, 'ok'); else lessonSays('');
+  $('lbuttons').replaceChildren(
+    ...(l.answer.length && !ok ? [button('Show me', async () => {
+      const mine = await fileText(LESSON_MAIN), text = lessons.solve(l, mine) ?? lessons.solve(l, await lessonStart(l.id));
+      await lessonText(text); lessonSays('There it is: press Run.');
+    })] : []),
+    button('Start over', async () => {
+      const start = await lessonStart(l.id);
+      if (start === await fileText(LESSON_MAIN) || !confirm(`Put ${l.title} back as it was at the start?`)) return;
+      await lessonText(start); lessonSays('');
+    }),
+    last ? button('Make something of your own', () => newProject(), ok) : button(ok ? 'Next' : 'Skip', () => toLesson(list[i + 1].id), ok));
+}
+async function lessonText(text) {
+  keepView();
+  const f = files.get(LESSON_MAIN);
+  if (f) Object.assign(f, { text, sel: [0, 0], scroll: 0 });
+  await proj.write(LESSON_MAIN, text);
+  if (f) f.saved = text;
+  if (current === LESSON_MAIN) { current = null; }      // the editor's own text is the old one: not kept
+  diagnostics = [];
+  await openFile(LESSON_MAIN);
+}
+async function toLesson(id) {
+  const p = proj, s = lessonState(), from = lessonNow().id;
+  if (busy || writing || building) return log('still busy: one moment', 'i');
+  if (id !== from) {
+    const mine = await fileText(LESSON_MAIN);
+    const text = listed.includes(lessonFile(id)) ? await p.read(lessonFile(id)) : await lessonStart(id);
+    await p.write(lessonFile(from), mine);
+    if (proj !== p) return;
+    keepLesson({ ...s, at: id });
+    await lessonText(text);
+    await drawTree(true);
+  }
+  showLesson();
+}
+// The board's answer to a lesson's question. The rest of what it says goes on to the lines as always
+const lessonAsk = (quiet) => (line, ms) => ask(line, { wait: ms, quiet, match: (l) => /\S/.test(l) && !/\bfw-|^\+\+/.test(l) && (!quiet || quiet.test(l)) });
+async function checkLesson() {
+  if (!inLessons()) return;
+  const p = proj, l = lessonNow(), mine = ++lessonLook, here = () => mine === lessonLook && proj === p;
+  lessonSays('Asking the board…');
+  for (let i = 0; i < 60 && here() && !(port && lastId && quick.length && !helping); i++) await wait(250);
+  if (!here()) return;
+  if (!port || !lastId) return lessonSays('The board does not answer yet. Is its serial port open? Then press Run again.', 'virhe');
+  const text = await fileText(LESSON_MAIN);
+  for (let first = true, until = Date.now() + 300_000; here() && Date.now() < until; first = false) {
+    const r = !port || busy || writing ? { ok: false, why: '' } : await lessons.check(l, text, lessonAsk(l.again && l.reply));
+    if (!here()) return;
+    if (r.ok) {
+      const s = lessonState();
+      if (!s.done.includes(l.id)) keepLesson({ ...s, done: [...s.done, l.id] });
+      return showLesson();
+    }
+    if (!l.again) return lessonSays(r.why, 'virhe');
+    if (first) lessonSays(l.again);
+    await wait(1500);
+  }
+}
+async function startLessons(want = null) {
+  try {
+    await rustKnown;
+    const can = (d) => d && rustBoards.includes(d.board) && d;
+    const at = ident.parseId(lastId)?.serial, d = want || can(ident.recall(at)) && { ...ident.recall(at), serial: at } || ident.devices().find((x) => online.has(x.serial) && can(x)) || ident.devices().find(can);
+    const kept = localStorage.getItem('craft-ide.board'), b = d?.board || (rustBoards.includes(kept) ? kept : rustBoards[0]);
+    if (!b) throw new Error('the Rust lessons are not on this page yet');
+    let p = (await pfs.projects()).find((x) => x.where === 'browser' && x.name === lessons.PROJECT);
+    if (p) p = await pfs.open(p.id);
+    else {
+      const { files: start } = prj.layout(lessons.PROJECT, b, await lessonStart('light'), {}, true);
+      p = await pfs.create(lessons.PROJECT, start);
+      localStorage.removeItem('craft-ide.lessons');
+    }
+    await useProject(p);
+    if (proj?.id !== p.id) return;
+    let mine = desc.builds.find((x) => x.board === b)?.id;
+    if (!mine) mine = await newBuild(b);
+    if (mine !== build) await useBuild(mine);
+    if (d?.serial) { ident.remember(d.serial, { project: p.id }); await waitFor(d.serial); }
+    showLesson();
+  } catch (e) { log(e.message, 'e'); $('projsel').value = proj ? proj.id : ''; }
+}
+$('wlearn').onclick = () => startLessons();
 
 // ------------------------------------------------------------------ the debug probe
 // The probes in plain words (probes.js): what chip each was found on, what it is, a name of the user's own; the one
@@ -2588,6 +2762,7 @@ $('aichat-open').onclick = async (ev) => {
 (async () => {
   $('src').readOnly = true;
   $('targets').hidden = true;
+  rustKnown.then(() => { $('wlearn').hidden = !rustBoards.length; return listProjects(proj?.id); });
   drawBoards(); refreshOnline();
   const all = await listProjects();
   const last = localStorage.getItem('craft-ide.project'), p = all.find((x) => x.id === last);

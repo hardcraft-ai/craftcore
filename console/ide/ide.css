@@ -81,11 +81,6 @@ button:disabled { opacity: .45; cursor: default; }
 #tabs button .x { opacity: .5; padding: 0 2px; }
 #tabs button .x:hover { opacity: 1; }
 .editori { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--pinta); }
-#tervetuloa { position: absolute; inset: 0; z-index: 2; background: var(--pinta); padding: 6vh 8%; overflow: auto; }
-#tervetuloa h1 { font-size: 26px; margin: 0 0 8px; letter-spacing: -.01em; }
-#tervetuloa p { color: var(--himmea); max-width: 44rem; }
-#tervetuloa .rivi { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
-#tervetuloa ul { padding-left: 18px; color: var(--himmea); }
 
 /* the editor (cedit.js with its line numbers) */
 .cedit { position: relative; flex: 1; display: flex; min-height: 0; background: var(--pinta); }
@@ -166,9 +161,6 @@ dialog .rivi { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 /* the device on the serial port, and the steps of the start */
 #device { font: 12.5px/1.3 var(--mono); color: var(--korostus); white-space: nowrap; }
 #device::before { content: "● "; }
-#tervetuloa ol.askeleet { padding-left: 20px; max-width: 44rem; }
-#tervetuloa ol.askeleet li { margin: 4px 0; }
-#tervetuloa #wconnect { font-size: 15px; padding: 8px 16px; }
 dialog .huom { margin: 0; color: var(--himmea); font: 12.5px/1.45 var(--mono); white-space: pre-line; }
 #newdlg, #builddlg { width: min(30rem, 92vw); box-sizing: border-box; } #newdlg label, #builddlg label { grid-template-columns: minmax(0, 1fr); } #newdlg select, #builddlg select { width: 100%; min-width: 0; }
 .omat { border: 0; margin: 0; padding: 0; } .omat legend { padding: 0; font-size: 13px; color: var(--himmea); }
@@ -195,3 +187,42 @@ dialog .huom { margin: 0; color: var(--himmea); font: 12.5px/1.45 var(--mono); w
 #targets i { font-style: normal; } #targets .ok { color: var(--korostus); } #targets .virhe { color: var(--virhe); }
 #tree .lisaa { margin-top: 6px; color: var(--himmea); font-size: 11.5px; }
 #quick:not(:empty) { border-top: 1px solid var(--viiva); } #quick:not(:empty) + #lineform { border-top: 0; }
+
+/* the start page: the window's whole width while there is no project, and until the first board runs */
+#tervetuloa { display: none; grid-row: 4; min-height: 0; overflow: auto; background: var(--pinta); }
+body.alku #tervetuloa { display: grid; }
+body.alku .penkki, body.alku #build, body.alku #run, body.alku #chattoggle, body.alku #dl, body.alku #progress, body.alku #boards:not(:has(span)), #projsel[hidden] + #board + .ero { display: none; }
+#tervetuloa .alku { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 4vw; align-items: center; padding: 4vh 8vw; min-height: 100%; }
+#tervetuloa h1 { font-size: clamp(34px, 5.6vw, 84px); line-height: 1.02; letter-spacing: -.035em; margin: 0 0 2.5vh; }
+#tervetuloa .johto { font-size: clamp(16px, 1.45vw, 22px); color: var(--himmea); max-width: 34em; margin: 0 0 3vh; }
+#tervetuloa .askeleet { list-style: none; display: flex; gap: 10px; margin: 0 0 3vh; padding: 0; counter-reset: a; font: 13px/1.2 var(--mono); }
+#tervetuloa .askeleet li { flex: 1; max-width: 12em; padding-top: 10px; border-top: 4px solid var(--viiva); color: var(--himmea); counter-increment: a; transition: border-color .4s, color .4s; }
+#tervetuloa .askeleet li::before { content: counter(a) "  "; font-weight: 700; }
+#tervetuloa .askeleet li:nth-child(1), body:is([data-leg="2"], [data-leg="3"]) #tervetuloa .askeleet li:nth-child(2), body[data-leg="4"] #tervetuloa .askeleet li { border-color: var(--korostus); color: var(--teksti); }
+#tervetuloa #wconnect { font-size: clamp(17px, 1.5vw, 23px); padding: .75em 1.6em; border-radius: 12px; }
+#tervetuloa .rivi { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 0; }
+#wtext { font-size: clamp(16px, 1.45vw, 22px); font-weight: 600; margin: 0 0 12px; min-height: 1.5em; }
+#wbar { width: min(26em, 100%); height: 10px; accent-color: var(--korostus); }
+#wnote { color: var(--virhe); min-height: 1.4em; margin: 12px 0 0; }
+#tervetuloa details { margin-top: 2vh; color: var(--himmea); max-width: 48em; } #tervetuloa summary { cursor: pointer; }
+.kortti { width: 100%; max-height: 72vh; overflow: hidden; }
+.kortti .levy { transform: translateY(204px); } .kortti .johdin { transform: translateY(250px); animation: kytke 3.6s cubic-bezier(.3, 0, .2, 1) infinite; }
+.kortti .ledi { fill: #0f4a2c; } .kortti .hehku { fill: #7dff9a; opacity: 0; filter: blur(9px); }
+.kortti .ledi, .kortti .hehku { animation: 3.6s linear infinite; } .kortti .ledi { animation-name: ledi; } .kortti .hehku { animation-name: hehku; }
+@keyframes kytke { 0%, 12% { transform: translateY(330px); } 38%, 92% { transform: translateY(220px); } 100% { transform: translateY(330px); } }
+@keyframes ledi { 0%, 46% { fill: #0f4a2c; } 47%, 55% { fill: #b8ffc6; } 56%, 63% { fill: #0f4a2c; } 64%, 72% { fill: #b8ffc6; } 73%, 80% { fill: #0f4a2c; } 81%, 90% { fill: #b8ffc6; } 91%, 100% { fill: #0f4a2c; } }
+@keyframes hehku { 0%, 46% { opacity: 0; } 47%, 55% { opacity: .75; } 56%, 63% { opacity: 0; } 64%, 72% { opacity: .75; } 73%, 80% { opacity: 0; } 81%, 90% { opacity: .75; } 91%, 100% { opacity: 0; } }
+body:is([data-leg="1"], [data-leg="2"], [data-leg="3"], [data-leg="4"]) .johdin { animation: none; transform: translateY(220px); }
+body:is([data-leg="1"], [data-leg="2"], [data-leg="3"]) :is(.ledi, .hehku) { animation: none; }
+body[data-leg="4"] :is(.ledi, .hehku) { animation-duration: 1s; }
+@media (prefers-reduced-motion: reduce) { .kortti * { animation: none !important; } .kortti .johdin { transform: translateY(220px); } }
+@media (max-width: 52rem) { #tervetuloa .alku { grid-template-columns: 1fr; padding: 4vh 6vw; } .kortti { max-height: 30vh; order: -1; } }
+
+/* the Rust lessons: over the program, a few lines and the way on */
+#lesson { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--viiva); background: color-mix(in srgb, var(--korostus) 7%, var(--pinta)); max-height: 50%; overflow: auto; font-size: 14.5px; }
+#lesson p { margin: 6px 0; } #lesson p:empty { display: none; } #ltodo { font-weight: 600; } #lwhat { color: var(--himmea); }
+#lesson code { font: .93em var(--mono); background: var(--code); border-radius: 4px; padding: 1px 4px; }
+#lesson .rivi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } #ltitle { font-size: 16px; }
+#ldots { display: flex; gap: 4px; } #ldots button { width: 24px; height: 24px; padding: 0; border-radius: 99px; font-size: 11.5px; color: var(--himmea); }
+#ldots .ok { color: var(--korostus); border-color: var(--korostus); } #ldots .auki { background: var(--korostus); border-color: var(--korostus); color: #fff; }
+#lsays.ok { color: var(--korostus); font-weight: 600; } #lsays.virhe { color: var(--virhe); }
