@@ -33,6 +33,8 @@ craftcore contains parts of them:
   its compiled radio libraries, each under its own licence): fw-esp32. The builder installs it; nothing here fetches it.
 - LLVM (Apache-2.0 with LLVM exceptions): the console's compiler, built by tools/webcc.
 - Rust's compiler and core library (MIT or Apache-2.0): the console's compiler for Rust, and its bundles, made by tools/webrustc.
+  The patches that let the compiler run under WASI are after rad-rs's rust-wasi and rust-llvm-wasi, bjorn3 and YoWASP
+  (MIT or Apache-2.0; LLVM's Apache-2.0 with LLVM exceptions).
 - The Anthropic TypeScript SDK (MIT): the console's chat module, built by tools/chat.
 - Rust crates from crates.io, at the versions in each Cargo.lock: Embassy (embassy-stm32, embassy-executor,
   embassy-time, embassy-sync, embassy-futures and what they bring), lora-phy, cortex-m, cortex-m-rt, defmt and

@@ -40,6 +40,10 @@ craftcore = { path = "../craftcore" }
 name = "get"
 required-features = ["pico_w"]
 
+# embassy-rp's clock dividers without the whole fixed crate, a third of what the browser's bundle would be
+[patch.crates-io]
+fixed = { path = "../fixed" }
+
 [profile.release]
 opt-level = "s"
 codegen-units = 1

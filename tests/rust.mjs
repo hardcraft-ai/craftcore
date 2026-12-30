@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+// node tests/rust.mjs CC: the browser's Rust compiler with the bundles in the folder CC (tools/webrustc). Each board's
+// own example is built, a mistake in it is told with its line, and a Pico W's program has the network.
+import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
+import { createRequire } from 'node:module'; import os from 'node:os'; import path from 'node:path';
+
+const root = path.join(import.meta.dirname, '..'), cc = process.argv[2];
+// the worker's script is CommonJS here, and this folder's scripts are modules
+const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'webcc-')), 'webcc.cjs');
+fs.copyFileSync(path.join(root, 'console/webcc.js'), copy);
+const w = createRequire(import.meta.url)(copy);
+const read = (n) => new Uint8Array(zlib.gunzipSync(fs.readFileSync(path.join(cc, n))));
+const compiler = await WebAssembly.compile(read('rustc.wasm.gz'));
+
+for (const board of JSON.parse(fs.readFileSync(path.join(cc, 'rust.json')))) {
+  const raw = read(board + '.rust.pack.gz'), { base } = w.header(raw).meta, bundle = w.unpack(raw, base ? read(base) : null);
+  const main = new TextDecoder().decode(bundle.fs.get(bundle.meta.source));
+  const build = async (text) => { const t = performance.now(), r = await w.buildRust(compiler, bundle, { 'main.rs': text }); return { ...r, s: ((performance.now() - t) / 1000).toFixed(1) }; };
+  const good = await build(main);
+  assert.ok(good.ok, `${board}: ${good.log}`);
+  assert.equal(good.log.trim(), '', `${board}: warnings\n${good.log}`);
+  const wrong = await build(main.replace('led(!led_state())', 'led(!led_stat())'));
+  assert.ok(!wrong.ok && /main\.rs:\d+:\d+: error: cannot find function `led_stat`|cannot find function `led_stat`/.test(wrong.log), wrong.log);
+  let more = '';
+  if (board === 'pico_w') {
+    const get = await build(fs.readFileSync(path.join(root, 'rust/craft/examples/get.rs'), 'utf8'));
+    assert.ok(get.ok, get.log);
+    more = `, get ${get.size} bytes`;
+  }
+  console.log(`ok ${board}: ${good.size} bytes in ${good.s} s${more}`);
+}
+fs.rmSync(path.dirname(copy), { recursive: true });
