@@ -3,7 +3,8 @@ name: webrustc
 # The console's Rust compiler: rustc with LLVM and lld as one WebAssembly program, and its native twin, which makes the
 # libraries it reads (tools/webrustc/build.sh, Rust's and LLVM's official sources with the patches beside it). As with
 # webcc: built only when that recipe changes, and published as a pre-release named by the recipe's hash
-# (webrustc-0123456789ab), from where the console workflow takes it; then that workflow runs again. From main only.
+# (webrustc-0123456789ab), from where the console workflow takes it; then that workflow runs again. From main only:
+# started by hand on a branch, it builds the recipe, publishes nothing and leaves the result as the run's artifact.
 on:
   push:
     branches: [main]
@@ -43,9 +44,16 @@ jobs:
           J=$(nproc) bash tools/webrustc/build.sh "$RUNNER_TEMP/webrustc"
           df -h /
       - name: publish
-        if: steps.key.outputs.have != '1'
+        if: steps.key.outputs.have != '1' && github.ref == 'refs/heads/main'
         run: |
           gh release create "${{ steps.key.outputs.tag }}" "$RUNNER_TEMP"/webrustc/out/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --title "Browser compiler for Rust ${{ steps.key.outputs.tag }}" \
             --notes "rustc with LLVM and ld.lld as one WebAssembly (WASI) program for Arm Cortex-M (rustc.wasm.gz), and the compiler of the same sources for Linux that makes the libraries it reads (rustc-twin-*.tar.gz), built by tools/webrustc/build.sh at $GITHUB_SHA. Not a release of the Rust project's. Rust is under MIT or Apache-2.0, LLVM under Apache-2.0 with LLVM Exceptions; rustc-licenses.txt has these and those of the crates in it."
           gh workflow run console.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+      - name: keep a branch's result
+        if: steps.key.outputs.have != '1' && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: webrustc
+          path: ${{ runner.temp }}/webrustc/out/*
+          retention-days: 7
