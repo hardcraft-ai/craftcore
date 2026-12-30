@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // node tests/rust.mjs CC: the browser's Rust compiler with the bundles in the folder CC (tools/webrustc). Each board's
-// own example is built, a mistake in it is told with its line, and a Pico W's program has the network.
+// own example is built, a mistake in it is told with its line, and a Pico W's program has the network. Then the IDE's lessons.
 import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
 import { createRequire } from 'node:module'; import os from 'node:os'; import path from 'node:path';
+import { lessonsFor, solve } from '../console/ide/lessons.js';
 
 const root = path.join(import.meta.dirname, '..'), cc = process.argv[2];
 // the worker's script is CommonJS here, and this folder's scripts are modules
@@ -27,6 +28,18 @@ for (const board of JSON.parse(fs.readFileSync(path.join(cc, 'rust.json')))) {
     assert.ok(get.ok, get.log);
     more = `, get ${get.size} bytes`;
   }
+  // the lessons of the IDE: each builds as it starts, or stops where it says, and its answer builds without a warning
+  const steps = lessonsFor(board.endsWith('_w'));
+  for (const l of steps) {
+    const start = fs.readFileSync(path.join(root, `console/ide/lessons/${l.id}.rs`), 'utf8'), a = await build(start);
+    if (l.stops) assert.ok(!a.ok && a.log.includes(l.stops), `${board}, lesson ${l.id}: ${a.log}`);
+    else assert.equal(a.log.trim(), '', `${board}, lesson ${l.id}: ${a.log}`);
+    if (!l.answer.length) continue;
+    const text = solve(l, start), b = await build(text);
+    assert.ok(b.ok && !b.log.trim(), `${board}, the answer of ${l.id}: ${b.log}`);
+    if (l.source) assert.ok(l.source(text) && !l.source(start), `${board}, lesson ${l.id}: its look at the text`);
+  }
+  more += `, ${steps.length} lessons`;
   console.log(`ok ${board}: ${good.size} bytes in ${good.s} s${more}`);
 }
 fs.rmSync(path.dirname(copy), { recursive: true });

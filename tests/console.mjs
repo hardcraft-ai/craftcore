@@ -37,6 +37,19 @@ await test('a project in Rust: main.rs and its modules, and no C with them', asy
   assert.deepEqual(src, { 'main.rs': 'fn main() {}\n', 'sensor.rs': 'S', 'lib/drv.rs': 'D' });
   assert.equal(from['sensor.rs'], 'app/sensor.rs');
 });
+await test('the lessons: a right answer passes, a wrong one says why', async () => {
+  const { LESSONS, check, solve } = await import('../console/ide/lessons.js');
+  const by = (id) => LESSONS.find((l) => l.id === id), board = (...a) => async () => a.shift() ?? null;
+  const light = by('light'), start = 'Timer::after_millis(1000) Timer::after_millis(1000)';
+  assert.equal((await check(light, start, board())).ok, false);
+  assert.equal((await check(light, solve(light, start), board())).ok, true);
+  assert.equal(solve(light, 'nothing of it left'), null);
+  assert.equal((await check(by('memory'), '', board('0', '0'))).ok, false);
+  assert.equal((await check(by('memory'), '', board('4', '5'))).ok, true);
+  assert.equal((await check(by('nothing'), '', board('77 F', '32 F'))).ok, false);
+  assert.equal((await check(by('command'), '', board('error: unknown command, ++help lists them'))).ok, false);
+  assert.match((await check(by('compiler'), '', board())).why, /did not answer/);
+});
 await test('Rust is coloured and loses none of its text', async () => {
   const { renderRust } = await import('../console/cedit.js');
   const text = 'fn a<\'x>(s: &\'x str) -> u8 { let c = \'<\'; r#"a " b"#; println!("&{}", 1_000u32); b\'\\n\' } // end';

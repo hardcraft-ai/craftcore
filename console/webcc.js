@@ -600,7 +600,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       const { value, done } = await reader.read();
       if (done) break;
       parts.push(value); got += value.length;
-      if (total && got - shown > total / 10) { shown = got; postMessage({ progress: `${what}: ${Math.round((100 * got) / total)} %` }); }
+      if (total && got - shown > total / 50) { shown = got; postMessage({ progress: `${what}: ${Math.round((100 * got) / total)} %` }); }
     }
     const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
     return gunzip(all);
