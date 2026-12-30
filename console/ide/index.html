@@ -146,7 +146,7 @@
     <button type="button" id="newfind" title="Plug a board in, and the page finds out which it is">Find my board</button>
     <label id="newboardrow">Board <select id="newboard"></select></label>
     <label>Name <input id="newname" required pattern="[^\/\\:*?&quot;&lt;&gt;\|]+" placeholder="thermostat"></label>
-    <label id="newlangrow" hidden>Language <select id="newlang"><option value="c">C</option><option value="rust">Rust (new)</option></select> <small id="newlangnote"></small></label>
+    <label id="newlangrow" hidden>Language <select id="newlang"><option value="rust">Rust</option><option value="c">C</option></select> <small id="newlangnote"></small></label>
     <label id="newfromrow">Start from <select id="newfrom" title="The board's own example, or a set of modules wired on (its wiring and their pins in board_pins.h)"></select></label>
     <div class="rivi"><button type="button" id="newcancel">Cancel</button><button value="ok" class="paa" id="newok">Create</button></div>
   </form>
@@ -746,7 +746,7 @@ async function useProject(p, { build: want } = {}) {
 }
 // The boards that take a program in Rust: those whose libraries this site has (cc/rust.json)
 let rustBoards = [];
-fetch('../cc/rust.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((l) => { rustBoards = l; }).catch(() => {});
+const rustKnown = fetch('../cc/rust.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((l) => { rustBoards = l; }).catch(() => {});
 const inRust = () => projectLayout() && prj.isRust([...listed, ...files.keys()]);
 async function example(b, rust = false) {
   status('loading the example…');
@@ -763,16 +763,16 @@ function fillFrom() {
     ...wiring.TEMPLATES.filter((t) => kinds.length && kinds.every((b) => t.boards.includes(b))).map((t) => new Option(`${t.title}: ${t.what}`, t.id)));
   if ([...$('newfrom').options].some((o) => o.value === was)) $('newfrom').value = was;
   // a board that Rust is not there for is said, not left out in silence; the modules' wiring is for C as yet
-  const not = kinds.filter((b) => !rustBoards.includes(b)), opt = $('newlang').options[1];
+  const not = kinds.filter((b) => !rustBoards.includes(b)), opt = $('newlang').options[0];
   $('newlangrow').hidden = !kinds.length || !rustBoards.length;
   opt.disabled = !!not.length;
-  opt.textContent = not.length ? `Rust: not yet for ${not.map((b) => boardOf(b).name).join(', ')}` : 'Rust (new)';
+  opt.textContent = not.length ? `Rust: not yet for ${not.map((b) => boardOf(b).name).join(', ')}` : 'Rust';
   $('newlangnote').textContent = not.length ? opt.textContent : '';
-  if (not.length) $('newlang').value = 'c';
+  $('newlang').value = not.length ? 'c' : localStorage.getItem('craft-ide.lang') || 'rust';      // Rust, unless C was chosen the last time
   $('newfromrow').hidden = newInRust();
 }
 const newInRust = () => !$('newlangrow').hidden && $('newlang').value === 'rust';
-$('newlang').onchange = fillFrom;
+$('newlang').onchange = () => { localStorage.setItem('craft-ide.lang', $('newlang').value); fillFrom(); };
 $('newboard').addEventListener('change', fillFrom);
 // A template's wiring: the board's module, then each module wired on in turn
 async function templateFiles(b, id) {
@@ -1917,8 +1917,9 @@ async function demoProject(b) {
   const all = await pfs.projects();
   let name = `${b}-demo`, n = 2;
   while (all.some((x) => x.name === name)) name = `${b}-demo-${n++}`;
-  const main = await example(b);
-  const p = await pfs.create(name, prj.layout(name, b, main).files);
+  await rustKnown;
+  const rust = rustBoards.includes(b) && localStorage.getItem('craft-ide.lang') !== 'c', main = await example(b, rust);
+  const p = await pfs.create(name, prj.layout(name, b, main, {}, rust).files);
   localStorage.setItem('craft-ide.board', b);
   await useProject(p);
   return p;

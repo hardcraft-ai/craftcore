@@ -210,9 +210,36 @@ jobs:
             fw
             cc
 
+  # What the browser needs to build a program in Rust, when the compiler of this recipe is published: rust/craft and
+  # what is under it, made by the compiler's native twin
+  rust:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: browser bundles
+        run: |
+          mkdir -p cc
+          tag=webrustc-$(cat tools/webrustc/build.sh tools/webrustc/patches/*.patch | sha256sum | cut -c1-12)
+          if gh release download "$tag" -D "$RUNNER_TEMP/webrustc"; then
+            tar xzf "$RUNNER_TEMP"/webrustc/rustc-twin-x86_64-unknown-linux-gnu.tar.gz -C "$RUNNER_TEMP/webrustc"
+            rustup target add thumbv6m-none-eabi
+            (cd rust/boot-rp2040 && cargo build --release --locked --features rescue --target-dir "$RUNNER_TEMP/boot")
+            python3 tools/webrustc/bundle.py pico pico_w tiny2040 --rustc "$RUNNER_TEMP/webrustc/twin/bin/rustc" \
+              --sysroot "$RUNNER_TEMP/webrustc/twin" --boot "$RUNNER_TEMP/boot/thumbv6m-none-eabi/release/boot-rp2040" -o cc
+            cp "$RUNNER_TEMP"/webrustc/{rustc.wasm.gz,rustc-licenses.txt} cc/
+            node tests/rust.mjs cc
+          else echo "no release $tag yet: the page goes without Rust" | tee cc/none; fi
+          ls -l cc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-cc
+          path: cc
+
   page:
     if: github.ref == 'refs/heads/main'
-    needs: [hello, hello-esp32, hello-stm32]
+    needs: [hello, hello-esp32, hello-stm32, rust]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -237,6 +264,7 @@ jobs:
             test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
           done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true
+          if [ -f art/rust-cc/rust.json ]; then cp art/rust-cc/* site/cc/; fi
           tag=webcc-$(cat tools/webcc/build.sh tools/webcc/patches/*.patch | sha256sum | cut -c1-12)
           gh release download "$tag" -p llvm.wasm.gz -p llvm-esp.wasm.gz -D site/cc || echo "no release $tag yet: the page goes without the compiler"
           printf 'User-agent: *\nAllow: /\n' > site/robots.txt

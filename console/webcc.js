@@ -241,11 +241,16 @@ async function run(module, fs, args, more = {}) {
 async function gunzip(bytes) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
-function unpack(raw) {
+// A bundle may leave to another, its base, what the boards of its kind have alike: `base` gets that one's bytes by its name
+function header(raw) {
   const n = new DataView(raw.buffer, raw.byteOffset).getUint32(0, true);
   const meta = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n)));
-  const blob = raw.subarray(4 + n), fs = new Files();
-  for (const [path, [off, len]] of Object.entries(meta.files)) fs.put(path, blob.subarray(off, off + len), true);
+  return { meta, blob: raw.subarray(4 + n) };
+}
+function unpack(raw, base = null) {
+  const { meta, blob } = header(raw), fs = new Files();
+  for (const [m, b] of [...(base ? [header(base)] : []), { meta, blob }].map((x) => [x.meta, x.blob]))
+    for (const [path, [off, len]] of Object.entries(m.files)) fs.put(path, b.subarray(off, off + len), true);
   delete meta.files;
   return { meta, fs };
 }
@@ -584,7 +589,7 @@ async function buildRust(module, bundle, files, progress = () => {}) {
 // ---------------------------------------------------------------- as a worker
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   const modules = new Map();
-  const bundles = new Map();
+  const bundles = new Map(), bases = new Map();
   const fetched = async (url, what) => {
     // the browser asks whether its copy is still the newest: a program is not made with last week's libraries
     const r = await fetch(url, { cache: 'no-cache' }).catch(() => fetch(url));
@@ -605,12 +610,14 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   const ready = async (board, share) => {
     if (!bundles.has(board)) {
       postMessage({ progress: `loading ${board}'s libraries…` });
-      bundles.set(board, unpack(await fetched(`cc/${board}.pack.gz`, board)));
+      const raw = await fetched(`cc/${board}.pack.gz`, board), { base } = header(raw).meta;
+      if (base && !bases.has(base)) bases.set(base, await fetched(`cc/${base}`, 'libraries'));
+      bundles.set(board, unpack(raw, base ? bases.get(base) : null));
     }
     const bundle = bundles.get(board), which = bundle.meta.language === 'rust' ? 'rust' : bundle.meta.compiler || 'arm';
     if (!modules.has(which)) {
       const t = performance.now();
-      postMessage({ progress: `loading the compiler (once, about ${{ rust: 35, esp: 25 }[which] || 20} MB)…` });
+      postMessage({ progress: `loading the compiler (once, about ${{ rust: 30, esp: 25 }[which] || 20} MB)…` });
       modules.set(which, await WebAssembly.compile(await fetched(`cc/${{ rust: 'rustc', esp: 'llvm-esp' }[which] || 'llvm'}.wasm.gz`, 'compiler')));
       if (share) postMessage({ module: [which, modules.get(which)] });
       postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
@@ -638,4 +645,4 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     } catch (e) { postMessage({ result: { ok: false, log: e.message, times: {} } }); }
   };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { run, unpack, gunzip, build, buildRust, elfToBin, pack, espImage, Files };
+if (typeof module !== 'undefined' && module.exports) module.exports = { run, header, unpack, gunzip, build, buildRust, elfToBin, pack, espImage, Files };
