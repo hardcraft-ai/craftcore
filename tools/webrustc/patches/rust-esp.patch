@@ -877,8 +877,8 @@ index 7f0aa2a27..038564a2d 100644
 +    cfg.define("WASI", "TRUE")
 +        .define("CMAKE_TOOLCHAIN_FILE", toolchain_file)
 +        .define("CMAKE_EXECUTABLE_SUFFIX", ".wasm")
-+        // rustc in the browser: for Arm Cortex-M only, and small, since it is downloaded
-+        .define("LLVM_TARGETS_TO_BUILD", "ARM")
++        // rustc in the browser: for RISC-V and Xtensa (an experimental target) only, and small, since it is downloaded
++        .define("LLVM_TARGETS_TO_BUILD", "RISCV")
 +        .define("CMAKE_C_FLAGS_RELEASE", "-Os -DNDEBUG")
 +        .define("CMAKE_CXX_FLAGS_RELEASE", "-Os -DNDEBUG")
 +        .define("CMAKE_C_FLAGS", wasi_cflags)
