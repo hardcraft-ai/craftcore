@@ -145,11 +145,17 @@ def files_of(board):
             for p in m["linked_paths"]:
                 p = p.split("=", 1)[-1]
                 for n in os.listdir(p) if f"/{target}/" in p or os.path.exists(p + "/device.x") else []:   # nrf-pac's is in its sources
-                    if n in ("link.x", "device.x", "memory.x") or esp and n.endswith(".x"):
-                        assert files.get("/link/" + n) in (None, read(os.path.join(p, n))), n
+                    if n in ("link.x", "device.x", "memory.x"):
                         files["/link/" + n] = read(os.path.join(p, n))
                     elif n.startswith("LICENSE"):   # the radio firmware's, which goes where the firmware does
                         files["/licenses/" + n] = read(os.path.join(p, n))
+                for folder, _, names in os.walk(p) if esp and f"/{target}/" in p else []:   # esp-hal's scripts, some in folders: rom/NAME.ld
+                    for n in names:
+                        if n.endswith((".x", ".ld", ".a")):
+                            path = os.path.join(folder, n)
+                            at = "/link/" + os.path.relpath(path, p)
+                            assert files.get(at) in (None, read(path)), at
+                            files[at] = read(path)
     scripts = ("linkall.x", "memory.x") if esp else ("link.x", "device.x", "memory.x")
     assert main and all(f"/link/{n}" in files for n in scripts), (main, list(files))
     assert any(n.startswith(lib + "libcore-") for n in files), list(files)
