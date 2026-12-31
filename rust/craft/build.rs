@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Puts the chip's memory.x where the linker looks for it, and for a board with Wi-Fi fetches its radio chip's firmware and
+//! Puts the board's memory/CHIP.x where the linker looks for it, and for a board with Wi-Fi fetches its radio chip's firmware and
 //! gzips the console page.
 use craftcore as _; // its SHA-256 is for the boards with Wi-Fi only
 use std::{env, fs, path::PathBuf};
@@ -10,8 +10,13 @@ mod firmware;
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let memory = if cfg!(feature = "rp2350") { "memory-rp2350.x" } else { "memory-rp2040.x" };
-    fs::copy(memory, out.join("memory.x")).unwrap();
+    // the chip whose flash and RAM it is, by the feature that names it or its board
+    let chip = ["rp2040", "rp2350", "xiao_nrf52840", "nrf52dk", "stm32f042", "stm32f072", "stm32l432", "nucleo_g071rb", "nucleo_h563zi", "nucleo_wba55cg"]
+        .into_iter()
+        .find(|c| env::var_os(format!("CARGO_FEATURE_{}", c.to_uppercase())).is_some())
+        .expect("choose the board: --features pico, for example");
+    let memory = format!("memory/{chip}.x");
+    fs::copy(&memory, out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed={memory}");
     #[cfg(feature = "wifi")]

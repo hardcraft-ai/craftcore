@@ -34,11 +34,11 @@ impl Device for Hello {
                     core::mem::forget(p); // it stays as it is now
                     writeln!(reply, "{}", high as u8)
                 }
-                None => writeln!(reply, "error: ++pin GP15 [0|1]"),
+                None => writeln!(reply, "error: ++pin {A_PIN} [0|1]"),
             },
             "adc" => match arg.and_then(millivolts) {
                 Some(mv) => writeln!(reply, "{mv} mV"),
-                None => writeln!(reply, "error: ++adc GP26, GP27 or GP28"),
+                None => writeln!(reply, "error: ++adc PIN: {ANALOG_PINS}"),
             },
             _ => return false,
         };

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Numbers with a fixed binary point: the little of the crate `fixed` that embassy-rp uses for its clock dividers (PIO,
-//! PWM), under the same names, so that programs written for the whole crate compile here too.
+//! PWM) and embassy-nrf for its temperature and microphone, under the same names, so that programs written for the whole crate compile here too.
 //!
 //! The whole crate, with what it brings, is a third of what the browser would load to compile a program in Rust. This
-//! one has the unsigned numbers of 16, 32 and 64 bits, made from and into numbers, compared, added, subtracted,
+//! one has the unsigned numbers of 16, 32 and 64 bits and the signed ones of 8 and 32, made from and into numbers, compared, added, subtracted,
 //! multiplied and divided. What does not fit is a panic, always.
 #![no_std]
 
@@ -36,6 +36,8 @@ pub mod types {
     pub type U8F8 = crate::FixedU16<extra::U8>;
     pub type U24F8 = crate::FixedU32<extra::U8>;
     pub type U16F16 = crate::FixedU32<extra::U16>;
+    pub type I7F1 = crate::FixedI8<extra::U1>;
+    pub type I30F2 = crate::FixedI32<extra::U2>;
     pub type U56F8 = crate::FixedU64<extra::U8>;
 }
 
@@ -131,7 +133,7 @@ macro_rules! fixed {
 
         impl<Frac: Unsigned> $name<Frac> {
             pub const ZERO: Self = Self::from_bits(0);
-            pub const MIN: Self = Self::from_bits(0);
+            pub const MIN: Self = Self::from_bits($bits::MIN);
             pub const MAX: Self = Self::from_bits($bits::MAX);
             pub const ONE: Self = Self::from_bits(1 << Frac::U32);
 
@@ -146,6 +148,10 @@ macro_rules! fixed {
             #[inline]
             pub fn to_num<T: FromFixed>(self) -> T {
                 self.to_fixed()
+            }
+            #[inline]
+            pub const fn saturating_add(self, other: Self) -> Self {
+                Self::from_bits(self.bits.saturating_add(other.bits))
             }
             /// The whole part
             #[inline]
@@ -293,3 +299,5 @@ macro_rules! fixed {
 fixed!(FixedU16 u16 u32; u8);
 fixed!(FixedU32 u32 u64; u8 u16);
 fixed!(FixedU64 u64 u128; u8 u16 u32);
+fixed!(FixedI8 i8 i16;);
+fixed!(FixedI32 i32 i64; i8 i16);

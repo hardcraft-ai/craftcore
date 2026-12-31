@@ -15,23 +15,42 @@ tiny2040 = ["rp2040"]
 pico_w = ["rp2040", "wifi"]
 pico2 = ["rp2350"]
 pico2_w = ["rp2350", "wifi"]
+xiao_nrf52840 = ["nrf", "embassy-nrf/nrf52840", "usb"]
+nrf52dk = ["nrf", "embassy-nrf/nrf52832", "uart"]
+stm32f042 = ["stm32", "tiny", "embassy-stm32/stm32f042k6", "usb"]
+stm32f072 = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32f072rb", "usb"]
+stm32l432 = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32l432kb", "usb"]
+nucleo_g071rb = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32g071rb", "uart"]
+nucleo_h563zi = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32h563zi", "uart"]
+nucleo_wba55cg = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32wba55cg", "uart"]
 # What a board brings with it: its chip
-rp2040 = ["embassy-rp/rp2040", "embassy-rp/boot2-none", "embassy-rp/rom-v2-intrinsics"]
-rp2350 = ["embassy-rp/rp235xa", "embassy-rp/imagedef-none"]
+rp2040 = ["rp", "embassy-rp/rp2040", "embassy-rp/boot2-none", "embassy-rp/rom-v2-intrinsics"]
+rp2350 = ["rp", "embassy-rp/rp235xa", "embassy-rp/imagedef-none"]
+rp = ["embassy-time/generic-queue-32", "dep:embassy-rp", "dep:embassy-usb", "dep:craftcore-boot"]
+nrf = ["embassy-time/generic-queue-32", "dep:embassy-nrf", "cortex-m/critical-section-single-core", "cortex-m-rt/set-vtor", "cortex-m-rt/set-sp"]
+stm32 = ["dep:embassy-stm32", "cortex-m/critical-section-single-core"]
+# timers at a time: an STM32F042 has 6 kB of RAM in all
+tiny = ["embassy-time/generic-queue-8"]
+# the link that the line protocol goes on: the chip's own USB port, or a UART to the serial port of the board's debugger
+usb = ["dep:embassy-usb"]
+uart = []
 # and on a Pico W and a Pico 2 W the radio chip, which the LED is on too: its driver, and Wi-Fi
 wifi = ["dep:cyw43", "dep:craftcore-store", "dep:embassy-net", "dep:embassy-sync", "dep:embedded-storage"]
 
 [dependencies]
 craftcore = { path = "../craftcore" }
-craftcore-boot = { path = "../craftcore-boot" }
+craftcore-boot = { path = "../craftcore-boot", optional = true }
 # No embassy-executor: its tasks are made by procedural macros, which the browser's compiler does not have. A program's
 # futures run side by side in one (craft::join), and their timers wait in a queue of its own
-embassy-rp = { version = "0.10", default-features = false, features = ["rt", "unstable-pac", "time-driver", "critical-section-impl", "rom-func-cache"] }
-embassy-usb = { version = "0.6", default-features = false }
-embassy-time = { version = "0.5", features = ["generic-queue-32"] }
+embassy-rp = { version = "0.10", default-features = false, features = ["rt", "unstable-pac", "time-driver", "critical-section-impl", "rom-func-cache"], optional = true }
+embassy-nrf = { version = "0.11", default-features = false, features = ["rt", "unstable-pac", "time-driver-rtc1"], optional = true }
+embassy-stm32 = { version = "0.6", default-features = false, features = ["rt", "unstable-pac", "time-driver-any"], optional = true }
+embassy-usb = { version = "0.6", default-features = false, optional = true }
+embassy-time = "0.5"
 embassy-futures = "0.1"
 cortex-m = "0.7"
 cortex-m-rt = "0.7"
+critical-section = "1"
 cyw43 = { version = "0.7", optional = true }
 craftcore-store = { path = "../craftcore-store", features = ["seal"], optional = true }
 embassy-net = { version = "0.9", features = ["tcp", "udp", "dns", "dhcpv4", "medium-ethernet", "proto-ipv4", "multicast", "auto-icmp-echo-reply"], optional = true }

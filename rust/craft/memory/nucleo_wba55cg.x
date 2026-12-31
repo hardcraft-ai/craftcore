@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The STM32WBA55CG of a NUCLEO-WBA55CG. */
+MEMORY
+{
+    FLASH : ORIGIN = 0x08000000, LENGTH = 1M
+    RAM   : ORIGIN = 0x20000000, LENGTH = 128K
+}

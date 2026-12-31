@@ -5,8 +5,18 @@ crate has the rest (craftcore's line protocol on the board's USB port, firmware 
 temperature and pins by the same names on every board). It is what the browser IDE's Rust projects are written against;
 [examples/hello.rs](examples/hello.rs) is the one they start from.
 
-Boards: `pico` (Raspberry Pi Pico), `pico_w` (Pico W), `tiny2040` (Pimoroni Tiny 2040), `pico2` (Pico 2) and `pico2_w`
-(Pico 2 W), as features. A Pico W's and a Pico 2 W's LED is on the radio chip, whose firmware (Infineon's, 230 kB) the build fetches and the program carries.
+Boards, as features:
+
+| Board | Feature | Its lines go over | A new program goes in |
+| --- | --- | --- | --- |
+| Raspberry Pi Pico, Pico W, Pimoroni Tiny 2040 | `pico`, `pico_w`, `tiny2040` | USB | BOOTSEL, `++fw` |
+| Raspberry Pi Pico 2, Pico 2 W | `pico2`, `pico2_w` | USB | BOOTSEL, `++fw` |
+| Seeed XIAO nRF52840 | `xiao_nrf52840` | USB | its bootloader (serial DFU, or its drive) |
+| nRF52 DK | `nrf52dk` | the debugger's serial port | the debug port |
+| any board with an STM32F042, F072 or L432 on USB | `stm32f042`, `stm32f072`, `stm32l432` | USB | DFU (`++dfu`) |
+| NUCLEO-G071RB, NUCLEO-H563ZI, NUCLEO-WBA55CG | `nucleo_g071rb`, `nucleo_h563zi`, `nucleo_wba55cg` | the ST-LINK's serial port | the debug port |
+
+A Pico W's and a Pico 2 W's LED is on the radio chip, whose firmware (Infineon's, 230 kB) the build fetches and the program carries.
 
 ```sh
 cargo build --release --example hello --features pico
@@ -36,4 +46,6 @@ futures run side by side with `join`.
 
 Tried on a Tiny 2040 (USB port, commands, LED), a Pico W (those, and Wi-Fi) and an emulated RP2040. The Pico 2's program was
 started on an emulated RP2350 from its own boot ROM (USB port, commands, LED, button); neither RP2350 board nor a plain Pico
-has been tried as such yet, and the Pico 2 W's radio not at all.
+has been tried as such yet, and the Pico 2 W's radio not at all. Of the others the NUCLEO-G071RB's, the NUCLEO-WBA55CG's and
+the nRF52 DK's programs ran on emulated chips (UART, commands, pins); the rest are built only. None of them has been on a real
+board yet.

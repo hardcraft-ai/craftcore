@@ -3,12 +3,12 @@
 use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
 use core::future::Future;
-use core::pin::pin;
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+use crate::link::{block_on, version_text, Out, OUT};
 
 use craftcore::fw::Update;
-use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Sink, Str};
+use craftcore::{is_cmd, Craft, Device, Info, Input, Platform, Reply, Str};
 #[cfg(feature = "rp2040")]
 use craftcore_boot::layout::RP2040_2M as LAYOUT;
 #[cfg(feature = "rp2350")]
@@ -184,15 +184,43 @@ pub fn temperature() -> i32 {
     270 - (mv - 706) * 10_000 / 1721 // the datasheet's: 27 °C at 0.706 V, -1.721 mV a degree
 }
 
-fn number(name: &str) -> Option<u8> {
+pub(crate) fn pin_number(name: &str) -> Option<u8> {
     let n: u8 = name.strip_prefix("GP")?.parse().ok()?;
     (n < 30 && !TAKEN.contains(&n)).then_some(n)
 }
 
-/// A free pin by its name, "GP15", to use as an input or an output.
-pub fn pin(name: &str) -> Option<Flex<'static>> {
+/// A pin to try things with, and the ones that measure a voltage, for a program's own texts.
+pub const A_PIN: &str = "GP15";
+pub const ANALOG_PINS: &str = "GP26, GP27 or GP28";
+
+pub(crate) fn pin_is_output(n: u8) -> bool {
+    pac::IO_BANK0.gpio(n as usize).ctrl().read().funcsel() == 5 && pac::SIO.gpio_oe(0).value().read() & (1 << n) != 0
+}
+pub(crate) fn pin_mode(n: u8, out: bool, pull: crate::Pull) {
     // SAFETY: the pin is not the board's own; two takers of the same one is the program's own business
-    Some(Flex::new(unsafe { AnyPin::steal(number(name)?) }))
+    let mut pin = Flex::new(unsafe { AnyPin::steal(n) });
+    pin.set_pull(match pull {
+        crate::Pull::None => Pull::None,
+        crate::Pull::Up => Pull::Up,
+        crate::Pull::Down => Pull::Down,
+    });
+    if out {
+        pin.set_as_output();
+    } else {
+        pin.set_as_input();
+    }
+    core::mem::forget(pin); // it stays so
+}
+pub(crate) fn pin_write(n: u8, high: bool) {
+    let out = pac::SIO.gpio_out(0);
+    if high {
+        out.value_set().write_value(1 << n);
+    } else {
+        out.value_clr().write_value(1 << n);
+    }
+}
+pub(crate) fn pin_read(n: u8) -> bool {
+    pac::SIO.gpio_in(0).read() & (1 << n) != 0
 }
 
 /// The voltage of an analog pin, "GP26" to "GP28", in millivolts.
@@ -200,7 +228,7 @@ pub fn millivolts(name: &str) -> Option<u32> {
     use embassy_rp::peripherals::{PIN_26, PIN_27, PIN_28};
     // SAFETY: as in pin()
     Some(measure(unsafe {
-        match number(name)? {
+        match pin_number(name)? {
             26 => adc::Channel::new_pin(PIN_26::steal(), Pull::None),
             27 => adc::Channel::new_pin(PIN_27::steal(), Pull::None),
             28 => adc::Channel::new_pin(PIN_28::steal(), Pull::None),
@@ -276,37 +304,6 @@ impl Platform for Board<'_> {
     }
 }
 
-/// The replies to a line, kept until USB has taken them
-struct Out {
-    buf: [u8; 1024],
-    len: usize,
-}
-
-impl Sink for Out {
-    fn out(&mut self, data: &[u8]) {
-        let n = data.len().min(self.buf.len() - self.len);
-        self.buf[self.len..self.len + n].copy_from_slice(&data[..n]);
-        self.len += n;
-    }
-}
-
-/// Runs a future to its end, asleep while it waits. Every interrupt wakes the core (it sets the event that `wfe` waits
-/// for), and so does a waker called from the program itself.
-fn block_on<F: Future>(future: F) -> F::Output {
-    static VTABLE: RawWakerVTable =
-        RawWakerVTable::new(|p| RawWaker::new(p, &VTABLE), |_| cortex_m::asm::sev(), |_| cortex_m::asm::sev(), |_| {});
-    let mut future = pin!(future);
-    // SAFETY: the waker has no data, and its functions only signal the core
-    let waker = unsafe { Waker::from_raw(RawWaker::new(core::ptr::null(), &VTABLE)) };
-    let mut cx = Context::from_waker(&waker);
-    loop {
-        if let Poll::Ready(v) = future.as_mut().poll(&mut cx) {
-            return v;
-        }
-        cortex_m::asm::wfe();
-    }
-}
-
 /// What [`main!`](crate::main) starts.
 #[doc(hidden)]
 pub fn start<D: Device>(name: &'static str, version: &'static str, device: D, app: impl Future) -> ! {
@@ -346,11 +343,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let mut update = Update::new(BootSlots::new(&flash, LAYOUT, &feed), FW, version, TARGET);
     update.start().await;
 
-    // The version as ++ver and ++id tell it says the board too: "0.1.0 (pico)"
-    static VERSION: Text = Text(RefCell::new(Str::new()));
-    let _ = write!(VERSION.0.borrow_mut(), "{version} ({BOARD})");
-    // SAFETY: written above, once, and never again
-    let version: &'static str = unsafe { (*VERSION.0.as_ptr()).as_str() };
+    let version = version_text(version);
     let info = Info { name, title: name, what: name, fw: FW, version };
     #[cfg(feature = "wifi")]
     let wifi = {
@@ -397,7 +390,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let going = Cell::new(false);
     let lines = async {
         let mut input = Input::<512>::new(true);
-        let mut out = Out { buf: [0; 1024], len: 0 };
+        let mut out = Out { buf: [0; OUT], len: 0 };
         let mut bytes = [0u8; PACKET];
         #[cfg(feature = "wifi")]
         let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
@@ -486,13 +479,8 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     join3(usb.run(), lines, app).await;
 }
 
-/// A text written once, at the start, before anything else could look at it
-struct Text(RefCell<Str<40>>);
-// SAFETY: one core, and written before the interrupts have anything to do with it
-unsafe impl Sync for Text {}
-
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
+/// The program has panicked, or run into a fault.
+pub(crate) fn crashed() -> ! {
     // A restart; the bootloader counts them, and after the third in a row the board waits in BOOTSEL. The watchdog's,
     // as ++rst: the processor's own would leave USB as it was, and the computer would not see the board go
     pac::WATCHDOG.ctrl().modify(|w| w.set_trigger(true));

@@ -2356,7 +2356,7 @@ const LESSON_MAIN = 'app/main.rs', lessonFile = (id) => `lessons/${id}.rs`;
 const lessonState = () => ({ at: 'light', done: [], ...JSON.parse(localStorage.getItem('craft-ide.lessons') || '{}') });
 const keepLesson = (s) => localStorage.setItem('craft-ide.lessons', JSON.stringify(s));
 const inLessons = () => proj?.where === 'browser' && proj.name === lessons.PROJECT && listed.includes(LESSON_MAIN);
-const lessonList = () => lessons.lessonsFor(desc.builds.some((b) => /_w$/.test(b.board)));
+const lessonList = () => lessons.lessonsFor(...desc.builds.map((b) => b.board));
 const lessonNow = () => { const l = lessonList(), s = lessonState(); return l.find((x) => x.id === s.at) || l[0]; };
 const lessonStart = async (id) => {
   const r = await fetch(`lessons/${id}.rs`, { cache: 'no-cache' });
@@ -2372,7 +2372,7 @@ function showLesson() {
   const list = lessonList(), l = lessonNow(), i = list.indexOf(l), done = lessonState().done, last = i === list.length - 1;
   const marked = (id, text) => $(id).replaceChildren(...text.split('`').map((x, n) => (n % 2 ? Object.assign(document.createElement('code'), { textContent: x }) : x)));
   $('ltitle').textContent = `${i + 1}. ${l.title}`;
-  marked('lwhat', l.what); marked('ltodo', l.todo);
+  marked('lwhat', l.what); marked('ltodo', lessons.said(l.todo, board));
   $('ldots').replaceChildren(...list.map((x, n) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: done.includes(x.id) ? '✓' : n + 1, title: x.title, className: `${done.includes(x.id) ? 'ok' : ''}${x === l ? ' auki' : ''}`, onclick: () => toLesson(x.id) });
     b.setAttribute('aria-label', `Lesson ${n + 1}: ${x.title}`);
@@ -2436,7 +2436,7 @@ async function checkLesson() {
       return showLesson();
     }
     if (!l.again) return lessonSays(r.why, 'virhe');
-    if (first) lessonSays(l.again);
+    if (first) lessonSays(lessons.said(l.again, board));
     await wait(1500);
   }
 }
@@ -2450,7 +2450,7 @@ async function startLessons(want = null) {
     let p = (await pfs.projects()).find((x) => x.where === 'browser' && x.name === lessons.PROJECT);
     if (p) p = await pfs.open(p.id);
     else {
-      const { files: start } = prj.layout(lessons.PROJECT, b, await lessonStart('light'), {}, true);
+      const { files: start } = prj.layout(lessons.PROJECT, b, await lessonStart(lessons.lessonsFor(b)[0].id), {}, true);
       p = await pfs.create(lessons.PROJECT, start);
       localStorage.removeItem('craft-ide.lessons');
     }
@@ -2693,13 +2693,18 @@ const NOTES = {
   esp32c6: 'An ESP32-C6 (a RISC-V core at 160 MHz, 512 kB RAM, 4 MB flash) on Seeed\'s XIAO ESP32-C6, on Espressif\'s ESP-IDF 5.5: its drivers and FreeRTOS are there (driver/gpio.h, driver/ledc.h, esp_timer.h, freertos/FreeRTOS.h …), and craftcore\'s hal.h for pins and parts by name (GPIO5). app_main() calls craft_init() once and craft_poll() for ever; do not block in it for long. The line protocol goes on the chip\'s own USB serial port; GPIO12, 13 (USB) and 24 to 30 (the flash) are not for programs. One UART for programs (UART1); the PWM driver picks its own clock. No LED for ++led. Bluetooth LE and Wi-Fi (++wifi) are craftcore\'s. Written over the serial port with ++fw, so the board must run craftcore first (hello, installed from the console); the new program runs on trial and is confirmed once it answers. Not yet tried on a board.',
   efr32: 'An EFR32MG22 or EFR32BG22 (Cortex-M33 at 20 MHz, no floating point used, 512 kB flash): Silicon Labs\' device headers, registers only (GPIO->P[port].DOUT, CMU->CLKEN0 …; a peripheral\'s clock is switched on before use). Written through a debug probe (J-Link) over SWD.',
 };
-const rustSystem = (b, list) => `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board in Rust (no_std). The page compiles app/main.rs and its modules with rustc in the browser, writes the program onto the board over USB, and talks to the board on its serial port.
+// The chip itself, for a program in Rust that wants more of it than its pins
+function rustHal(chip) {
+  const [crate, version, what] = /^rp/.test(chip) ? ['embassy_rp', '0.10', chip.toUpperCase()] : chip === 'nrf52' ? ['embassy_nrf', '0.11', 'nRF52'] : ['embassy_stm32', '0.6', 'STM32'];
+  return `craft::${crate} (${crate.replace('_', '-')} ${version}) has the ${what}'s peripherals: take one with unsafe { ${crate}::peripherals::X::steal() }; its interrupts are bound with ${crate}::bind_interrupts!, a macro_rules macro that works here.`;
+}
+const rustSystem = (b, list) => `You are the programming assistant in craftcore's browser IDE. The user writes firmware for a small board in Rust (no_std). The page compiles app/main.rs and its modules with rustc in the browser, writes the program onto the board, and talks to the board on its serial port.
 
 The project's layout: craft.toml names it; app/ is the program (main.rs, a module x in app/x.rs); builds/<build>/build.toml says the board.
 
 The board: ${b.name}.
 
-The crate "craft" is all there is besides core: no other crate, no alloc, and no procedural macros (no #[embassy_executor::task], no #[derive] of other crates). use craft::*; gives Device, Reply, main!, led(bool), led_state(), button(), temperature() (tenths of a degree C), pin("GP15") -> Option<Flex>, millivolts("GP26") -> Option<u32>, ms(), BOARD, Timer, Ticker, Duration, Instant, with_timeout, join, select, Write, the atomics with Relaxed, and craft::embassy_rp (embassy-rp 0.10, for the ${b.chip === 'rp2350' ? 'RP2350' : 'RP2040'}'s peripherals: take one with unsafe { embassy_rp::peripherals::X::steal() }).${/_w$/.test(b.id) ? ' On this board the LED is on the radio chip: led() works, GP23, GP24, GP25, GP29, PIO0 and DMA channel 0 are the radio\'s, and craftcore has Wi-Fi: the user sends ++wifi NAME PASSWORD once. net() -> Option<craft::embassy_net::Stack<\'static>> is the network for TcpSocket, UdpSocket (four at a time) and dns_query, ip() -> Option<[u8; 4]>, both None while off the network. No Bluetooth and no TLS in Rust yet. About ' + (b.chip === 'rp2350' ? 570 : 70) + ' kB of flash is left for the program.' : ''}
+The crate "craft" is all there is besides core: no other crate, no alloc, and no procedural macros (no #[embassy_executor::task], no #[derive] of other crates). use craft::*; gives Device, Reply, main!, led(bool), led_state(), button(), temperature() (tenths of a degree C), pin(name) -> Option<Pin>, millivolts(name) -> Option<u32>, A_PIN and ANALOG_PINS (a free pin's name, and a text of the pins that measure), ms(), BOARD, Timer, Ticker, Duration, Instant, with_timeout, join, select, Write, the atomics with Relaxed. Pins go by the chip's own names, such as "${({ rp2040: 'GP15', rp2350: 'GP15', nrf52: 'P0.11' })[b.chip] || 'PB1'}". A Pin has set_as_output/set_as_input, set_pull(Pull::Up), set_high/set_low/set_level(bool)/toggle, is_high/is_low and wait_for_high/wait_for_low().await; it lets go of its wire when dropped. ${rustHal(b.chip)}${/_w$/.test(b.id) ? ' On this board the LED is on the radio chip: led() works, GP23, GP24, GP25, GP29, PIO0 and DMA channel 0 are the radio\'s, and craftcore has Wi-Fi: the user sends ++wifi NAME PASSWORD once. net() -> Option<craft::embassy_net::Stack<\'static>> is the network for TcpSocket, UdpSocket (four at a time) and dns_query, ip() -> Option<[u8; 4]>, both None while off the network. No Bluetooth and no TLS in Rust yet. About ' + (b.chip === 'rp2350' ? 570 : 70) + ' kB of flash is left for the program.' : ''}
 The program ends with craft::main!("name", DEVICE, app()): DEVICE answers the ++ commands and lines (trait Device), app() is an async function that runs beside it. They take turns at their awaits: never block for long, the watchdog restarts the board after eight seconds.
 
 How to work:

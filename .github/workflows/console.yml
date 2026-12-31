@@ -227,11 +227,17 @@ jobs:
           tag=webrustc-$(cat tools/webrustc/build.sh tools/webrustc/patches/*.patch | sha256sum | cut -c1-12)
           if gh release download "$tag" -D "$RUNNER_TEMP/webrustc"; then
             tar xzf "$RUNNER_TEMP"/webrustc/rustc-twin-x86_64-unknown-linux-gnu.tar.gz -C "$RUNNER_TEMP/webrustc"
-            rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf
+            rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf      # for the bootloaders
+            # the compiler's own core library, to be built small for the boards
+            rev=$(sed -n 's/^RUST_REV=//p' tools/webrustc/build.sh)
+            git init -q "$RUNNER_TEMP/rust"
+            git -C "$RUNNER_TEMP/rust" sparse-checkout set library
+            git -C "$RUNNER_TEMP/rust" fetch -q --depth 1 --filter=blob:none https://github.com/rust-lang/rust "$rev"
+            git -C "$RUNNER_TEMP/rust" -c remote.origin.url=https://github.com/rust-lang/rust -c remote.origin.promisor=true checkout -q "$rev"
             (cd rust/boot-rp2040 && cargo build --release --locked --features rescue --target-dir "$RUNNER_TEMP/boot" &&
               cargo build --release --locked --no-default-features --features rescue,rp2350 --target thumbv8m.main-none-eabihf --target-dir "$RUNNER_TEMP/boot")
-            python3 tools/webrustc/bundle.py pico pico_w tiny2040 pico2 pico2_w --rustc "$RUNNER_TEMP/webrustc/twin/bin/rustc" \
-              --sysroot "$RUNNER_TEMP/webrustc/twin" --boot rp2040="$RUNNER_TEMP/boot/thumbv6m-none-eabi/release/boot-rp2040" \
+            python3 tools/webrustc/bundle.py all --rustc "$RUNNER_TEMP/webrustc/twin/bin/rustc" \
+              --library "$RUNNER_TEMP/rust/library" --linker "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" --boot rp2040="$RUNNER_TEMP/boot/thumbv6m-none-eabi/release/boot-rp2040" \
               --boot rp2350="$RUNNER_TEMP/boot/thumbv8m.main-none-eabihf/release/boot-rp2040" -o cc
             cp "$RUNNER_TEMP"/webrustc/{rustc.wasm.gz,rustc-licenses.txt} cc/
             node tests/rust.mjs cc

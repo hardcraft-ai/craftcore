@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The STM32G071RB of a NUCLEO-G071RB. */
+MEMORY
+{
+    FLASH : ORIGIN = 0x08000000, LENGTH = 128K
+    RAM   : ORIGIN = 0x20000000, LENGTH = 36K
+}

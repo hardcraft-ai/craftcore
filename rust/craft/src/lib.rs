@@ -36,7 +36,16 @@
 #![no_std]
 #![allow(async_fn_in_trait)]
 
-mod rp;
+#[cfg_attr(feature = "rp", path = "rp.rs")]
+#[cfg_attr(feature = "nrf", path = "nrf.rs")]
+#[cfg_attr(feature = "stm32", path = "stm32.rs")]
+mod chip;
+mod link;
+mod pins;
+#[cfg(feature = "uart")]
+mod uart;
+#[cfg(feature = "usb")]
+mod usb;
 #[cfg(feature = "wifi")]
 mod radio;
 #[cfg(feature = "wifi")]
@@ -49,10 +58,16 @@ pub use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed
 pub use craftcore::{atoi, is_cmd, Device, Info, Reply, Sink, Str};
 pub use embassy_futures::join::{join, join3, join4};
 pub use embassy_futures::select::{select, select3, Either, Either3};
+#[cfg(feature = "nrf")]
+pub use embassy_nrf;
+#[cfg(feature = "rp")]
 pub use embassy_rp;
+#[cfg(feature = "stm32")]
+pub use embassy_stm32;
 pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
 
-pub use rp::*;
+pub use chip::*;
+pub use pins::{pin, Pin, Pull};
 
 #[cfg(feature = "wifi")]
 pub use embassy_net;
@@ -82,4 +97,15 @@ macro_rules! main {
             $crate::start($name, VERSION, $device, $app)
         }
     };
+}
+
+/// A panic: the program starts again. The browser's builds have none of its texts, and stop at a fault instead.
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    chip::crashed()
+}
+
+#[cortex_m_rt::exception]
+unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
+    chip::crashed()
 }

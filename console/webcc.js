@@ -247,9 +247,10 @@ function header(raw) {
   const meta = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n)));
   return { meta, blob: raw.subarray(4 + n) };
 }
-function unpack(raw, base = null) {
+// bases: the files that boards have in common, each a pack of its own
+function unpack(raw, bases = []) {
   const { meta, blob } = header(raw), fs = new Files();
-  for (const [m, b] of [...(base ? [header(base)] : []), { meta, blob }].map((x) => [x.meta, x.blob]))
+  for (const [m, b] of [...bases.map(header), { meta, blob }].map((x) => [x.meta, x.blob]))
     for (const [path, [off, len]] of Object.entries(m.files)) fs.put(path, b.subarray(off, off + len), true);
   delete meta.files;
   return { meta, fs };
@@ -574,7 +575,13 @@ async function buildRust(module, bundle, files, progress = () => {}) {
   const elf = fs.get('/out/main');
   if (r.code || !elf) return { ok: false, log, times };
   t = performance.now();
-  const { base, bin } = elfToBin(elf), at = base - XIP, [slot, max] = meta.flash.program;
+  const { base, bin, parts } = elfToBin(elf);
+  if (!meta.flash) {                                         // no update bootloader: as a program in C is
+    const packed = await pack(meta, fs, bin, base, parts);
+    times.pack = performance.now() - t;
+    return { ok: true, log, times, size: bin.length, chip: meta.chip, ...packed };
+  }
+  const at = base - XIP, [slot, max] = meta.flash.program;
   if (at !== slot) throw new Error(`the program starts at 0x${base.toString(16)}, not in its slot`);
   if (bin.length > max) return { ok: false, log: `${log}error: the program is ${bin.length} bytes, the limit is ${max}\n`, times };
   // the bootloader; its notes empty (an update that was on trial is over); the program, and what describes it
@@ -610,9 +617,9 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   const ready = async (board, share) => {
     if (!bundles.has(board)) {
       postMessage({ progress: `loading ${board}'s libraries…` });
-      const raw = await fetched(`cc/${board}.pack.gz`, board), { base } = header(raw).meta;
-      if (base && !bases.has(base)) bases.set(base, await fetched(`cc/${base}`, 'libraries'));
-      bundles.set(board, unpack(raw, base ? bases.get(base) : null));
+      const raw = await fetched(`cc/${board}.pack.gz`, board), { base = [] } = header(raw).meta;
+      for (const b of base) if (!bases.has(b)) bases.set(b, await fetched(`cc/${b}`, 'libraries'));
+      bundles.set(board, unpack(raw, base.map((b) => bases.get(b))));
     }
     const bundle = bundles.get(board), which = bundle.meta.language === 'rust' ? 'rust' : bundle.meta.compiler || 'arm';
     if (!modules.has(which)) {
