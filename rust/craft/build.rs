@@ -9,6 +9,9 @@ use std::{env, fs, path::PathBuf};
 mod firmware;
 
 fn main() {
+    if cfg!(feature = "esp") {
+        return; // the linker's scripts are esp-hal's and the bootloader's crate's
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     // the chip whose flash and RAM it is, by the feature that names it or its board
     let chip = ["rp2040", "rp2350", "xiao_nrf52840", "nrf52dk", "stm32f042", "stm32f072", "stm32l432", "nucleo_g071rb", "nucleo_h563zi", "nucleo_wba55cg",

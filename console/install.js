@@ -308,6 +308,7 @@ const cstr = (b) => new TextDecoder().decode(b.subarray(0, b.indexOf(0) < 0 ? b.
 
 // craftcore's ++fw, the steps of tools/update.py: begin, data, end, install, the restart, confirm. fw is a .fw file
 // (a 96-byte header, then the program).
+const RUNS = / (\d+\.\d+\.\d+\S*)( \(\w+\))?$/;      // the end of ++id's answer: the version, and in a program in Rust the board
 export async function fwUpdate(ctx, fw) {
   const link = ctx.link, v = new DataView(fw.buffer, fw.byteOffset, fw.byteLength);
   const size = v.getUint32(8, true), image = fw.subarray(v.getUint32(4, true));
@@ -339,9 +340,9 @@ export async function fwUpdate(ctx, fw) {
   let id = null;
   for (const end = t1 + 90000; !id && performance.now() < end;) {
     if (!(await link.reopen(Math.max(1000, end - performance.now())))) break;
-    for (let i = 0; i < 12 && !id; i++) id = await link.ask('++id', { wait: 1500, match: (x) => / \d+\.\d+\.\d+\S*$/.test(x) });
+    for (let i = 0; i < 12 && !id; i++) id = await link.ask('++id', { wait: 1500, match: (x) => RUNS.test(x) });
   }
-  if (!id || !id.endsWith(` ${version}`)) throw new Error(`the new program is not running (${id || 'no answer'}): the previous one comes back by itself`);
+  if (!id || id.match(RUNS)[1] !== version) throw new Error(`the new program is not running (${id || 'no answer'}): the previous one comes back by itself`);
   r = await reply('++fw confirm');
   if (!r || !r.startsWith('ok')) throw new Error(`++fw confirm: ${r || 'no answer'}; the previous program comes back in some minutes`);
   return { secs: secs(t0), back: secs(t1) };
@@ -359,7 +360,7 @@ async function installEsp(ctx, r) {
   if (!('serial' in navigator)) throw new Error('This browser has no Web Serial: use Chrome or Edge on a computer.');
   const esp = await import('./esp.js');
   const img = esp.parse(r.bin);
-  if (!img) throw new Error(`this page's loader writes an ESP32 or an ESP32-S3 for now: write it to this ${r.chip.toUpperCase()} with ++fw, from the program it runs (open its serial port)`);
+  if (!img) throw new Error(`this is not a program that ${r.chip.toUpperCase()} starts from`);
   let port = ctx.link && ctx.link.port;
   if (port) await ctx.link.close();
   else {
@@ -382,7 +383,7 @@ async function installEsp(ctx, r) {
 
 // How a board takes its program, for the page to say
 export function method(chip, viaProbe = false) {
-  if (ESP_CHIPS.includes(chip)) return chip === 'esp32c3' || chip === 'esp32c6' ? 'fw' : 'esp';
+  if (ESP_CHIPS.includes(chip)) return 'esp';
   if (chip === 'efr32' || chip === 'cc26x2' || chip === 'max32' || chip === 'sam' || chip === 'stm32h5' || chip === 'stm32g0' || chip === 'stm32wba' || chip === 'stm32wl3' || viaProbe) return 'probe';
   return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', stm32l4: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
 }
@@ -396,7 +397,7 @@ export async function install(ctx, r) {
       case 'probe': return await installProbe(ctx, r);
       case 'bootsel': return await installPico(ctx, r);
       case 'dfu': return await installStm32(ctx, r);
-      case 'esp': case 'fw': return await installEsp(ctx, r);
+      case 'esp': return await installEsp(ctx, r);
       default: return await installNrf52(ctx, r);
     }
   } catch (e) {

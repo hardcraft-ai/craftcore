@@ -21,8 +21,10 @@ Boards, as features:
 | TI CC2652R LaunchPad | `cc2652` | the XDS110's serial port | the debug port |
 | ADI MAX32657EVKIT | `max32657` | the J-Link's serial port | the debug port |
 | Microchip SAM E51 and PIC32CM MC00 Curiosity Nano | `same51_cnano`, `pic32cm_cnano` | the debugger's serial port | the debug port |
+| Adafruit ESP32-S3 Feather, Seeed XIAO ESP32-C3 and C6 | `feather_esp32s3`, `xiao_esp32c3`, `xiao_esp32c6` | the chip's own USB serial port | the ROM's loader, `++fw` |
+| Cytron Maker ESP32 | `maker_esp32` | UART0, on its USB bridge | the ROM's loader, `++fw` |
 
-The boards from the NUCLEO-WL33CC1 on have chips that no Embassy library knows: `craft` drives them by their registers itself
+The boards from the NUCLEO-WL33CC1 to Microchip's have chips that no Embassy library knows: `craft` drives them by their registers itself
 (src/bare.rs), and a program reaches the rest of the chip with `craft::reg`. There is no radio on any of them, and no thermometer on
 the MAX32657 and the Microchip boards (`temperature()` is 0).
 
@@ -32,6 +34,11 @@ A Pico W's and a Pico 2 W's LED is on the radio chip, whose firmware (Infineon's
 cargo build --release --example hello --features pico
 cargo build --release --example hello --features pico2 --target thumbv8m.main-none-eabihf
 ```
+
+The ESP boards are on [esp-hal](https://github.com/esp-rs/esp-hal), behind ESP-IDF's bootloader and with the partitions of
+[fw-esp32](../../fw-esp32): `++fw` puts a program in C in the place of one in Rust, and the other way round, and one that is not
+confirmed goes back. They are built with Espressif's Rust, by [tools/webrustc/bundle.py](../../tools/webrustc/bundle.py), which has the linker's
+options. An ESP32 has no thermometer. Their Wi-Fi and Bluetooth are in C only so far.
 
 ## On the network
 
@@ -61,4 +68,6 @@ has been tried as such yet, and the Pico 2 W's radio not at all. Of the others t
 the nRF52 DK's programs ran on emulated chips (UART, commands, pins). Those of the boards without an Embassy library ran on an
 emulated core with stand-ins for the chip's registers, side by side with craftcore's C program for the same board: both wrote
 the same to the registers, and answered the same. The NUCLEO-H563ZI's
-Ethernet ran on an emulated network (DHCP, UDP, TCP, the page, mDNS, 10 and 100 Mbit/s, no cable). The rest are built only. None of them has been on a real board yet.
+Ethernet ran on an emulated network (DHCP, UDP, TCP, the page, mDNS, 10 and 100 Mbit/s, no cable). The rest are built only. The ESP
+boards' programs ran on Espressif's QEMU, behind ESP-IDF's bootloader and with their lines over UART0: the commands, and on all but the
+C6 (whose emulated flash reads back wrong) an update, its confirmation and its going back. None of them has been on a real board yet.

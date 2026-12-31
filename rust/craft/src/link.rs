@@ -34,10 +34,15 @@ impl Sink for Out {
 }
 
 /// Runs a future to its end, asleep while it waits. Every interrupt wakes the core (it sets the event that `wfe` waits
-/// for), and so does a waker called from the program itself. The chips of `bare` stay awake: not all their clocks would.
+/// for), and so does a waker called from the program itself. The chips of `bare` and `esp` stay awake: not all their clocks would.
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-    static VTABLE: RawWakerVTable =
-        RawWakerVTable::new(|p| RawWaker::new(p, &VTABLE), |_| cortex_m::asm::sev(), |_| cortex_m::asm::sev(), |_| {});
+    #[cfg(not(feature = "esp"))]
+    fn wake(_: *const ()) {
+        cortex_m::asm::sev()
+    }
+    #[cfg(feature = "esp")]
+    fn wake(_: *const ()) {}
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(|p| RawWaker::new(p, &VTABLE), wake, wake, |_| {});
     let mut future = pin!(future);
     // SAFETY: the waker has no data, and its functions only signal the core
     let waker = unsafe { Waker::from_raw(RawWaker::new(core::ptr::null(), &VTABLE)) };
@@ -46,7 +51,7 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
         if let Poll::Ready(v) = future.as_mut().poll(&mut cx) {
             return v;
         }
-        #[cfg(not(feature = "bare"))]
+        #[cfg(not(any(feature = "bare", feature = "esp")))]
         cortex_m::asm::wfe();
     }
 }

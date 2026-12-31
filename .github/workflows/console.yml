@@ -211,8 +211,11 @@ jobs:
             cc
 
   # What the browser needs to build a program in Rust, when the compiler of this recipe is published: rust/craft and
-  # what is under it, made by the compiler's native twin
+  # what is under it, made by the compiler's native twin. The ESP chips' compiler is a release of its own; without it, or
+  # without the boards' bundles for C, the page has Rust for the other boards
   rust:
+    needs: hello-esp32
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     outputs:
       ready: ${{ steps.bundles.outputs.ready }}
@@ -220,25 +223,42 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "hello-*esp32*"
+          path: art
       - name: browser bundles
         id: bundles
         run: |
           mkdir -p cc
-          tag=webrustc-$(cat tools/webrustc/build.sh tools/webrustc/patches/*.patch | sha256sum | cut -c1-12)
+          tag=webrustc-$(cat tools/webrustc/build.sh tools/webrustc/patches/{llvm,rust}.patch | sha256sum | cut -c1-12)
+          esptag=webrustc-esp-$(cat tools/webrustc/build.sh tools/webrustc/patches/{llvm,rust-esp}.patch | sha256sum | cut -c1-12)
           if gh release download "$tag" -D "$RUNNER_TEMP/webrustc"; then
             tar xzf "$RUNNER_TEMP"/webrustc/rustc-twin-x86_64-unknown-linux-gnu.tar.gz -C "$RUNNER_TEMP/webrustc"
             rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf      # for the bootloaders
             # the compiler's own core library, to be built small for the boards
-            rev=$(sed -n 's/^RUST_REV=//p' tools/webrustc/build.sh)
-            git init -q "$RUNNER_TEMP/rust"
-            git -C "$RUNNER_TEMP/rust" sparse-checkout set library
-            git -C "$RUNNER_TEMP/rust" fetch -q --depth 1 --filter=blob:none https://github.com/rust-lang/rust "$rev"
-            git -C "$RUNNER_TEMP/rust" -c remote.origin.url=https://github.com/rust-lang/rust -c remote.origin.promisor=true checkout -q "$rev"
+            library() { # folder repository
+              rev=$(sed -n "s#.*RUST_URL=$2; RUST_REV=\([0-9a-f]*\).*#\1#p" tools/webrustc/build.sh)
+              git init -q "$1"
+              git -C "$1" sparse-checkout set library
+              git -C "$1" fetch -q --depth 1 --filter=blob:none "$2" "$rev"
+              git -C "$1" -c remote.origin.url="$2" -c remote.origin.promisor=true checkout -q "$rev"
+            }
+            library "$RUNNER_TEMP/rust" https://github.com/rust-lang/rust
+            esp=()
+            mkdir -p "$RUNNER_TEMP/espcc" && find art -name '*esp32*.pack.gz' -exec cp {} "$RUNNER_TEMP/espcc" ';'
+            if [ "$(ls "$RUNNER_TEMP/espcc" | wc -l)" = 4 ] && gh release download "$esptag" -D "$RUNNER_TEMP/webrustc-esp"; then
+              tar xzf "$RUNNER_TEMP"/webrustc-esp/rustc-twin-x86_64-unknown-linux-gnu.tar.gz -C "$RUNNER_TEMP/webrustc-esp"
+              library "$RUNNER_TEMP/rust-esp" https://github.com/esp-rs/rust
+              esp=(--esp-rustc "$RUNNER_TEMP/webrustc-esp/twin/bin/rustc" --esp-library "$RUNNER_TEMP/rust-esp/library" --esp-cc "$RUNNER_TEMP/espcc")
+              cp "$RUNNER_TEMP/webrustc-esp/rustc.wasm.gz" cc/rustc-esp.wasm.gz
+              cp "$RUNNER_TEMP/webrustc-esp/rustc-licenses.txt" cc/rustc-esp-licenses.txt
+            else echo "no release $esptag yet, or not the ESP boards' bundles: Rust for the other boards"; fi
             (cd rust/boot-rp2040 && cargo build --release --locked --features rescue --target-dir "$RUNNER_TEMP/boot" &&
               cargo build --release --locked --no-default-features --features rescue,rp2350 --target thumbv8m.main-none-eabihf --target-dir "$RUNNER_TEMP/boot")
             python3 tools/webrustc/bundle.py all --rustc "$RUNNER_TEMP/webrustc/twin/bin/rustc" \
               --library "$RUNNER_TEMP/rust/library" --linker "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" --boot rp2040="$RUNNER_TEMP/boot/thumbv6m-none-eabi/release/boot-rp2040" \
-              --boot rp2350="$RUNNER_TEMP/boot/thumbv8m.main-none-eabihf/release/boot-rp2040" -o cc
+              --boot rp2350="$RUNNER_TEMP/boot/thumbv8m.main-none-eabihf/release/boot-rp2040" "${esp[@]}" -o cc
             cp "$RUNNER_TEMP"/webrustc/{rustc.wasm.gz,rustc-licenses.txt} cc/
             node tests/rust.mjs cc
             echo "ready=1" >> "$GITHUB_OUTPUT"
@@ -274,7 +294,7 @@ jobs:
           sh tools/chat/build.sh site
           cp art/hello-*/fw/* site/fw/
           cp art/hello-*esp32*/hello-* site/fw/ 2>/dev/null || true  # a package without the cc folder holds its files without a folder
-          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_h563zi_net,nucleo_g071rb,nucleo_wba55cg,nucleo_wl33cc1}.bin; do
+          for b in $(grep -o 'fw/hello-[a-z0-9_]*\.uf2' console/index.html) fw/hello-{feather_esp32s3,esp32s3,maker_esp32,esp32,xiao_esp32c3,xiao_esp32c6,same51_cnano,pic32cm_cnano,nucleo_h563zi,nucleo_h563zi_net,nucleo_g071rb,nucleo_wba55cg,nucleo_wl33cc1}.bin; do
             test -s site/$b || { echo "the page offers $b, which is not here"; exit 1; }
           done
           cp art/hello-*/cc/* site/cc/ 2>/dev/null || true

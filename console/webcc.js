@@ -575,6 +575,11 @@ async function buildRust(module, bundle, files, progress = () => {}) {
   const elf = fs.get('/out/main');
   if (r.code || !elf) return { ok: false, log, times };
   t = performance.now();
+  if (meta.esp) {                                            // with ESP-IDF's bootloader and partitions, as a program in C is
+    const packed = await espPack(meta, fs, elf);
+    times.pack = performance.now() - t;
+    return { ok: true, log, times, chip: meta.chip, ...packed };
+  }
   const { base, bin, parts } = elfToBin(elf);
   if (!meta.flash) {                                         // no update bootloader: as a program in C is
     const packed = await pack(meta, fs, bin, base, parts);
@@ -612,7 +617,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
     return gunzip(all);
   };
-  // The board's bundle, and the compiler it names (Arm's, or the ESP chips'), each loaded once
+  // The board's bundle, and the compiler it names (Arm's, or the ESP chips'; for C or for Rust), each loaded once
   // share: the page keeps the compiler for its other workers, and hands it to them (modules)
   const ready = async (board, share) => {
     if (!bundles.has(board)) {
@@ -621,11 +626,12 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       for (const b of base) if (!bases.has(b)) bases.set(b, await fetched(`cc/${b}`, 'libraries'));
       bundles.set(board, unpack(raw, base.map((b) => bases.get(b))));
     }
-    const bundle = bundles.get(board), which = bundle.meta.language === 'rust' ? 'rust' : bundle.meta.compiler || 'arm';
+    const bundle = bundles.get(board), arch = bundle.meta.compiler || 'arm';
+    const which = bundle.meta.language !== 'rust' ? arch : arch === 'esp' ? 'rust-esp' : 'rust';
     if (!modules.has(which)) {
       const t = performance.now();
-      postMessage({ progress: `loading the compiler (once, about ${{ rust: 30, esp: 25 }[which] || 20} MB)…` });
-      modules.set(which, await WebAssembly.compile(await fetched(`cc/${{ rust: 'rustc', esp: 'llvm-esp' }[which] || 'llvm'}.wasm.gz`, 'compiler')));
+      postMessage({ progress: `loading the compiler (once, about ${{ rust: 30, 'rust-esp': 30, esp: 25 }[which] || 20} MB)…` });
+      modules.set(which, await WebAssembly.compile(await fetched(`cc/${{ rust: 'rustc', 'rust-esp': 'rustc-esp', esp: 'llvm-esp' }[which] || 'llvm'}.wasm.gz`, 'compiler')));
       if (share) postMessage({ module: [which, modules.get(which)] });
       postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
     }

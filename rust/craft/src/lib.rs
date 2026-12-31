@@ -41,6 +41,7 @@
 #[cfg_attr(feature = "nrf", path = "nrf.rs")]
 #[cfg_attr(feature = "stm32", path = "stm32.rs")]
 #[cfg_attr(feature = "bare", path = "bare.rs")]
+#[cfg_attr(feature = "esp", path = "esp.rs")]
 mod chip;
 mod link;
 mod pins;
@@ -70,6 +71,8 @@ pub use embassy_nrf;
 pub use embassy_rp;
 #[cfg(feature = "stm32")]
 pub use embassy_stm32;
+#[cfg(feature = "esp")]
+pub use esp_hal;
 pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
 
 pub use chip::*;
@@ -111,6 +114,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     chip::crashed()
 }
 
+#[cfg(not(feature = "esp"))]
 #[cortex_m_rt::exception]
 unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
     chip::crashed()

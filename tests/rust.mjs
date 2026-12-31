@@ -11,16 +11,19 @@ const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'webcc-')), 'webcc.
 fs.copyFileSync(path.join(root, 'console/webcc.js'), copy);
 const w = createRequire(import.meta.url)(copy);
 const read = (n) => new Uint8Array(zlib.gunzipSync(fs.readFileSync(path.join(cc, n))));
-const compiler = await WebAssembly.compile(read('rustc.wasm.gz'));
+const compilers = new Map();      // Arm's, and the ESP chips'
+const compilerOf = async (name) => compilers.get(name) || compilers.set(name, await WebAssembly.compile(read(name))).get(name);
 
 for (const board of JSON.parse(fs.readFileSync(path.join(cc, 'rust.json'))).filter((b) => !only.length || only.includes(b))) {
   const raw = read(board + '.rust.pack.gz'), bundle = w.unpack(raw, w.header(raw).meta.base.map(read));
+  const compiler = await compilerOf(bundle.meta.compiler === 'esp' ? 'rustc-esp.wasm.gz' : 'rustc.wasm.gz');
   const main = new TextDecoder().decode(bundle.fs.get(bundle.meta.source));
   const build = async (text) => { const t = performance.now(), r = await w.buildRust(compiler, bundle, { 'main.rs': text }); return { ...r, s: ((performance.now() - t) / 1000).toFixed(1) }; };
   const good = await build(main);
   assert.ok(good.ok, `${board}: ${good.log}`);
   assert.equal(good.log.trim(), '', `${board}: warnings\n${good.log}`);
-  if (good.bin) assert.ok(good.bin.length === good.size && !!good.uf2 === (board === 'xiao_nrf52840'), board);      // as the C programs of these boards
+  if (bundle.meta.esp) assert.ok(good.fw.length === good.size + 96 && good.bin[bundle.meta.esp.app - good.base] === 0xe9 && good.bin[0] === 0xe9, board);      // the bootloader and the program
+  else if (good.bin) assert.ok(good.bin.length === good.size && !!good.uf2 === (board === 'xiao_nrf52840'), board);      // as the C programs of these boards
   const wrong = await build(main.replace('led(!led_state())', 'led(!led_stat())'));
   assert.ok(!wrong.ok && /main\.rs:\d+:\d+: error: cannot find function `led_stat`|cannot find function `led_stat`/.test(wrong.log), wrong.log);
   let more = '';
