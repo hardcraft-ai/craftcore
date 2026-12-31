@@ -24,7 +24,11 @@ BOARDS = {
     "xiao_nrf52840": (V7, "nrf52"), "nrf52dk": (V7, "nrf52"),
     "stm32f042": (V6, "stm32"), "stm32f072": (V6, "stm32"), "stm32l432": (V7, "stm32l4"),
     "nucleo_g071rb": (V6, "stm32g0"), "nucleo_h563zi": (V8, "stm32h5"), "nucleo_wba55cg": (V8, "stm32wba"),
+    "nucleo_wl33cc1": (V6, "stm32wl3"), "max32657": (V8, "max32"), "same51_cnano": (V7, "sam"), "pic32cm_cnano": (V6, "sam"),
+    "efr32mg22": (V8, "efr32"), "efr32mg24": (V8, "efr32"), "simg301": (V8, "efr32"), "cc2652": (V7, "cc26x2"),
 }
+# what craft has nothing for on a board: the example goes without its command
+WITHOUT = {"max32657": ["temp", "adc"], "same51_cnano": ["temp"], "pic32cm_cnano": ["temp"]}
 BOARDS = {b: dict(target=t, chip=c, name=b + "_rust") for b, (t, c) in BOARDS.items()}
 # where the parts go on a board with the update bootloader, from the start of the flash: craftcore-boot's layouts
 # RP2040_2M and RP2350_4M
@@ -76,6 +80,15 @@ def image(elf):
     return bytes(out)
 
 
+def example(board):
+    text = read(os.path.join(CRAFT, "examples/hello.rs")).decode()
+    for command in WITHOUT.get(board, []):
+        text, arms = re.subn(rf'^            "{command}" => .*?^            \}},\n', "", text, flags=re.M | re.S)
+        text, said = re.subn(rf"  \+\+{command}\b( PIN)?", "", text)
+        assert arms == said == 1, command
+    return text.encode()
+
+
 def files_of(board):
     """The bundle's files, and where craft's own library is among them"""
     target, files, main = BOARDS[board]["target"], {}, None
@@ -107,7 +120,7 @@ def files_of(board):
         boot = image(read(boots[BOARDS[board]["chip"]]))
         assert len(boot) <= 0x8000, len(boot)
         files["/boot.bin"] = boot
-    files["/example/main.rs"] = read(os.path.join(CRAFT, "examples/hello.rs"))
+    files["/example/main.rs"] = example(board)
     return files, main
 
 

@@ -56,6 +56,11 @@ impl Link for Port {
     async fn next(&mut self, buf: &mut [u8; 64]) -> Event {
         // the interrupt has woken the core, and everything is looked at again then: no waker is needed
         poll_fn(|_| {
+            #[cfg(feature = "simg301")]
+            if crate::chip::uart_garbled() {
+                while RECEIVED.pop().is_some() {}
+                return Poll::Ready(Event::Garbled);
+            }
             let mut n = 0;
             while let Some(c) = (n < buf.len()).then(|| RECEIVED.pop()).flatten() {
                 buf[n] = c;

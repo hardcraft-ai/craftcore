@@ -74,6 +74,8 @@ const HAS = {
   pico_w: { net: true }, pico2_w: { net: true }, tiny2040: { button: 'BOOT' },
   stm32f042: bare, stm32f072: bare, stm32l432: bare, xiao_nrf52840: { button: null }, nrf52dk: { button: 'BUTTON 1' },
   nucleo_h563zi: { button: 'blue' }, nucleo_g071rb: { button: 'blue' }, nucleo_wba55cg: { button: 'B1' },
+  nucleo_wl33cc1: { button: 'B1' }, max32657: { button: 'SW2' }, same51_cnano: { button: 'SW0' }, pic32cm_cnano: { button: 'SW0' },
+  efr32mg22: { button: null }, efr32mg24: { button: 'BTN0' }, simg301: { button: null }, cc2652: { button: 'BTN-1' },
 };
 export const has = (board) => ({ led: true, button: 'BOOTSEL', net: false, ...HAS[board] });
 // The lessons that one of the boards at least can take

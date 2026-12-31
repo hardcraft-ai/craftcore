@@ -28,17 +28,19 @@
 //! ```
 //!
 //! `app` and the device's answers take turns at their `await`s: a program that computes for long without one, or
-//! waits in a loop, stops the USB port too, and the watchdog restarts the board after eight seconds. A program that
+//! waits in a loop, stops the USB port too, and the watchdog restarts the board after four to eight seconds. A program that
 //! cannot get going (three restarts within ten seconds of their start) leaves the board in BOOTSEL, ready for the
 //! next one, so that nobody needs to reach its button.
 //!
-//! The chip itself is there as well: `craft::embassy_rp`.
+//! The chip itself is there as well: `craft::embassy_rp`, `embassy_nrf` or `embassy_stm32`, and on a chip that none of
+//! them knows of its registers, with `craft::reg`.
 #![no_std]
 #![allow(async_fn_in_trait)]
 
 #[cfg_attr(feature = "rp", path = "rp.rs")]
 #[cfg_attr(feature = "nrf", path = "nrf.rs")]
 #[cfg_attr(feature = "stm32", path = "stm32.rs")]
+#[cfg_attr(feature = "bare", path = "bare.rs")]
 mod chip;
 mod link;
 mod pins;

@@ -34,7 +34,7 @@ impl Sink for Out {
 }
 
 /// Runs a future to its end, asleep while it waits. Every interrupt wakes the core (it sets the event that `wfe` waits
-/// for), and so does a waker called from the program itself.
+/// for), and so does a waker called from the program itself. The chips of `bare` stay awake: not all their clocks would.
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     static VTABLE: RawWakerVTable =
         RawWakerVTable::new(|p| RawWaker::new(p, &VTABLE), |_| cortex_m::asm::sev(), |_| cortex_m::asm::sev(), |_| {});
@@ -46,6 +46,7 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
         if let Poll::Ready(v) = future.as_mut().poll(&mut cx) {
             return v;
         }
+        #[cfg(not(feature = "bare"))]
         cortex_m::asm::wfe();
     }
 }
@@ -84,13 +85,15 @@ pub(crate) trait Link {
 }
 
 #[cfg(not(feature = "rp"))]
-#[allow(dead_code)] // a UART has the first only
+#[allow(dead_code)] // a UART does not have them all
 pub(crate) enum Event {
     Bytes(usize),
     /// the computer let go of the port
     Gone,
     /// it asks for the board's bootloader: 1200 baud
     Loader,
+    /// what came was no line: the UART was at a wrong speed
+    Garbled,
 }
 
 /// What a chip does for the loop below, besides craftcore's own [`Platform`].
@@ -127,6 +130,7 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
                 }
             }
             Either::First(Event::Gone) => Timer::after_millis(100).await,
+            Either::First(Event::Garbled) => input = Input::new(true),
             Either::First(Event::Loader) => craft.platform.loader(),
             Either::Second(()) => {}
         }
