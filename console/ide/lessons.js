@@ -62,9 +62,9 @@ export const LESSONS = [
     learnt: 'The light and the button at the same time, with no operating system: at every `.await` the other one gets its turn.' },
   { id: 'network', title: 'On the network', needs: ['net'],
     what: 'The board fetches a page. Every step on the way can fail, and each `?` leaves at once if it does.',
-    todo: 'Nothing to write: press Run, then send ++wifi NAME PASSWORD of your own network. The board keeps it.',
+    todo: 'Nothing to write: press Run, then {join}.',
     answer: [],
-    ask: [{ send: '++get example.com', want: /^HTTP\/1\.\d \d+/, wait: 12000 }], reply: /^(HTTP|error: no answer)/, again: 'Send ++wifi NAME PASSWORD on the line below, with your own network\'s name and password.',
+    ask: [{ send: '++get example.com', want: /^HTTP\/1\.\d \d+/, wait: 12000 }], reply: /^(HTTP|error: no answer)/, again: '{online}',
     learnt: 'Your board is on the internet, in Rust you can read. Now make something of your own: + in the project list, or ask Claude.' },
 ];
 
@@ -73,7 +73,7 @@ const bare = { led: false, button: null };      // a chip whose board may be any
 const HAS = {
   pico_w: { net: true }, pico2_w: { net: true }, tiny2040: { button: 'BOOT' },
   stm32f042: bare, stm32f072: bare, stm32l432: bare, xiao_nrf52840: { button: null }, nrf52dk: { button: 'BUTTON 1' },
-  nucleo_h563zi: { button: 'blue' }, nucleo_g071rb: { button: 'blue' }, nucleo_wba55cg: { button: 'B1' },
+  nucleo_h563zi: { button: 'blue' }, nucleo_h563zi_net: { button: 'blue', net: true, cable: true }, nucleo_g071rb: { button: 'blue' }, nucleo_wba55cg: { button: 'B1' },
   nucleo_wl33cc1: { button: 'B1' }, max32657: { button: 'SW2' }, same51_cnano: { button: 'SW0' }, pic32cm_cnano: { button: 'SW0' },
   efr32mg22: { button: null }, efr32mg24: { button: 'BTN0' }, simg301: { button: null }, cc2652: { button: 'BTN-1' },
 };
@@ -81,7 +81,9 @@ export const has = (board) => ({ led: true, button: 'BOOTSEL', net: false, ...HA
 // The lessons that one of the boards at least can take
 export const lessonsFor = (...boards) => LESSONS.filter((l) => boards.some((b) => (l.needs || []).every((n) => has(b)[n])));
 // A lesson's text, for one board
-export const said = (text, board) => text.replace('{button}', has(board).button || 'user');
+export const said = (text, board) => text.replace('{button}', has(board).button || 'user')
+  .replace('{join}', has(board).cable ? 'put a network cable from your router into the board' : 'send ++wifi NAME PASSWORD of your own network. The board keeps it')
+  .replace('{online}', has(board).cable ? 'Put a network cable from your router into the board; ++net says when it has an address.' : 'Send ++wifi NAME PASSWORD on the line below, with your own network\'s name and password.');
 
 // The start made into a right answer
 export function solve(lesson, text) {

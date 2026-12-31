@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Puts the board's memory/CHIP.x where the linker looks for it, and for a board with Wi-Fi fetches its radio chip's firmware and
-//! gzips the console page.
+//! Puts the board's memory/CHIP.x where the linker looks for it, and for a board with Wi-Fi fetches its radio chip's firmware,
+//! and for one on a network gzips the console page.
 use craftcore as _; // its SHA-256 is for the boards with Wi-Fi only
 use std::{env, fs, path::PathBuf};
 
@@ -27,6 +27,9 @@ fn main() {
     {
         println!("cargo:rerun-if-changed=../hello-pico-w/firmware.rs");
         firmware::fetch(&out);
+    }
+    #[cfg(feature = "net")]
+    {
         // The console page the board serves at http://NAME.local/, gzipped
         let page = "../../console/index.html";
         println!("cargo:rerun-if-changed={page}");

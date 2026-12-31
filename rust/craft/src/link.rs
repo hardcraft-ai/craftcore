@@ -11,7 +11,7 @@ use craftcore::{Sink, Str};
 #[cfg(not(feature = "rp"))]
 use craftcore::{Craft, Device, Input, Platform};
 #[cfg(not(feature = "rp"))]
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{select3, Either3};
 #[cfg(not(feature = "rp"))]
 use embassy_time::Timer;
 
@@ -117,22 +117,38 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
     let mut out = Out { buf: [0; OUT], len: 0 };
     let mut bytes = [0u8; 64];
     let mut going = false;
+    #[cfg(feature = "eth")]
+    let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
     loop {
+        #[cfg(feature = "eth")]
+        let network = crate::net::read(&mut link_bytes);
+        #[cfg(not(feature = "eth"))]
+        let network = core::future::pending::<()>();
         craft.platform.feed();
         if !going && crate::ms() >= 10_000 {
             going = true;
             craft.platform.going();
         }
-        match select(link.next(&mut bytes), Timer::after_millis(500)).await {
-            Either::First(Event::Bytes(n)) => {
+        match select3(link.next(&mut bytes), Timer::after_millis(500), network).await {
+            Either3::First(Event::Bytes(n)) => {
                 for &c in &bytes[..n] {
                     craft.feed(&mut input, c, &mut out).await;
                 }
             }
-            Either::First(Event::Gone) => Timer::after_millis(100).await,
-            Either::First(Event::Garbled) => input = Input::new(true),
-            Either::First(Event::Loader) => craft.platform.loader(),
-            Either::Second(()) => {}
+            Either3::First(Event::Gone) => Timer::after_millis(100).await,
+            Either3::First(Event::Garbled) => input = Input::new(true),
+            Either3::First(Event::Loader) => craft.platform.loader(),
+            Either3::Second(()) => {}
+            #[cfg(feature = "eth")]
+            Either3::Third((from, n)) => {
+                for &c in &link_bytes[..n] {
+                    craft.feed(links.input(from), c, &mut out).await;
+                }
+                crate::net::reply(from, &out.buf[..out.len]).await;
+                out.len = 0;
+            }
+            #[cfg(not(feature = "eth"))]
+            Either3::Third(()) => {}
         }
         if out.len > 0 {
             link.write(&out.buf[..out.len]).await;

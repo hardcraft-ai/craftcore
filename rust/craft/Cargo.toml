@@ -22,6 +22,8 @@ stm32f072 = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32f072r
 stm32l432 = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32l432kb", "usb"]
 nucleo_g071rb = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32g071rb", "uart"]
 nucleo_h563zi = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32h563zi", "uart"]
+# the same board with its Ethernet in use: nothing opens a port on the network unless it is chosen
+nucleo_h563zi_net = ["nucleo_h563zi", "eth"]
 nucleo_wba55cg = ["stm32", "embassy-time/generic-queue-32", "embassy-stm32/stm32wba55cg", "uart"]
 # boards whose chips embassy does not have: craft's own files for them (src/bare)
 nucleo_wl33cc1 = ["bare"]
@@ -47,7 +49,10 @@ tiny = ["embassy-time/generic-queue-8"]
 usb = ["dep:embassy-usb"]
 uart = []
 # and on a Pico W and a Pico 2 W the radio chip, which the LED is on too: its driver, and Wi-Fi
-wifi = ["dep:cyw43", "dep:craftcore-store", "dep:embassy-net", "dep:embassy-sync", "dep:embedded-storage"]
+wifi = ["net", "dep:cyw43", "dep:craftcore-store", "dep:embedded-storage"]
+# an STM32's Ethernet
+eth = ["net"]
+net = ["dep:embassy-net", "dep:embassy-sync"]
 
 [dependencies]
 craftcore = { path = "../craftcore" }
@@ -66,7 +71,7 @@ cortex-m-rt = "0.7"
 critical-section = "1"
 cyw43 = { version = "0.7", optional = true }
 craftcore-store = { path = "../craftcore-store", features = ["seal"], optional = true }
-embassy-net = { version = "0.9", features = ["tcp", "udp", "dns", "dhcpv4", "medium-ethernet", "proto-ipv4", "multicast", "auto-icmp-echo-reply"], optional = true }
+embassy-net = { version = "0.9", features = ["tcp", "udp", "dns", "dhcpv4", "dhcpv4-hostname", "medium-ethernet", "proto-ipv4", "multicast", "auto-icmp-echo-reply"], optional = true }
 embassy-sync = { version = "0.8", optional = true }
 embedded-storage = { version = "0.3", optional = true }
 
@@ -76,7 +81,7 @@ craftcore = { path = "../craftcore" }
 
 [[example]]
 name = "get"
-required-features = ["wifi"]
+required-features = ["net"]
 
 # embassy-rp's clock dividers without the whole fixed crate, a third of what the browser's bundle would be
 [patch.crates-io]

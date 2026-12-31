@@ -24,7 +24,7 @@ for (const board of JSON.parse(fs.readFileSync(path.join(cc, 'rust.json'))).filt
   const wrong = await build(main.replace('led(!led_state())', 'led(!led_stat())'));
   assert.ok(!wrong.ok && /main\.rs:\d+:\d+: error: cannot find function `led_stat`|cannot find function `led_stat`/.test(wrong.log), wrong.log);
   let more = '';
-  if (board === 'pico_w') {
+  if (/^pico_w$|_net$/.test(board)) {
     const get = await build(fs.readFileSync(path.join(root, 'rust/craft/examples/get.rs'), 'utf8'));
     assert.ok(get.ok, get.log);
     more = `, get ${get.size} bytes`;

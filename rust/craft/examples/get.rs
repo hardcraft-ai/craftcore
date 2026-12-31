@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A Pico W as a client on the network: ++wifi NAME PASSWORD once, then ++get example.com
+//! A board as a client on the network (a Pico W: ++wifi NAME PASSWORD once), then ++get example.com
 #![no_std]
 #![no_main]
 use craft::*;
@@ -11,7 +11,7 @@ impl Device for Get {
         let Some(host) = is_cmd(line, "get") else { return false };
         let host = host.unwrap_or("example.com");
         let Some(net) = net() else {
-            reply.text("error: not on a network, ++wifi NAME PASSWORD\n");
+            reply.text("error: not on a network\n");
             return true;
         };
         let (mut rx, mut tx, mut buf) = ([0; 1024], [0; 256], [0; 256]);

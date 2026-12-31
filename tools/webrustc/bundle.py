@@ -23,7 +23,7 @@ BOARDS = {
     "pico2": (V8, "rp2350"), "pico2_w": (V8, "rp2350"),
     "xiao_nrf52840": (V7, "nrf52"), "nrf52dk": (V7, "nrf52"),
     "stm32f042": (V6, "stm32"), "stm32f072": (V6, "stm32"), "stm32l432": (V7, "stm32l4"),
-    "nucleo_g071rb": (V6, "stm32g0"), "nucleo_h563zi": (V8, "stm32h5"), "nucleo_wba55cg": (V8, "stm32wba"),
+    "nucleo_g071rb": (V6, "stm32g0"), "nucleo_h563zi": (V8, "stm32h5"), "nucleo_h563zi_net": (V8, "stm32h5"), "nucleo_wba55cg": (V8, "stm32wba"),
     "nucleo_wl33cc1": (V6, "stm32wl3"), "max32657": (V8, "max32"), "same51_cnano": (V7, "sam"), "pic32cm_cnano": (V6, "sam"),
     "efr32mg22": (V8, "efr32"), "efr32mg24": (V8, "efr32"), "simg301": (V8, "efr32"), "cc2652": (V7, "cc26x2"),
 }

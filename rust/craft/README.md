@@ -15,6 +15,7 @@ Boards, as features:
 | nRF52 DK | `nrf52dk` | the debugger's serial port | the debug port |
 | any board with an STM32F042, F072 or L432 on USB | `stm32f042`, `stm32f072`, `stm32l432` | USB | DFU (`++dfu`) |
 | NUCLEO-G071RB, NUCLEO-H563ZI, NUCLEO-WBA55CG | `nucleo_g071rb`, `nucleo_h563zi`, `nucleo_wba55cg` | the ST-LINK's serial port | the debug port |
+| NUCLEO-H563ZI with its Ethernet | `nucleo_h563zi_net` | the ST-LINK's serial port, the network | the debug port |
 | NUCLEO-WL33CC1 | `nucleo_wl33cc1` | the ST-LINK's serial port | the debug port |
 | Silicon Labs xG22 Explorer Kit, xG24 Pro Kit, SixG301 Explorer Kit | `efr32mg22`, `efr32mg24`, `simg301` | the J-Link's serial port | the debug port |
 | TI CC2652R LaunchPad | `cc2652` | the XDS110's serial port | the debug port |
@@ -32,12 +33,13 @@ cargo build --release --example hello --features pico
 cargo build --release --example hello --features pico2 --target thumbv8m.main-none-eabihf
 ```
 
-## Wi-Fi
+## On the network
 
 On a Pico W or a Pico 2 W, `++wifi NAME PASSWORD` over USB puts the board on a network; it is kept, sealed with a key made from the
 board's id, and joined again after a restart. The board then answers at http://NAME.local/ (`++wifi` says the name) with
 the console page, takes the same lines on TCP port 5025, and answers `++id` on UDP port 5025. From the network neither the
-network's settings nor the firmware can be changed.
+network's settings nor the firmware can be changed. A NUCLEO-H563ZI built as `nucleo_h563zi_net` does the same by its Ethernet
+cable, with an address by DHCP; `++net` says its address and the speed, or that there is no cable.
 
 A program has the same network: `net()` gives the stack for its own sockets (four at a time) and name lookups, `ip()` the
 address; both are `None` while the board is not on a network. [examples/get.rs](examples/get.rs) is a client.
@@ -58,4 +60,5 @@ started on an emulated RP2350 from its own boot ROM (USB port, commands, LED, bu
 has been tried as such yet, and the Pico 2 W's radio not at all. Of the others the NUCLEO-G071RB's, the NUCLEO-WBA55CG's and
 the nRF52 DK's programs ran on emulated chips (UART, commands, pins). Those of the boards without an Embassy library ran on an
 emulated core with stand-ins for the chip's registers, side by side with craftcore's C program for the same board: both wrote
-the same to the registers, and answered the same. The rest are built only. None of them has been on a real board yet.
+the same to the registers, and answered the same. The NUCLEO-H563ZI's
+Ethernet ran on an emulated network (DHCP, UDP, TCP, the page, mDNS, 10 and 100 Mbit/s, no cable). The rest are built only. None of them has been on a real board yet.

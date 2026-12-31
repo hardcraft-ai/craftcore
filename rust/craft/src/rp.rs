@@ -252,7 +252,7 @@ struct Board<'a> {
     bootsel: bool,
     update: Update<BootSlots<'a, PicoFlash>>,
     #[cfg(feature = "wifi")]
-    wifi: crate::net::Settings<craftcore_boot::Part<'a, PicoFlash>>,
+    wifi: crate::wifi::Settings<craftcore_boot::Part<'a, PicoFlash>>,
     #[cfg(feature = "wifi")]
     host: Str<32>,
 }
@@ -347,7 +347,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let info = Info { name, title: name, what: name, fw: FW, version };
     #[cfg(feature = "wifi")]
     let wifi = {
-        let mut wifi = crate::net::Settings::new(craftcore_boot::Part::new(&flash, LAYOUT.settings, &feed), &uid);
+        let mut wifi = crate::wifi::Settings::new(craftcore_boot::Part::new(&flash, LAYOUT.settings, &feed), &uid);
         wifi.start().await;
         wifi
     };

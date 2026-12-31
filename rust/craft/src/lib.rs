@@ -50,8 +50,12 @@ mod uart;
 mod usb;
 #[cfg(feature = "wifi")]
 mod radio;
-#[cfg(feature = "wifi")]
+#[cfg(feature = "eth")]
+mod eth;
+#[cfg(feature = "net")]
 mod net;
+#[cfg(feature = "wifi")]
+mod wifi;
 
 pub use core::cell::{Cell, RefCell};
 pub use core::fmt::Write;
@@ -71,9 +75,9 @@ pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
 pub use chip::*;
 pub use pins::{pin, Pin, Pull};
 
-#[cfg(feature = "wifi")]
+#[cfg(feature = "net")]
 pub use embassy_net;
-#[cfg(feature = "wifi")]
+#[cfg(feature = "net")]
 pub use net::{ip, net};
 
 /// Milliseconds since the start.

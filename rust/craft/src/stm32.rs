@@ -132,7 +132,7 @@ mod board {
 mod board {
     use super::{at, rcc, Config};
     /// The board's id, as the console and the IDE have it.
-    pub const BOARD: &str = "nucleo_h563zi";
+    pub const BOARD: &str = if cfg!(feature = "eth") { "nucleo_h563zi_net" } else { "nucleo_h563zi" };
     pub const FW: &str = "fw-stm32h5";
     /// The LED's pin and the level that lights it, the green one; the button's and its level while pressed, the blue one
     pub const LED: Option<(u8, bool)> = Some((at(b'B', 0), true));
@@ -141,11 +141,17 @@ mod board {
     pub const UART: (u8, u8, u8) = (at(b'D', 8), at(b'D', 9), 7);
     pub use super::{pac::USART3 as UART_PAC, peripherals::USART3 as UartPart};
     /// Not for programs: the LED, the UART and the debug port
+    #[cfg(not(feature = "eth"))]
     pub const TAKEN: &[u8] = &[at(b'B', 0), UART.0, UART.1, at(b'A', 13), at(b'A', 14)];
+    /// and the Ethernet's
+    #[cfg(feature = "eth")]
+    #[rustfmt::skip]
+    pub const TAKEN: &[u8] = &[at(b'B', 0), UART.0, UART.1, at(b'A', 13), at(b'A', 14),
+        at(b'A', 1), at(b'A', 2), at(b'A', 7), at(b'C', 1), at(b'C', 4), at(b'C', 5), at(b'B', 15), at(b'G', 11), at(b'G', 13)];
     pub const PORTS: &[u8] = b"ABCDEFGH";
     /// A pin to try things with, and the ones that measure a voltage, for a program's own texts.
     pub const A_PIN: &str = "PB8";
-    pub const ANALOG_PINS: &str = "PA0 to PA7, PB1, PC0 to PC5";
+    pub const ANALOG_PINS: &str = if cfg!(feature = "eth") { "PA0, PA3 to PA6, PB1, PC0, PC2, PC3" } else { "PA0 to PA7, PB1, PC0 to PC5" };
     analog!(ADC1: PA0 PA1 PA2 PA3 PA4 PA5 PA6 PA7 PB1 PC0 PC1 PC2 PC3 PC4 PC5);
     /// 250 MHz from a PLL on the chip's own oscillator
     pub fn clocks(config: &mut Config) {
@@ -534,6 +540,9 @@ struct Board {
     uid: [u8; 12],
     /// Asked for by `++dfu`: done once the answer has gone out
     loader: bool,
+    /// The board's name on the network
+    #[cfg(feature = "eth")]
+    host: craftcore::Str<32>,
 }
 
 impl Platform for Board {
@@ -563,6 +572,18 @@ impl Platform for Board {
         reply.text("ok, the DFU device (STM32 BOOTLOADER) comes up in a moment\n");
         self.loader = true;
         true
+    }
+    #[cfg(feature = "eth")]
+    async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
+        if craftcore::is_cmd(line, "net").is_none() {
+            return false;
+        }
+        crate::eth::status(reply, self.host.as_str());
+        true
+    }
+    #[cfg(feature = "eth")]
+    fn help(&self) -> &str {
+        "++net (the network's state)  "
     }
     #[cfg(feature = "usb")]
     fn help(&self) -> &str {
@@ -618,7 +639,13 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     }
 
     let info = Info { name, title: name, what: name, fw: FW, version: version_text(version) };
-    let board = Board { dog, uid: embassy_stm32::uid::uid(), loader: false };
+    let board = Board {
+        dog,
+        uid: embassy_stm32::uid::uid(),
+        loader: false,
+        #[cfg(feature = "eth")]
+        host: craftcore::Str::new(),
+    };
     let mut craft = Craft::new(info, board, device);
     #[cfg(feature = "usb")]
     {
@@ -630,6 +657,31 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     #[cfg(feature = "uart")]
     {
         uart_start();
+        #[cfg(feature = "eth")]
+        let (host, id) = {
+            use core::fmt::Write as _;
+            let (mut host, mut id) = (craftcore::Str::<32>::new(), craftcore::Str::<96>::new());
+            let _ = host.write_str(craft.name());
+            let _ = craft.id_line(&mut id);
+            craft.platform.host = host;
+            (host, id)
+        };
+        #[cfg(feature = "eth")]
+        let app = {
+            let parts = crate::eth::Parts {
+                eth: p.ETH,
+                station: p.ETH_SMA,
+                random: p.RNG,
+                clock: p.PA1,
+                mdio: p.PA2,
+                mdc: p.PC1,
+                carrier: p.PA7,
+                received: (p.PC4, p.PC5),
+                sent: (p.PG13, p.PB15),
+                sending: p.PG11,
+            };
+            embassy_futures::join::join(app, crate::eth::run(parts, embassy_stm32::uid::uid(), host.as_str(), id.as_str()))
+        };
         crate::uart::run(&mut craft, app).await;
     }
 }
