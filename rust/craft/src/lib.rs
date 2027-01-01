@@ -56,6 +56,8 @@ mod radio;
 mod eth;
 #[cfg(feature = "net")]
 mod net;
+#[cfg(feature = "ble")]
+mod ble;
 #[cfg(feature = "wifi")]
 mod wifi;
 

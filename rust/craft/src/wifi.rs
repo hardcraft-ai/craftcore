@@ -5,6 +5,8 @@
 //! The tasks are those of rust/hello-pico-w, as plain futures.
 use core::cell::Cell;
 use core::fmt::Write as _;
+#[cfg(feature = "ble")]
+use core::{sync::atomic::AtomicBool, task::Poll};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use craftcore::{Reply, Str};
@@ -33,6 +35,9 @@ pub(crate) trait Radio {
     /// Joins a network; an empty password is for one that has none. Says how it went wrong
     async fn join(&mut self, name: &str, password: &str) -> Result<(), Link>;
     async fn leave(&mut self);
+    /// Bluetooth is about to be on the same radio: what keeps it from its turns is given up. Or it has gone
+    #[cfg(feature = "ble")]
+    fn share(&mut self, _with: bool) {}
     /// For a board whose LED is on the radio chip
     async fn led(&mut self, _on: bool) {}
 }
@@ -80,8 +85,9 @@ pub(crate) fn notice(out: &mut impl core::fmt::Write, name: &str) -> bool {
         // one trouble is enough until the board has been on the network
         _ if !matches!(told, Link::Off | Link::Up(_)) => false,
         Link::NoAddress => crate::ms().wrapping_sub(JOINED.load(Ordering::Relaxed)) > 10_000,
-        Link::NoRadio | Link::WrongPassword | Link::Failed(LINK_LOST) => true,
-        Link::NotFound | Link::Failed(_) => TRIES.load(Ordering::Relaxed) >= 2,
+        Link::NoRadio | Link::Failed(LINK_LOST) => true,
+        // a right password is refused now and then too, when the router still has the board from before its restart
+        Link::WrongPassword | Link::NotFound | Link::Failed(_) => TRIES.load(Ordering::Relaxed) >= 2,
     };
     if tell {
         TOLD.lock(|t| t.set(now));
@@ -89,6 +95,17 @@ pub(crate) fn notice(out: &mut impl core::fmt::Write, name: &str) -> bool {
         let _ = out.write_str("\n");
     }
     tell
+}
+
+/// The radio has been told that Bluetooth is on it too
+#[cfg(feature = "ble")]
+static SHARED: AtomicBool = AtomicBool::new(false);
+
+/// Waits until the Wi-Fi has made room for Bluetooth, if it is there
+#[cfg(feature = "ble")]
+#[allow(dead_code)] // a Pico W's radio shares itself
+pub(crate) async fn shared(there: impl Fn() -> bool) {
+    core::future::poll_fn(|_| if !there() || SHARED.load(Ordering::Relaxed) { Poll::Ready(()) } else { Poll::Pending }).await
 }
 
 fn link() -> Link {
@@ -130,6 +147,8 @@ impl<F: NorFlash> Settings<F> {
     /// Joins the network that was kept, if one was
     pub async fn start(&mut self) {
         let Some(store) = self.store.as_mut() else { return };
+        #[cfg(feature = "ble")]
+        crate::ble::switch(matches!(store.get_u32("ble").await, Ok(Some(1))));
         if let Ok(Some(kept)) = store.get_sealed(&self.seal, "wifi").await {
             if let Some(n) = network_from(kept) {
                 join(n);
@@ -147,6 +166,36 @@ impl<F: NorFlash> Settings<F> {
             }
             done => done,
         }
+    }
+
+    /// `++ble [on | off]`; `name` is the board's in the air
+    #[cfg(feature = "ble")]
+    pub async fn ble(&mut self, a: Option<&str>, name: &str, reply: &mut Reply<'_>) {
+        if let Some(a) = a {
+            let on = a == "on";
+            if !on && a != "off" {
+                return reply.text("error: ++ble [on | off]\n");
+            }
+            if !reply.trusted() {
+                return crate::ble::refuse(reply, "its setting");
+            }
+            let kept = match self.store.as_mut() {
+                Some(store) => match store.set_u32("ble", on as u32).await {
+                    Err(Fault::Flash) => match store.erase().await {
+                        Ok(()) => store.set_u32("ble", on as u32).await,
+                        bad => bad,
+                    },
+                    done => done,
+                },
+                None => Err(Fault::Area),
+            };
+            if let Err(why) = kept {
+                let _ = writeln!(reply, "error: could not store the setting ({why:?})");
+                return;
+            }
+            crate::ble::switch(on);
+        }
+        let _ = crate::ble::status(reply, name);
     }
 
     async fn write(&mut self, n: &Network) -> Result<(), Fault> {
@@ -167,6 +216,9 @@ impl<F: NorFlash> Settings<F> {
     pub async fn command(&mut self, a: Option<&str>, host: &str, reply: &mut Reply<'_>) {
         if let Some(a) = a {
             if !reply.trusted() {
+                #[cfg(feature = "ble")]
+                crate::ble::refuse(reply, "the network's settings");
+                #[cfg(not(feature = "ble"))]
                 reply.text("error: Wi-Fi settings can only be changed over USB\n");
                 return;
             }
@@ -232,7 +284,7 @@ fn network_from(kept: &[u8]) -> Option<Network> {
 }
 
 /// How the Wi-Fi link is, in one line without its end: `++wifi`'s answer
-fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result {
+pub(crate) fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result {
     let ssid = SSID.lock(|s| s.get());
     match link() {
         Link::Off => write!(out, "wifi off"),
@@ -279,6 +331,11 @@ async fn wifi_task(mut radio: impl Radio, stack: Stack<'static>, led: impl Fn() 
     // when the last join ended: the network stack sees the link up a moment after it, not at once
     let mut joined_at = Instant::now();
     loop {
+        #[cfg(feature = "ble")]
+        if crate::ble::active() != SHARED.load(Ordering::Relaxed) {
+            radio.share(crate::ble::active());
+            SHARED.store(crate::ble::active(), Ordering::Relaxed);
+        }
         if again {
             again = false;
             if joined {
@@ -308,7 +365,7 @@ async fn wifi_task(mut radio: impl Radio, stack: Stack<'static>, led: impl Fn() 
                             set_link(Link::NoAddress);
                         }
                         Err(why) => {
-                            let wrong = why == Link::WrongPassword;
+                            let wrong = why == Link::WrongPassword && TRIES.load(Ordering::Relaxed) >= 2;
                             set_link(why);
                             retry_at = Instant::now() + if wrong { Duration::from_secs(10) } else { retry_after() };
                         }

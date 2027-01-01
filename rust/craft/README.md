@@ -39,7 +39,7 @@ The ESP boards are on [esp-hal](https://github.com/esp-rs/esp-hal), behind ESP-I
 [fw-esp32](../../fw-esp32): `++fw` puts a program in C in the place of one in Rust, and the other way round, and one that is not
 confirmed goes back. They are built with Espressif's Rust, by [tools/webrustc/bundle.py](../../tools/webrustc/bundle.py), which has the linker's
 options. An ESP32 has no thermometer. Their Wi-Fi is [esp-radio](https://crates.io/crates/esp-radio), whose threads and memory (88 kB of RAM) are
-there only once the board has a network to join. Bluetooth is in C only so far.
+there only once the board has a network to join or Bluetooth is on.
 
 ## On the network
 
@@ -49,6 +49,11 @@ board tells the address and the name on the console once it has them, and `++wif
 page, takes the same lines on TCP port 5025, and answers `++id` on UDP port 5025. From the network neither the network's
 settings nor the firmware can be changed. A NUCLEO-H563ZI built as `nucleo_h563zi_net` does the same by its Ethernet
 cable, with an address by DHCP; `++net` says its address and the speed, or that there is no cable.
+
+On an ESP board `++ble on` puts the same lines on Bluetooth LE, by the service that the C craftcore has, for the console and
+for a phone; it is off until then, and kept as it is set. `++ble` says how it is. A computer connects without pairing; what only
+USB may do (settings, `++fw`) is refused until the link is paired, which the board then asks for. The two share one radio: with
+Bluetooth on, a page takes 0.6 to 1 s instead of 0.2 s, and `++ble off` gives the radio and the memory back.
 
 A program has the same network: `net()` gives the stack for its own sockets (four at a time) and name lookups, `ip()` the
 address; both are `None` while the board is not on a network. [examples/get.rs](examples/get.rs) is a client.

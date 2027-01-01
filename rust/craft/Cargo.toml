@@ -46,7 +46,7 @@ nrf = ["embassy-time/generic-queue-32", "dep:embassy-nrf", "cortex-m/critical-se
 stm32 = ["dep:embassy-stm32", "cortex-m/critical-section-single-core"]
 bare = ["uart", "dep:embassy-time-driver", "cortex-m/critical-section-single-core", "cortex-m-rt/device", "cortex-m-rt/set-vtor"]
 sam = ["bare"]
-esp = ["wifi", "dep:esp-hal", "dep:esp-bootloader-esp-idf", "dep:esp-alloc", "dep:esp-rtos", "dep:esp-radio", "dep:embassy-time-driver", "dep:nb"]
+esp = ["wifi", "ble", "dep:esp-hal", "dep:esp-bootloader-esp-idf", "dep:esp-alloc", "dep:esp-rtos", "dep:esp-radio", "dep:embassy-time-driver", "dep:nb"]
 efr32 = ["bare"]
 # timers at a time: an STM32F042 has 6 kB of RAM in all
 tiny = ["embassy-time/generic-queue-8"]
@@ -54,6 +54,8 @@ tiny = ["embassy-time/generic-queue-8"]
 usb = ["dep:embassy-usb"]
 uart = []
 wifi = ["net", "dep:craftcore-store", "dep:embedded-storage"]
+# the line protocol on Bluetooth LE, beside the Wi-Fi
+ble = ["wifi", "dep:trouble-host", "dep:bt-hci-transport", "dep:heapless", "dep:static_cell"]
 # the radio chip of a Pico W and a Pico 2 W, which the LED is on too
 cyw43 = ["wifi", "dep:cyw43"]
 # an STM32's Ethernet
@@ -77,7 +79,12 @@ esp-bootloader-esp-idf = { version = "0.7", default-features = false, optional =
 # Wi-Fi: Espressif's radio library, and the threads it runs in. They start when there is a network to join
 esp-alloc = { version = "0.12", optional = true }
 esp-rtos = { version = "0.5", features = ["esp-radio", "esp-alloc"], optional = true }
-esp-radio = { version = "=1.0.0-rc.0", features = ["wifi", "unstable"], optional = true }
+esp-radio = { version = "=1.0.0-rc.0", features = ["wifi", "ble", "coex", "unstable"], optional = true }
+# The Bluetooth host, over the radio's HCI. Its attribute table is made by macros, in craft only: a program needs none
+trouble-host = { version = "0.8", default-features = false, features = ["peripheral", "gatt", "derive", "security", "default-packet-pool"], optional = true }
+bt-hci-transport = { version = "0.1", optional = true }
+heapless = { version = "0.9", optional = true }
+static_cell = { version = "2", optional = true }
 nb = { version = "1", optional = true }
 critical-section = "1"
 cyw43 = { version = "0.7", optional = true }
