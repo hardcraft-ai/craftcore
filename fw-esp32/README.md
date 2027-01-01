@@ -42,8 +42,13 @@ runs on trial until `++fw confirm`; a restart before that, or five minutes, brin
 
 `update.py PORT NEW.fw --from OLD.fw` sends only what differs from the program that runs, and the console does so by itself
 for a program it has written before. hello with a small change for the Maker ESP32 is 11 kB instead of 925 kB, which at
-115200 baud is what takes the time. Built, and the sender and the decoder tested against the Pico's receiver in memory
-(`tests/delta.mjs`); not yet tried on a board.
+115200 baud is what takes the time.
+
+On the Maker ESP32 that change took 13 s instead of 137 s over USB, from `update.py` and from the console's own sender, and
+32 s over Bluetooth LE, where the whole image would take some 12 minutes (reckoned from its first 15 s). What is left is
+mostly the flash being erased and written. Also tried there: a board from before differences gets the whole image, an unconfirmed
+program gives way to the previous one, three damaged differences were refused, and after a reset in the middle of one the
+program that ran runs on.
 
 ## Why it started
 
