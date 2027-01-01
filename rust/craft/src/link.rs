@@ -33,6 +33,14 @@ impl Sink for Out {
     }
 }
 
+#[cfg(feature = "net")]
+impl core::fmt::Write for Out {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.out(s.as_bytes());
+        Ok(())
+    }
+}
+
 /// Runs a future to its end, asleep while it waits. Every interrupt wakes the core (it sets the event that `wfe` waits
 /// for), and so does a waker called from the program itself. The chips of `bare` and `esp` stay awake: not all their clocks would.
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
@@ -123,7 +131,7 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
     let mut bytes = [0u8; 64];
     let mut going = false;
     #[cfg(feature = "net")]
-    let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
+    let (mut links, mut link_bytes, mut teller) = (crate::net::Links::new(), [0u8; 128], crate::net::Teller::new());
     loop {
         #[cfg(feature = "net")]
         let network = crate::net::read(&mut link_bytes);
@@ -136,6 +144,8 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
         }
         match select3(link.next(&mut bytes), Timer::after_millis(500), network).await {
             Either3::First(Event::Bytes(n)) => {
+                #[cfg(feature = "net")]
+                teller.heard();
                 for &c in &bytes[..n] {
                     craft.feed(&mut input, c, &mut out).await;
                 }
@@ -143,6 +153,9 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
             Either3::First(Event::Gone) => Timer::after_millis(100).await,
             Either3::First(Event::Garbled) => input = Input::new(true),
             Either3::First(Event::Loader) => craft.platform.loader(),
+            #[cfg(feature = "net")]
+            Either3::Second(()) => teller.tell(&mut out, craft.name()),
+            #[cfg(not(feature = "net"))]
             Either3::Second(()) => {}
             #[cfg(feature = "net")]
             Either3::Third((from, n)) => {

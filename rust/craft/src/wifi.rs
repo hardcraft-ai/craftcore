@@ -64,6 +64,33 @@ static TRIES: AtomicU32 = AtomicU32::new(0);
 /// The network's name, for `++wifi`
 static SSID: Mutex<M, Cell<Str<32>>> = Mutex::new(Cell::new(Str::new()));
 
+/// What the console was last told of the link without its asking, `Off` for nothing yet
+static TOLD: Mutex<M, Cell<Link>> = Mutex::new(Cell::new(Link::Off));
+/// When the last join succeeded, by crate::ms()
+static JOINED: AtomicU32 = AtomicU32::new(0);
+
+/// How a join went, to be told once without anyone asking: the address when there is one, or what went wrong. The tries
+/// after the first trouble are not told of one by one, and a first try that fails is not trouble yet: the next goes
+/// through as a rule. Writes the line, and says whether there was one
+pub(crate) fn notice(out: &mut impl core::fmt::Write, name: &str) -> bool {
+    let (now, told) = (link(), TOLD.lock(|t| t.get()));
+    let tell = match now {
+        Link::Up(_) => told != now,
+        Link::Off | Link::Joining => false,
+        // one trouble is enough until the board has been on the network
+        _ if !matches!(told, Link::Off | Link::Up(_)) => false,
+        Link::NoAddress => crate::ms().wrapping_sub(JOINED.load(Ordering::Relaxed)) > 10_000,
+        Link::NoRadio | Link::WrongPassword | Link::Failed(LINK_LOST) => true,
+        Link::NotFound | Link::Failed(_) => TRIES.load(Ordering::Relaxed) >= 2,
+    };
+    if tell {
+        TOLD.lock(|t| t.set(now));
+        let _ = wifi_status(out, name);
+        let _ = out.write_str("\n");
+    }
+    tell
+}
+
 fn link() -> Link {
     LINK.lock(|l| l.get())
 }
@@ -151,12 +178,22 @@ impl<F: NorFlash> Settings<F> {
             join(n);
         }
         let _ = wifi_status(reply, host);
-        let _ = writeln!(reply);
+        let _ = match link() {
+            Link::Joining if reply.trusted() => writeln!(reply, ", the result comes here in a moment"),
+            l => {
+                // the answer has told it
+                if matches!(l, Link::Up(_)) && reply.trusted() {
+                    TOLD.lock(|t| t.set(l));
+                }
+                writeln!(reply)
+            }
+        };
     }
 }
 
 fn join(n: Network) {
     TRIES.store(0, Ordering::Relaxed);
+    TOLD.lock(|t| t.set(Link::Off));
     SSID.lock(|s| s.set(n.ssid));
     set_link(if n.ssid.is_empty() { Link::Off } else { Link::Joining });
     NETWORK.signal(n);
@@ -267,6 +304,7 @@ async fn wifi_task(mut radio: impl Radio, stack: Stack<'static>, led: impl Fn() 
                     match result {
                         Ok(()) => {
                             joined = true;
+                            JOINED.store(crate::ms(), Ordering::Relaxed);
                             set_link(Link::NoAddress);
                         }
                         Err(why) => {

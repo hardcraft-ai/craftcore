@@ -2,13 +2,12 @@
 //! The Ethernet of a NUCLEO-H563ZI: embassy-stm32's driver, with a PHY of craft's own beside it, which goes by the speed that
 //! was agreed on and does without a PHY that does not answer. An address comes by DHCP; what the board does on the network is
 //! net.rs's.
-use core::fmt::Write as _;
+use core::fmt::Write;
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
-use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use core::sync::atomic::{AtomicU32, AtomicU8, Ordering::Relaxed};
 use core::task::Context;
 
-use craftcore::Reply;
 use embassy_futures::join::join3;
 use embassy_net::StackResources;
 use embassy_stm32::eth::{self, Ethernet, PacketQueue, Phy, Sma, StationManagement};
@@ -129,8 +128,20 @@ pub async fn run(p: Parts, uid: [u8; 12], name: &str, id: &str) {
     join3(runner.run(), address, crate::net::run(stack, name, id)).await;
 }
 
+/// The address, when there is a new one, and that it is gone, to be told once without anyone asking. Writes the line, and
+/// says whether there was one
+pub(crate) fn notice(out: &mut impl Write, name: &str) -> bool {
+    static TOLD: AtomicU32 = AtomicU32::new(0);
+    let now = crate::net::ip().map_or(0, u32::from_be_bytes);
+    let tell = TOLD.swap(now, Relaxed) != now;
+    if tell {
+        status(out, name);
+    }
+    tell
+}
+
 /// `++net`: the address, the port, the name and the speed agreed on, or what is missing
-pub(crate) fn status(reply: &mut Reply<'_>, name: &str) {
+pub(crate) fn status(reply: &mut impl Write, name: &str) {
     let link = LINK.load(Relaxed);
     let speed = if link & FAST != 0 { 100 } else { 10 };
     let _ = match (link & PHY != 0, link & UP != 0, crate::net::ip()) {

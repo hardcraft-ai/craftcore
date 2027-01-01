@@ -102,6 +102,28 @@ impl Links {
     }
 }
 
+/// Tells the console how joining the network went, once the line has been quiet for a second: not between a command and
+/// its answer, nor in the middle of an update
+pub struct Teller(u32);
+
+impl Teller {
+    pub const fn new() -> Self {
+        Self(0)
+    }
+    /// Something came from the computer
+    pub fn heard(&mut self) {
+        self.0 = crate::ms();
+    }
+    pub fn tell(&self, out: &mut impl core::fmt::Write, name: &str) {
+        if crate::ms().wrapping_sub(self.0) > 1000 {
+            #[cfg(feature = "wifi")]
+            crate::wifi::notice(out, name);
+            #[cfg(feature = "eth")]
+            crate::eth::notice(out, name);
+        }
+    }
+}
+
 /// Bytes from one of the links
 pub async fn read(buf: &mut [u8; 128]) -> (From, usize) {
     let mut ws = [0u8; 128];
