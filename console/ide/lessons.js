@@ -84,7 +84,7 @@ export const lessonsFor = (...boards) => LESSONS.filter((l) => boards.some((b) =
 // A lesson's text, for one board
 export const said = (text, board) => text.replace('{button}', has(board).button || 'user')
   .replace('{join}', has(board).cable ? 'put a network cable from your router into the board' : 'send ++wifi NAME PASSWORD of your own network. The board keeps it')
-  .replace('{online}', has(board).cable ? 'Put a network cable from your router into the board; ++net says when it has an address.' : 'Send ++wifi NAME PASSWORD on the line below, with your own network\'s name and password.');
+  .replace('{online}', has(board).cable ? 'Put a network cable from your router into the board; the board tells its address here when it has one.' : 'Send ++wifi NAME PASSWORD on the line below, with your own network\'s name and password; the board tells its address here when it has one.');
 
 // The start made into a right answer
 export function solve(lesson, text) {

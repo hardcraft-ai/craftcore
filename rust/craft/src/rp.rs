@@ -393,7 +393,7 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
         let mut out = Out { buf: [0; OUT], len: 0 };
         let mut bytes = [0u8; PACKET];
         #[cfg(feature = "wifi")]
-        let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
+        let (mut links, mut link_bytes, mut teller) = (crate::net::Links::new(), [0u8; 128], crate::net::Teller::new());
         loop {
             feed();
             if !going.get() && Instant::now().as_ticks() >= GOING.as_ticks() {
@@ -416,12 +416,17 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
             let network = core::future::pending::<()>();
             match select4(packet, Timer::after_millis(500), control.control_changed(), network).await {
                 Either4::First(Ok(n)) => {
+                    #[cfg(feature = "wifi")]
+                    teller.heard();
                     for &c in &bytes[..n] {
                         craft.feed(&mut input, c, &mut out).await;
                     }
                 }
                 // the computer has let go of it
                 Either4::First(Err(_)) => Timer::after_millis(100).await,
+                // it waits for a computer that listens
+                #[cfg(feature = "wifi")]
+                Either4::Second(()) if tx.dtr() => teller.tell(&mut out, craft.name()),
                 Either4::Second(()) => {}
                 Either4::Third(()) => {
                     if rx.line_coding().data_rate() == BOOTSEL_BAUD {

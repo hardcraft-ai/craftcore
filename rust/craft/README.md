@@ -43,10 +43,11 @@ there only once the board has a network to join. Bluetooth is in C only so far.
 
 ## On the network
 
-On a Pico W, a Pico 2 W or an ESP board, `++wifi NAME PASSWORD` over USB puts the board on a network; it is kept, sealed with a key made from the
-board's id, and joined again after a restart. The board then answers at http://NAME.local/ (`++wifi` says the name) with
-the console page, takes the same lines on TCP port 5025, and answers `++id` on UDP port 5025. From the network neither the
-network's settings nor the firmware can be changed. A NUCLEO-H563ZI built as `nucleo_h563zi_net` does the same by its Ethernet
+On a Pico W, a Pico 2 W or an ESP board, `++wifi NAME PASSWORD` over USB puts the board on a network; it is kept, sealed
+with a key made from the board's id, and joined again after a restart. The board then answers at http://NAME.local/ (the
+board tells the address and the name on the console once it has them, and `++wifi` says them again) with the console
+page, takes the same lines on TCP port 5025, and answers `++id` on UDP port 5025. From the network neither the network's
+settings nor the firmware can be changed. A NUCLEO-H563ZI built as `nucleo_h563zi_net` does the same by its Ethernet
 cable, with an address by DHCP; `++net` says its address and the speed, or that there is no cable.
 
 A program has the same network: `net()` gives the stack for its own sockets (four at a time) and name lookups, `ip()` the
