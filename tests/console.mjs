@@ -179,3 +179,11 @@ await test('every board of the IDE is known by a port and by a program', async (
 });
 
 console.log(`${n} tests passed`);
+
+// ide.hardcraft.ai serves the IDE's page at its root and console/ beside it, so the page asks for its files through '../'
+{
+  const page = (await import('node:fs')).readFileSync(new URL('../console/ide/index.html', import.meta.url), 'utf8');
+  const near = [...page.matchAll(/(?:from|import\()\s*['"](\.\/[^'"]+)['"]/g)].map((m) => m[1]);
+  if (near.length) throw new Error('the IDE imports next to itself, which its own address does not serve: ' + near.join(', '));
+  console.log('the IDE\'s imports work at its own address too');
+}
