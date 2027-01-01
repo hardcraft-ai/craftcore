@@ -78,6 +78,7 @@ def environment(rustc, library):
     env["CARGO_PROFILE_RELEASE_STRIP"] = "false"   # a compiler built from source has no rust-objcopy beside it
     # esp-hal stops an ESP32 older than revision 3 at its start. C runs on them, and so does this: one core, no PSRAM
     env["ESP_HAL_CONFIG_MIN_CHIP_REVISION"] = "0"
+    env["ESP_RADIO_CONFIG_WIFI_SOFTAP_SUPPORT"] = "false"   # 30 kB of a program: a board joins networks, and makes none
     return env
 
 
@@ -128,7 +129,7 @@ def files_of(board):
     target, esp, files, main = BOARDS[board]["target"], BOARDS[board]["esp"], {}, None
     env = ENV[esp]
     lib = f"/sysroot/lib/rustlib/{target}/lib/"
-    run = subprocess.run(["cargo", "build", "--release", "--locked", "--lib", "-Zbuild-std=core", "--target", target, "--features", board, "--message-format=json"],
+    run = subprocess.run(["cargo", "build", "--release", "--locked", "--lib", "-Zbuild-std=core,alloc" if esp else "-Zbuild-std=core", "--target", target, "--features", board, "--message-format=json"],
                          cwd=CRAFT, env=env, stdout=subprocess.PIPE, text=True)
     if run.returncode:
         sys.exit(run.returncode)

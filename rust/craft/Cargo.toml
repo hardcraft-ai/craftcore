@@ -12,9 +12,9 @@ publish = false
 # The board, one of them
 pico = ["rp2040"]
 tiny2040 = ["rp2040"]
-pico_w = ["rp2040", "wifi"]
+pico_w = ["rp2040", "cyw43"]
 pico2 = ["rp2350"]
-pico2_w = ["rp2350", "wifi"]
+pico2_w = ["rp2350", "cyw43"]
 xiao_nrf52840 = ["nrf", "embassy-nrf/nrf52840", "usb"]
 nrf52dk = ["nrf", "embassy-nrf/nrf52832", "uart"]
 stm32f042 = ["stm32", "tiny", "embassy-stm32/stm32f042k6", "usb"]
@@ -34,10 +34,10 @@ efr32mg22 = ["efr32"]
 efr32mg24 = ["efr32"]
 simg301 = ["efr32"]
 cc2652 = ["bare"]
-feather_esp32s3 = ["esp", "esp-hal/esp32s3", "esp-bootloader-esp-idf/esp32s3"]
-maker_esp32 = ["esp", "esp-hal/esp32", "esp-bootloader-esp-idf/esp32"]
-xiao_esp32c3 = ["esp", "esp-hal/esp32c3", "esp-bootloader-esp-idf/esp32c3"]
-xiao_esp32c6 = ["esp", "esp-hal/esp32c6", "esp-bootloader-esp-idf/esp32c6"]
+feather_esp32s3 = ["esp", "esp-hal/esp32s3", "esp-bootloader-esp-idf/esp32s3", "esp-alloc/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3"]
+maker_esp32 = ["esp", "esp-hal/esp32", "esp-bootloader-esp-idf/esp32", "esp-alloc/esp32", "esp-rtos/esp32", "esp-radio/esp32"]
+xiao_esp32c3 = ["esp", "esp-hal/esp32c3", "esp-bootloader-esp-idf/esp32c3", "esp-alloc/esp32c3", "esp-rtos/esp32c3", "esp-radio/esp32c3"]
+xiao_esp32c6 = ["esp", "esp-hal/esp32c6", "esp-bootloader-esp-idf/esp32c6", "esp-alloc/esp32c6", "esp-rtos/esp32c6", "esp-radio/esp32c6"]
 # What a board brings with it: its chip
 rp2040 = ["rp", "embassy-rp/rp2040", "embassy-rp/boot2-none", "embassy-rp/rom-v2-intrinsics"]
 rp2350 = ["rp", "embassy-rp/rp235xa", "embassy-rp/imagedef-none"]
@@ -46,15 +46,16 @@ nrf = ["embassy-time/generic-queue-32", "dep:embassy-nrf", "cortex-m/critical-se
 stm32 = ["dep:embassy-stm32", "cortex-m/critical-section-single-core"]
 bare = ["uart", "dep:embassy-time-driver", "cortex-m/critical-section-single-core", "cortex-m-rt/device", "cortex-m-rt/set-vtor"]
 sam = ["bare"]
-esp = ["dep:esp-hal", "dep:esp-bootloader-esp-idf", "dep:embassy-time-driver", "dep:nb"]
+esp = ["wifi", "dep:esp-hal", "dep:esp-bootloader-esp-idf", "dep:esp-alloc", "dep:esp-rtos", "dep:esp-radio", "dep:embassy-time-driver", "dep:nb"]
 efr32 = ["bare"]
 # timers at a time: an STM32F042 has 6 kB of RAM in all
 tiny = ["embassy-time/generic-queue-8"]
 # the link that the line protocol goes on: the chip's own USB port, or a UART to the serial port of the board's debugger
 usb = ["dep:embassy-usb"]
 uart = []
-# and on a Pico W and a Pico 2 W the radio chip, which the LED is on too: its driver, and Wi-Fi
-wifi = ["net", "dep:cyw43", "dep:craftcore-store", "dep:embedded-storage"]
+wifi = ["net", "dep:craftcore-store", "dep:embedded-storage"]
+# the radio chip of a Pico W and a Pico 2 W, which the LED is on too
+cyw43 = ["wifi", "dep:cyw43"]
 # an STM32's Ethernet
 eth = ["net"]
 net = ["dep:embassy-net", "dep:embassy-sync"]
@@ -73,6 +74,10 @@ embassy-time-driver = { version = "0.2", optional = true }
 embassy-futures = "0.1"
 esp-hal = { version = "1.3", default-features = false, features = ["rt", "unstable", "float-save-restore"], optional = true }
 esp-bootloader-esp-idf = { version = "0.7", default-features = false, optional = true }
+# Wi-Fi: Espressif's radio library, and the threads it runs in. They start when there is a network to join
+esp-alloc = { version = "0.12", optional = true }
+esp-rtos = { version = "0.5", features = ["esp-radio", "esp-alloc"], optional = true }
+esp-radio = { version = "=1.0.0-rc.0", features = ["wifi", "unstable"], optional = true }
 nb = { version = "1", optional = true }
 critical-section = "1"
 cyw43 = { version = "0.7", optional = true }

@@ -50,6 +50,7 @@ mod uart;
 #[cfg(feature = "usb")]
 mod usb;
 #[cfg(feature = "wifi")]
+#[cfg_attr(feature = "esp", path = "esp_radio.rs")]
 mod radio;
 #[cfg(feature = "eth")]
 mod eth;

@@ -38,11 +38,12 @@ cargo build --release --example hello --features pico2 --target thumbv8m.main-no
 The ESP boards are on [esp-hal](https://github.com/esp-rs/esp-hal), behind ESP-IDF's bootloader and with the partitions of
 [fw-esp32](../../fw-esp32): `++fw` puts a program in C in the place of one in Rust, and the other way round, and one that is not
 confirmed goes back. They are built with Espressif's Rust, by [tools/webrustc/bundle.py](../../tools/webrustc/bundle.py), which has the linker's
-options. An ESP32 has no thermometer. Their Wi-Fi and Bluetooth are in C only so far.
+options. An ESP32 has no thermometer. Their Wi-Fi is [esp-radio](https://crates.io/crates/esp-radio), whose threads and memory (88 kB of RAM) are
+there only once the board has a network to join. Bluetooth is in C only so far.
 
 ## On the network
 
-On a Pico W or a Pico 2 W, `++wifi NAME PASSWORD` over USB puts the board on a network; it is kept, sealed with a key made from the
+On a Pico W, a Pico 2 W or an ESP board, `++wifi NAME PASSWORD` over USB puts the board on a network; it is kept, sealed with a key made from the
 board's id, and joined again after a restart. The board then answers at http://NAME.local/ (`++wifi` says the name) with
 the console page, takes the same lines on TCP port 5025, and answers `++id` on UDP port 5025. From the network neither the
 network's settings nor the firmware can be changed. A NUCLEO-H563ZI built as `nucleo_h563zi_net` does the same by its Ethernet
@@ -70,4 +71,6 @@ emulated core with stand-ins for the chip's registers, side by side with craftco
 the same to the registers, and answered the same. The NUCLEO-H563ZI's
 Ethernet ran on an emulated network (DHCP, UDP, TCP, the page, mDNS, 10 and 100 Mbit/s, no cable). The rest are built only. The ESP
 boards' programs ran on Espressif's QEMU, behind ESP-IDF's bootloader and with their lines over UART0: the commands, and on all but the
-C6 (whose emulated flash reads back wrong) an update, its confirmation and its going back. None of them has been on a real board yet.
+C6 (whose emulated flash reads back wrong) an update, its confirmation and its going back. None of them has been on a real board yet, and their Wi-Fi has
+not joined a network: the emulator has no radio. There it was seen that the network is kept over a restart, and that a radio which stops
+the program at its start leaves the board answering after the next one (`++wifi` says so).

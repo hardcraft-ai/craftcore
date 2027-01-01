@@ -4,6 +4,8 @@
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 
+use cyw43::{JoinError, JoinOptions};
+
 use embassy_futures::join::join;
 use embassy_net::StackResources;
 use embassy_rp::clocks::RoscRng;
@@ -11,6 +13,8 @@ use embassy_rp::gpio::{Level, Output};
 use embassy_rp::peripherals::{DMA_CH0, PIN_23, PIN_24, PIN_25, PIN_29, PIO0};
 use embassy_rp::pio::{self, Pio};
 use embassy_rp::{bind_interrupts, dma, Peri};
+
+use crate::wifi::Link;
 
 #[path = "../../hello-pico-w/src/radio_spi.rs"]
 mod radio_spi;
@@ -23,6 +27,26 @@ bind_interrupts!(struct Irqs {
 /// What the system clock is divided by for the radio's bus: 31 MHz of 125, and 25 MHz of an RP2350's 150. With 2 there
 /// too the bus is too fast for a Pico 2 W, as Embassy's own examples have found
 const DIVIDER: u8 = if cfg!(feature = "rp2350") { 3 } else { 2 };
+
+impl crate::wifi::Radio for cyw43::Control<'_> {
+    async fn join(&mut self, name: &str, password: &str) -> Result<(), Link> {
+        let options = if password.is_empty() { JoinOptions::new_open() } else { JoinOptions::new(password.as_bytes()) };
+        cyw43::Control::join(self, name, options).await.map_err(|e| match e {
+            JoinError::NetworkNotFound => Link::NotFound,
+            JoinError::AuthenticationFailure => Link::WrongPassword,
+            JoinError::JoinFailure(status) => Link::Failed(status),
+        })?;
+        // the radio passes multicast frames up only for addresses it is told: mDNS's group
+        let _ = self.add_multicast_address([0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb]).await;
+        Ok(())
+    }
+    async fn leave(&mut self) {
+        cyw43::Control::leave(self).await;
+    }
+    async fn led(&mut self, on: bool) {
+        self.gpio_set(0, on).await;
+    }
+}
 
 /// What the radio takes of the chip
 pub struct Parts {

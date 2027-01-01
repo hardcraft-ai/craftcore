@@ -3,13 +3,15 @@
 //! The program lies in one of the two places that craftcore's C program for the same board has (fw-esp32/partitions.csv),
 //! behind ESP-IDF's bootloader: a board changes from one language to the other with `++fw`.
 use core::cell::RefCell;
+use core::fmt::Write as _;
 use core::future::{poll_fn, Future};
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use core::task::{Poll, Waker};
 
 use craftcore::fw::{Fault, Slot, Slots, State, Update, BLOCK};
 use craftcore::{Craft, Device, Info, Platform, Reply, Str};
-use embassy_futures::join::join;
+use embassy_futures::join::join3;
+use embedded_storage::nor_flash::{ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash};
 use esp_hal::analog::adc::{Adc, AdcConfig, Attenuation};
 use esp_hal::flash::{self, Flash};
 use esp_hal::gpio::{AnyPin, Flex, InputConfig, OutputConfig, Pull};
@@ -270,7 +272,7 @@ fn check(number: u32) -> u32 {
 }
 
 struct Places<'a> {
-    flash: Flash<'static, Blocking>,
+    flash: &'a RefCell<Flash<'static, Blocking>>,
     running: usize,
     feed: &'a dyn Fn(),
 }
@@ -278,7 +280,7 @@ struct Places<'a> {
 impl Places<'_> {
     fn note(&mut self, i: usize) -> Option<Note> {
         let mut w = [0u32; 8];
-        self.flash.read(NOTES + i as u32 * SECTOR, &mut w).ok()?;
+        self.flash.borrow_mut().read(NOTES + i as u32 * SECTOR, &mut w).ok()?;
         (w[0] != u32::MAX && w[7] == check(w[0])).then_some(Note { number: w[0], state: w[6] })
     }
     /// Which of the notes counts
@@ -298,8 +300,9 @@ impl Places<'_> {
         let at = NOTES + i as u32 * SECTOR;
         // SAFETY: nothing of the program is there
         unsafe {
-            self.flash.erase(at, at + SECTOR).map_err(|_| Fault)?;
-            self.flash.write(at, &w).map_err(|_| Fault)
+            let mut flash = self.flash.borrow_mut();
+            flash.erase(at, at + SECTOR).map_err(|_| Fault)?;
+            flash.write(at, &w).map_err(|_| Fault)
         }
     }
 }
@@ -310,7 +313,7 @@ impl Slots for Places<'_> {
     }
     fn boot(&mut self) -> Str<16> {
         let mut s = Str::new();
-        let _ = core::fmt::Write::write_str(&mut s, "ESP-IDF");
+        let _ = s.write_str("ESP-IDF");
         s
     }
     async fn state(&mut self) -> Result<State, Fault> {
@@ -330,7 +333,7 @@ impl Slots for Places<'_> {
         while done < buf.len() {
             let n = (buf.len() - done).min(256 - skip);
             let count = (skip + n).div_ceil(4);
-            self.flash.read(from + at, &mut words[..count]).map_err(|_| Fault)?;
+            self.flash.borrow_mut().read(from + at, &mut words[..count]).map_err(|_| Fault)?;
             for (i, to) in buf[done..done + n].iter_mut().enumerate() {
                 *to = words[(skip + i) / 4].to_le_bytes()[(skip + i) % 4];
             }
@@ -347,10 +350,11 @@ impl Slots for Places<'_> {
         }
         // SAFETY: the program that runs is in the other place
         unsafe {
+            let mut flash = self.flash.borrow_mut();
             if offset % SECTOR == 0 {
-                self.flash.erase(at, at + SECTOR).map_err(|_| Fault)?;
+                flash.erase(at, at + SECTOR).map_err(|_| Fault)?;
             }
-            self.flash.write(at, &words).map_err(|_| Fault)
+            flash.write(at, &words).map_err(|_| Fault)
         }
     }
     async fn install(&mut self) -> Result<(), Fault> {
@@ -369,6 +373,75 @@ impl Slots for Places<'_> {
 fn running() -> usize {
     let at = flash::flash_mmu_drom_entries().find_map(flash::flash_mmu_entry_offset);
     (at.unwrap_or(0) >= PLACES[1]) as usize
+}
+
+// ---- the settings' part of the flash: the last two sectors of the partition "craft"
+
+const SETTINGS: u32 = 0x3f_e000;
+const SETTINGS_SIZE: u32 = 2 * SECTOR;
+
+struct Area<'a>(&'a RefCell<Flash<'static, Blocking>>);
+
+#[derive(Debug)]
+struct AreaFault;
+impl NorFlashError for AreaFault {
+    fn kind(&self) -> NorFlashErrorKind {
+        NorFlashErrorKind::Other
+    }
+}
+impl ErrorType for Area<'_> {
+    type Error = AreaFault;
+}
+impl Area<'_> {
+    fn has(at: u32, len: usize) -> Result<(), AreaFault> {
+        if at as usize + len <= SETTINGS_SIZE as usize { Ok(()) } else { Err(AreaFault) }
+    }
+}
+impl ReadNorFlash for Area<'_> {
+    const READ_SIZE: usize = 4;
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), AreaFault> {
+        Self::has(offset, bytes.len())?;
+        let mut flash = self.0.borrow_mut();
+        for (i, part) in bytes.chunks_mut(64).enumerate() {
+            let mut words = [0u32; 16];
+            let words = &mut words[..part.len().div_ceil(4)];
+            flash.read(SETTINGS + offset + i as u32 * 64, words).map_err(|_| AreaFault)?;
+            for (to, word) in part.chunks_mut(4).zip(words) {
+                to.copy_from_slice(&word.to_le_bytes()[..to.len()]);
+            }
+        }
+        Ok(())
+    }
+    fn capacity(&self) -> usize {
+        SETTINGS_SIZE as usize
+    }
+}
+impl NorFlash for Area<'_> {
+    const WRITE_SIZE: usize = 4;
+    const ERASE_SIZE: usize = SECTOR as usize;
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), AreaFault> {
+        Self::has(from, to.saturating_sub(from) as usize)?;
+        // SAFETY: nothing of the program is there
+        unsafe { self.0.borrow_mut().erase(SETTINGS + from, SETTINGS + to) }.map_err(|_| AreaFault)
+    }
+    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), AreaFault> {
+        Self::has(offset, bytes.len())?;
+        let mut flash = self.0.borrow_mut();
+        for (i, part) in bytes.chunks(64).enumerate() {
+            let mut words = [u32::MAX; 16];
+            for (word, b) in words.iter_mut().zip(part.chunks_exact(4)) {
+                *word = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            }
+            // SAFETY: as above
+            unsafe { flash.write(SETTINGS + offset + i as u32 * 64, &words[..part.len() / 4]) }.map_err(|_| AreaFault)?;
+        }
+        Ok(())
+    }
+}
+
+/// The chip's random bits
+pub(crate) fn random(bytes: &mut [u8]) {
+    esp_hal::rng::Rng::new().read(bytes);
 }
 
 // ---- the serial port
@@ -446,6 +519,9 @@ unsafe extern "C" fn fault() -> ! {
 struct Board<'a> {
     dog: &'a RefCell<Rwdt>,
     update: Update<Places<'a>>,
+    wifi: crate::wifi::Settings<Area<'a>>,
+    /// The board's name on the network
+    host: Str<32>,
 }
 
 impl Platform for Board<'_> {
@@ -467,8 +543,13 @@ impl Platform for Board<'_> {
     fn ms(&self) -> Option<u32> {
         Some(crate::ms())
     }
-    async fn command(&mut self, _: &str, _: &mut Reply<'_>) -> bool {
-        false
+    async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
+        let Some(a) = craftcore::is_cmd(line, "wifi") else { return false };
+        self.wifi.command(a, self.host.as_str(), reply).await;
+        true
+    }
+    fn help(&self) -> &str {
+        "++wifi [NAME PASSWORD | off]  "
     }
     async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
         self.update.command(args, reply).await
@@ -516,10 +597,19 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let port = Port::new(p.UART0, Default::default()).map(|uart| uart.with_rx(p.GPIO3).with_tx(p.GPIO1));
     let (Ok(port), Ok(flash)) = (port, Flash::new(p.FLASH, flash::Config::default())) else { crashed() };
 
-    let mut update = Update::new(Places { flash, running: running(), feed: &feed }, FW, version, BOARD);
+    let flash = RefCell::new(flash);
+    let mut update = Update::new(Places { flash: &flash, running: running(), feed: &feed }, FW, version, BOARD);
     update.start().await;
     let info = Info { name, title: name, what: name, fw: FW, version: version_text(version) };
-    let mut craft = Craft::new(info, Board { dog: &dog, update }, device);
+    let mut wifi = crate::wifi::Settings::new(Area(&flash), esp_hal::efuse::base_mac_address().as_bytes());
+    wifi.start().await;
+    let mut craft = Craft::new(info, Board { dog: &dog, update, wifi, host: Str::new() }, device);
+    // What the network calls the board, and its answer to who is there
+    let (mut host, mut id) = (Str::<32>::new(), Str::<96>::new());
+    let _ = host.write_str(craft.name());
+    let _ = craft.id_line(&mut id);
+    craft.platform.host = host;
     let mut serial = Serial { port, stuck: false };
-    join(lines(&mut serial, &mut craft), app).await;
+    let radio = crate::radio::run(crate::radio::Parts { radio: p.WIFI, timer: p.TIMG0 }, host.as_str(), id.as_str());
+    join3(lines(&mut serial, &mut craft), app, radio).await;
 }
