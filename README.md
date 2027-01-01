@@ -24,6 +24,8 @@ For a Raspberry Pi Pico (`fw-pico/`):
 - **Wi-Fi settings** that can only be changed over USB or Bluetooth, stored encrypted.
 - **Firmware update** over the same protocol (`++fw`), on the RP2040 and the RP2350 through a bootloader with a staging slot: a new
   image starts on trial and the previous one comes back by itself if it is not confirmed.
+  Where the sender knows the program that runs, only the changes go over the line, a few per cent of the image
+  ([common/delta.h](common/delta.h)); on the ESP32 as well, not yet in the Rust craftcore.
 - A watchdog, and the tools to pack, send and test images.
 
 Boards without a radio get the same over USB alone; Pimoroni's Tiny 2040 is one, with its own pins and LEDs known.

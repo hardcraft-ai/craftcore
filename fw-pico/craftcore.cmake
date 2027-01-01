@@ -40,7 +40,7 @@ function(craft_firmware TARGET)
     endif()
 
     # The line protocol, the commands and the identity are common/ (shared with fw-stm32); the rest is the Pico's
-    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_FW}/src/log.c ${CRAFTCORE_FW}/src/hal.c ${CRAFTCORE_FW}/src/periph.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
+    target_sources(${TARGET} PRIVATE ${CRAFTCORE_COMMON}/line.c ${CRAFTCORE_COMMON}/id.c ${CRAFTCORE_COMMON}/hal.c ${CRAFTCORE_COMMON}/log.c ${CRAFTCORE_COMMON}/delta.c ${CRAFTCORE_FW}/src/log.c ${CRAFTCORE_FW}/src/hal.c ${CRAFTCORE_FW}/src/periph.c ${CRAFTCORE_FW}/src/pico.c ${CRAFTCORE_FW}/src/fw.c)
     target_include_directories(${TARGET} PRIVATE ${CRAFTCORE_COMMON} ${CRAFTCORE_FW}/src ${CRAFTCORE_FW}/boot ${CRAFTCORE_FW}/config)
     target_compile_definitions(${TARGET} PRIVATE
         CRAFT_VERSION="${CF_VERSION}"

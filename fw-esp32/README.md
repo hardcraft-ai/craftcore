@@ -40,6 +40,11 @@ top of [craftcore.cmake](craftcore.cmake).
 ESP-IDF's two places for the program and its bootloader do the work behind the same `++fw` as on a Pico. A new program
 runs on trial until `++fw confirm`; a restart before that, or five minutes, brings the previous one back.
 
+`update.py PORT NEW.fw --from OLD.fw` sends only what differs from the program that runs, and the console does so by itself
+for a program it has written before. hello with a small change for the Maker ESP32 is 11 kB instead of 925 kB, which at
+115200 baud is what takes the time. Built, and the sender and the decoder tested against the Pico's receiver in memory
+(`tests/delta.mjs`); not yet tried on a board.
+
 ## Why it started
 
 `++last` tells what started the chip: `++rst` or an update, the watchdog (five seconds without `craft_poll()`), a fault with
