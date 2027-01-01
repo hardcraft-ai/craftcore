@@ -312,24 +312,27 @@ async function espImage(elf, chip, esp) {
   for (let i = 0; i < shnum; i++) {
     const o = shoff + i * shsize, type = v.getUint32(o + 4, true), addr = v.getUint32(o + 12, true), off = v.getUint32(o + 16, true), size = v.getUint32(o + 20, true);
     if (!addr || !size || ![1, 14, 15, 16].includes(type)) continue;
-    segs.push({ name: nameAt(v.getUint32(o, true)), addr, data: pad4(elf.subarray(off, off + size)) });
+    segs.push({ name: nameAt(v.getUint32(o, true)), addr, data: elf.subarray(off, off + size) });
   }
-  // a section that starts where the one before it ends, in memory of the same kind, joins it
+  // a section that starts where the one before it ends (to a whole word), in memory of the same kind, joins it; in flash
+  // also one on the page where that ends: the Bluetooth library's code for the C6 is many sections, some of an odd length
+  const page = (a) => Math.floor(a / ESP_PAGE);
   const joined = [];
   for (let i = segs.length - 1; i > 0; i--) {
-    const a = segs[i - 1], b = segs[i];
-    if (kinds(a.addr) === kinds(b.addr) && b.addr === a.addr + a.data.length) {
-      const d = new Uint8Array(a.data.length + b.data.length); d.set(a.data); d.set(b.data, a.data.length); a.data = d;
+    const a = segs[i - 1], b = segs[i], end = a.addr + a.data.length;
+    if (kinds(a.addr) === kinds(b.addr) && b.addr >= end && (b.addr <= ((end + 3) & ~3) >>> 0 || (inFlash(a.addr) && page(b.addr) === page(end - 1)))) {
+      const d = new Uint8Array(b.addr - a.addr + b.data.length); d.set(a.data); d.set(b.data, b.addr - a.addr); a.data = d;
     } else joined.unshift(b);
   }
   if (segs.length) joined.unshift(segs[0]);
   segs = joined;
+  for (const s of segs) s.data = pad4(s.data);
   const byAddr = (x, y) => x.addr - y.addr;
   const flash = segs.filter((s) => inFlash(s.addr)).sort(byAddr), ram = segs.filter((s) => !inFlash(s.addr)).sort(byAddr);
   const desc = flash.findIndex((s) => s.name === '.flash.appdesc');   // the program's description first (a C6 maps code before data)
   if (desc > 0) flash.unshift(...flash.splice(desc, 1));
   for (let i = 1; i < flash.length; i++) {
-    if (Math.floor(flash[i].addr / ESP_PAGE) === Math.floor(flash[i - 1].addr / ESP_PAGE)) throw new Error(`two parts of the program in flash share the 64 kB page of 0x${flash[i].addr.toString(16)}`);
+    if (page(flash[i].addr) === page(flash[i - 1].addr)) throw new Error(`two parts of the program in flash share the 64 kB page of 0x${flash[i].addr.toString(16)}`);
   }
   const sha = esp.elfSha256At ? new Uint8Array(await crypto.subtle.digest('SHA-256', elf)) : null;
   let out = new Uint8Array(Math.max(elf.length, 0x10000)), pos = 0, count = 0, sum = 0xef;
