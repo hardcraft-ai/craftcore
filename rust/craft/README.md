@@ -50,7 +50,7 @@ page, takes the same lines on TCP port 5025, and answers `++id` on UDP port 5025
 settings nor the firmware can be changed. A NUCLEO-H563ZI built as `nucleo_h563zi_net` does the same by its Ethernet
 cable, with an address by DHCP; `++net` says its address and the speed, or that there is no cable.
 
-On an ESP board `++ble on` puts the same lines on Bluetooth LE, by the service that the C craftcore has, for the console and
+On an ESP board and a Pico 2 W `++ble on` puts the same lines on Bluetooth LE, by the service that the C craftcore has, for the console and
 for a phone; it is off until then, and kept as it is set. `++ble` says how it is. A computer connects without pairing; what only
 USB may do (settings, `++fw`) is refused until the link is paired, which the board then asks for. The two share one radio: with
 Bluetooth on, a page takes 0.6 to 1 s instead of 0.2 s, and `++ble off` gives the radio and the memory back.
@@ -58,7 +58,8 @@ Bluetooth on, a page takes 0.6 to 1 s instead of 0.2 s, and `++ble off` gives th
 A program has the same network: `net()` gives the stack for its own sockets (four at a time) and name lookups, `ip()` the
 address; both are `None` while the board is not on a network. [examples/get.rs](examples/get.rs) is a client.
 
-About 70 kB of a Pico W's 508 kB is left for the program itself, 570 kB of a Pico 2 W's 1020 kB. Bluetooth is not here yet.
+About 70 kB of a Pico W's 508 kB is left for the program itself, 350 kB of a Pico 2 W's 1020 kB. A Pico W has no room for
+Bluetooth beside its Wi-Fi: there it is in C only.
 
 ## How it runs
 
