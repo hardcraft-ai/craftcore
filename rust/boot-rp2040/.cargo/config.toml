@@ -6,3 +6,7 @@ target = "thumbv6m-none-eabi"
 # cargo run --release: picotool writes the bootloader onto a Pico in BOOTSEL, which stays there for the program
 runner = "picotool load -u -v -t elf"
 rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tlink-rp.x"]
+
+[target."thumbv8m.main-none-eabihf"]
+runner = "picotool load -u -v -t elf"
+rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x"]

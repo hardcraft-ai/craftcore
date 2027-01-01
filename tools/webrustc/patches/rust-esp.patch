@@ -1,0 +1,940 @@
+diff --git a/compiler/rustc_codegen_llvm/src/llvm/dylib.rs b/compiler/rustc_codegen_llvm/src/llvm/dylib.rs
+new file mode 100644
+index 000000000..473619393
+--- /dev/null
++++ b/compiler/rustc_codegen_llvm/src/llvm/dylib.rs
+@@ -0,0 +1,65 @@
++//! A thin wrapper around `libloading` for the optional dynamically loaded LLVM extensions
++//! (enzyme, offload, tpde).
++//!
++//! On platforms without `dlopen` (e.g. wasm hosts, where rustc is itself compiled to
++//! WASI) `libloading` has no `Library` type, so a stub that always fails to load is used
++//! instead. On unix and windows this is exactly `libloading`.
++
++#[cfg(any(unix, windows))]
++pub(crate) use libloading::{Error, Library, Symbol};
++
++#[cfg(not(any(unix, windows)))]
++pub(crate) use self::unsupported::{Error, Library, Symbol};
++
++#[cfg(not(any(unix, windows)))]
++mod unsupported {
++    use std::ffi::{OsStr, c_void};
++    use std::fmt;
++    use std::marker::PhantomData;
++    use std::ops::Deref;
++
++    #[derive(Debug)]
++    pub(crate) struct Error;
++
++    impl fmt::Display for Error {
++        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++            f.write_str("dynamic library loading is not supported on this platform")
++        }
++    }
++
++    impl std::error::Error for Error {}
++
++    pub(crate) struct Library;
++
++    impl Library {
++        pub(crate) unsafe fn new<P: AsRef<OsStr>>(_filename: P) -> Result<Library, Error> {
++            Err(Error)
++        }
++
++        pub(crate) unsafe fn get<'lib, T>(
++            &'lib self,
++            _symbol: &[u8],
++        ) -> Result<Symbol<'lib, T>, Error> {
++            Err(Error)
++        }
++    }
++
++    pub(crate) struct Symbol<'lib, T> {
++        _marker: PhantomData<(&'lib Library, T)>,
++    }
++
++    impl<T> Symbol<'_, T> {
++        pub(crate) fn try_as_raw_ptr(&self) -> Option<*mut c_void> {
++            None
++        }
++    }
++
++    impl<T> Deref for Symbol<'_, T> {
++        type Target = T;
++
++        fn deref(&self) -> &T {
++            // A `Symbol` can never be created: `Library::get` always fails.
++            unreachable!()
++        }
++    }
++}
+diff --git a/compiler/rustc_codegen_llvm/src/llvm/enzyme_ffi.rs b/compiler/rustc_codegen_llvm/src/llvm/enzyme_ffi.rs
+index c5741f544..d6d86ea58 100644
+--- a/compiler/rustc_codegen_llvm/src/llvm/enzyme_ffi.rs
++++ b/compiler/rustc_codegen_llvm/src/llvm/enzyme_ffi.rs
+@@ -144,18 +144,18 @@ pub(crate) struct EnzymeWrapper {
+         EnzymeSetCLBool: EnzymeSetCLBoolFn,
+         EnzymeSetCLString: EnzymeSetCLStringFn,
+         pub registerEnzymeAndPassPipeline: *const c_void,
+-        lib: libloading::Library,
++        lib: crate::llvm::dylib::Library,
+     }
+ 
+     unsafe impl Sync for EnzymeWrapper {}
+     unsafe impl Send for EnzymeWrapper {}
+ 
+     fn load_ptr_by_symbol_mut_void(
+-        lib: &libloading::Library,
++        lib: &crate::llvm::dylib::Library,
+         bytes: &[u8],
+-    ) -> Result<*mut c_void, libloading::Error> {
++    ) -> Result<*mut c_void, crate::llvm::dylib::Error> {
+         unsafe {
+-            let s: libloading::Symbol<'_, *mut c_void> = lib.get(bytes)?;
++            let s: crate::llvm::dylib::Symbol<'_, *mut c_void> = lib.get(bytes)?;
+             // libloading = 0.9.0: try_as_raw_ptr always succeeds and returns Some
+             let s = s.try_as_raw_ptr().unwrap();
+             Ok(s)
+@@ -179,8 +179,8 @@ macro_rules! load_ptrs_by_symbols_mut_void {
+     // e.g.
+     // load_ptrs_by_symbols_fn(ABC: ABCFn, XYZ: XYZFn);
+     // =>
+-    // let ABC: libloading::Symbol<'_, ABCFn> = unsafe { lib.get(b"ABC")? };
+-    // let XYZ: libloading::Symbol<'_, XYZFn> = unsafe { lib.get(b"XYZ")? };
++    // let ABC: crate::llvm::dylib::Symbol<'_, ABCFn> = unsafe { lib.get(b"ABC")? };
++    // let XYZ: crate::llvm::dylib::Symbol<'_, XYZFn> = unsafe { lib.get(b"XYZ")? };
+     macro_rules! load_ptrs_by_symbols_fn {
+         ($lib:expr, $($name:ident : $ty:ty),* $(,)?) => {
+             $(
+@@ -198,8 +198,8 @@ pub(crate) enum EnzymeLibraryError {
+         LoadFailed { err: String },
+     }
+ 
+-    impl From<libloading::Error> for EnzymeLibraryError {
+-        fn from(err: libloading::Error) -> Self {
++    impl From<crate::llvm::dylib::Error> for EnzymeLibraryError {
++        fn from(err: crate::llvm::dylib::Error) -> Self {
+             Self::LoadFailed { err: format!("{err:?}") }
+         }
+     }
+@@ -370,7 +370,7 @@ fn call_dynamic(
+             sysroot: &rustc_session::config::Sysroot,
+         ) -> Result<Self, EnzymeLibraryError> {
+             let enzyme_path = Self::get_enzyme_path(sysroot)?;
+-            let lib = unsafe { libloading::Library::new(enzyme_path)? };
++            let lib = unsafe { crate::llvm::dylib::Library::new(enzyme_path)? };
+ 
+             load_ptrs_by_symbols_fn!(
+                 lib,
+diff --git a/compiler/rustc_codegen_llvm/src/llvm/mod.rs b/compiler/rustc_codegen_llvm/src/llvm/mod.rs
+index 89e4d6065..32cd038e5 100644
+--- a/compiler/rustc_codegen_llvm/src/llvm/mod.rs
++++ b/compiler/rustc_codegen_llvm/src/llvm/mod.rs
+@@ -18,6 +18,7 @@
+ 
+ mod conversions;
+ pub(crate) mod diagnostic;
++pub(crate) mod dylib;
+ pub(crate) mod enzyme_ffi;
+ mod ffi;
+ mod metadata_kind;
+diff --git a/compiler/rustc_codegen_llvm/src/llvm/offload_ffi.rs b/compiler/rustc_codegen_llvm/src/llvm/offload_ffi.rs
+index da3da6bd7..1cc53067f 100644
+--- a/compiler/rustc_codegen_llvm/src/llvm/offload_ffi.rs
++++ b/compiler/rustc_codegen_llvm/src/llvm/offload_ffi.rs
+@@ -21,7 +21,7 @@ pub(crate) struct RustOffloadWrapper {
+     LLVMRustOffloadWrapImages: LLVMRustOffloadWrapImagesFn,
+     lld_path: Option<PathBuf>,
+     // Keep the dynamic library loaded while the function pointers are used.
+-    _lib: libloading::Library,
++    _lib: crate::llvm::dylib::Library,
+ }
+ 
+ #[derive(Debug)]
+@@ -30,8 +30,8 @@ pub(crate) enum RustOffloadLibraryError {
+     LoadFailed { err: String },
+ }
+ 
+-impl From<libloading::Error> for RustOffloadLibraryError {
+-    fn from(err: libloading::Error) -> Self {
++impl From<crate::llvm::dylib::Error> for RustOffloadLibraryError {
++    fn from(err: crate::llvm::dylib::Error) -> Self {
+         Self::LoadFailed { err: format!("{err:?}") }
+     }
+ }
+@@ -82,7 +82,7 @@ fn call_dynamic(
+         sysroot: &rustc_session::config::Sysroot,
+     ) -> Result<Self, RustOffloadLibraryError> {
+         let (rust_offload_path, lld_path) = Self::get_offload_and_lld_paths(sysroot)?;
+-        let lib = unsafe { libloading::Library::new(rust_offload_path)? };
++        let lib = unsafe { crate::llvm::dylib::Library::new(rust_offload_path)? };
+ 
+         let llvm_rust_bundle_images =
+             *unsafe { lib.get::<LLVMRustBundleImagesFn>(b"LLVMRustBundleImages\0")? };
+diff --git a/compiler/rustc_codegen_llvm/src/llvm_util.rs b/compiler/rustc_codegen_llvm/src/llvm_util.rs
+index 4db534b97..0c00a50d0 100644
+--- a/compiler/rustc_codegen_llvm/src/llvm_util.rs
++++ b/compiler/rustc_codegen_llvm/src/llvm_util.rs
+@@ -30,8 +30,10 @@
+ 
+ pub(crate) fn init(sess: &EarlySession) {
+     unsafe {
+-        // Before we touch LLVM, make sure that multithreading is enabled.
+-        if !llvm::LLVMIsMultithreaded().is_true() {
++        // Before we touch LLVM, make sure that multithreading is enabled
++        // (a WASI host without threads has neither).
++        let no_threads = cfg!(all(target_family = "wasm", not(target_feature = "atomics")));
++        if !no_threads && !llvm::LLVMIsMultithreaded().is_true() {
+             bug!("LLVM compiled without support for threads");
+         }
+         INIT.call_once(|| {
+diff --git a/compiler/rustc_codegen_ssa/src/back/link.rs b/compiler/rustc_codegen_ssa/src/back/link.rs
+index a9c9df94a..673e500fe 100644
+--- a/compiler/rustc_codegen_ssa/src/back/link.rs
++++ b/compiler/rustc_codegen_ssa/src/back/link.rs
+@@ -1291,6 +1291,28 @@ fn link_natively(
+ 
+     // Invoke the system linker
+     info!("{cmd:?}");
++
++    // WASI can't spawn a linker, so link through the LLD that is linked into rustc.
++    #[cfg(target_os = "wasi")]
++    if matches!(flavor, LinkerFlavor::Gnu(Cc::No, Lld::Yes) | LinkerFlavor::WasmLld(Cc::No)) {
++        unsafe extern "C" {
++            fn RustRunLld(
++                argc: std::ffi::c_int,
++                argv: *const *const std::ffi::c_char,
++            ) -> std::ffi::c_int;
++        }
++
++        let cmd = cmd.command();
++        let mut args = cmd
++            .get_args()
++            .map(|arg| std::ffi::CString::new(arg.as_encoded_bytes()).unwrap())
++            .collect::<Vec<_>>();
++        args.insert(0, std::ffi::CString::new(cmd.get_program().as_encoded_bytes()).unwrap());
++        let argv = args.iter().map(|arg| arg.as_ptr()).collect::<Vec<_>>();
++
++        let ret = unsafe { RustRunLld(args.len() as std::ffi::c_int, argv.as_ptr()) };
++        std::process::exit(ret);
++    }
+     let unknown_arg_regex =
+         Regex::new(r"(unknown|unrecognized) (command line )?(option|argument)").unwrap();
+     let mut prog;
+diff --git a/compiler/rustc_codegen_ssa/src/back/linker.rs b/compiler/rustc_codegen_ssa/src/back/linker.rs
+index 2b9ed32f2..5b1f79df0 100644
+--- a/compiler/rustc_codegen_ssa/src/back/linker.rs
++++ b/compiler/rustc_codegen_ssa/src/back/linker.rs
+@@ -132,7 +132,10 @@ pub(crate) fn get_linker<'a>(
+     if !msvc_changed_path && let Some(path) = env::var_os("PATH") {
+         new_path.extend(env::split_paths(&path));
+     }
+-    cmd.env("PATH", env::join_paths(new_path).unwrap());
++    // Setting environment variables on a child process is unsupported on wasm hosts.
++    if cfg!(not(target_family = "wasm")) {
++        cmd.env("PATH", env::join_paths(new_path).unwrap());
++    }
+ 
+     // FIXME: Move `/LIBPATH` addition for uwp targets from the linker construction
+     // to the linker args construction.
+diff --git a/compiler/rustc_codegen_ssa/src/back/write.rs b/compiler/rustc_codegen_ssa/src/back/write.rs
+index 9f239bbb9..143e734cf 100644
+--- a/compiler/rustc_codegen_ssa/src/back/write.rs
++++ b/compiler/rustc_codegen_ssa/src/back/write.rs
+@@ -1233,7 +1233,7 @@ fn start_executing_work<B: WriteBackendMethods>(
+     allocator_config: Arc<ModuleConfig>,
+     mut allocator_module: Option<ModuleCodegen<B::Module>>,
+     coordinator_send: Sender<Message<B>>,
+-) -> thread::JoinHandle<Result<MaybeLtoModules<B>, ()>> {
++) -> CoordinatorFuture<B> {
+     let sess = tcx.sess;
+     let prof = sess.prof.clone();
+ 
+@@ -1504,7 +1504,11 @@ enum CodegenState {
+             // While there are still CGUs to be codegened, the coordinator has
+             // to decide how to utilize the compiler processes implicit Token:
+             // For codegenning more CGU or for running them through LLVM.
+-            if codegen_state == Ongoing {
++            if codegen_state == Ongoing && NO_THREADS {
++                // The main thread is done already, and its messages are all in the channel:
++                // take in every CGU first, then run them through LLVM one by one.
++                main_thread_state = MainThreadState::Codegenning;
++            } else if codegen_state == Ongoing {
+                 if main_thread_state == MainThreadState::Idle {
+                     // Compute the number of workers that will be running once we've taken as many
+                     // items from the work queue as we can, plus one for the main thread. It's not
+@@ -1794,10 +1798,15 @@ enum CodegenState {
+             }),
+         }))
+     };
+-    return std::thread::Builder::new()
+-        .name("coordinator".to_owned())
+-        .spawn(f)
+-        .expect("failed to spawn coordinator thread");
++    if NO_THREADS {
++        return CoordinatorFuture::Deferred(Box::new(f));
++    }
++    return CoordinatorFuture::Thread(
++        std::thread::Builder::new()
++            .name("coordinator".to_owned())
++            .spawn(f)
++            .expect("failed to spawn coordinator thread"),
++    );
+ 
+     // A heuristic that determines if we have enough LLVM WorkItems in the
+     // queue so that the main thread can do LLVM work instead of codegen
+@@ -1901,6 +1910,9 @@ fn spawn_work<'a, B: WriteBackendMethods>(
+         };
+         drop(coordinator_send.send(msg));
+     };
++    if NO_THREADS {
++        return f();
++    }
+     std::thread::Builder::new().name(name).spawn(f).expect("failed to spawn work thread");
+ }
+ 
+@@ -1943,6 +1955,9 @@ fn spawn_thin_lto_work<B: WriteBackendMethods>(
+         };
+         drop(coordinator_send.send(msg));
+     };
++    if NO_THREADS {
++        return f();
++    }
+     std::thread::Builder::new().name(name).spawn(f).expect("failed to spawn work thread");
+ }
+ 
+@@ -2091,9 +2106,28 @@ fn check(&self, sess: &Session, blocking: bool) {
+     }
+ }
+ 
++/// Whether the host cannot start threads (rustc itself compiled to WASI without threads). The
++/// coordinator then runs on the main thread once that has sent everything, and each piece of
++/// LLVM work runs where it would have been spawned.
++const NO_THREADS: bool = cfg!(all(target_family = "wasm", not(target_feature = "atomics")));
++
++enum CoordinatorFuture<B: WriteBackendMethods> {
++    Thread(thread::JoinHandle<Result<MaybeLtoModules<B>, ()>>),
++    Deferred(Box<dyn FnOnce() -> Result<MaybeLtoModules<B>, ()> + Send>),
++}
++
++impl<B: WriteBackendMethods> CoordinatorFuture<B> {
++    fn join(self) -> std::thread::Result<Result<MaybeLtoModules<B>, ()>> {
++        match self {
++            CoordinatorFuture::Thread(thread) => thread.join(),
++            CoordinatorFuture::Deferred(f) => std::panic::catch_unwind(AssertUnwindSafe(f)),
++        }
++    }
++}
++
+ pub struct Coordinator<B: WriteBackendMethods> {
+     sender: Sender<Message<B>>,
+-    future: Option<thread::JoinHandle<Result<MaybeLtoModules<B>, ()>>>,
++    future: Option<CoordinatorFuture<B>>,
+     // Only used for the Message type.
+     phantom: PhantomData<B>,
+ }
+@@ -2133,9 +2167,17 @@ pub fn join(
+         incr_comp_session: Option<&IncrCompSession>,
+         crate_info: &CrateInfo,
+     ) -> (CompiledModules, WorkProductMap) {
+-        self.shared_emitter_main.check(sess, true);
+-
+-        let maybe_lto_modules = sess.time("join_worker_thread", || match self.coordinator.join() {
++        // Without threads nothing has been emitted before the coordinator is joined, and waiting
++        // for it here would wait for ever.
++        let joined = if NO_THREADS {
++            let joined = sess.time("join_worker_thread", || self.coordinator.join());
++            self.shared_emitter_main.check(sess, true);
++            joined
++        } else {
++            self.shared_emitter_main.check(sess, true);
++            sess.time("join_worker_thread", || self.coordinator.join())
++        };
++        let maybe_lto_modules = match joined {
+             Ok(Ok(maybe_lto_modules)) => maybe_lto_modules,
+             Ok(Err(())) => {
+                 sess.dcx().abort_if_errors();
+@@ -2144,7 +2186,7 @@ pub fn join(
+             Err(_) => {
+                 bug!("panic during codegen/LLVM phase");
+             }
+-        });
++        };
+ 
+         sess.dcx().abort_if_errors();
+ 
+@@ -2223,6 +2265,9 @@ pub(crate) fn check_for_errors(&self, sess: &Session) {
+     }
+ 
+     pub(crate) fn wait_for_signal_to_codegen_item(&self) {
++        if NO_THREADS {
++            return;
++        }
+         match self.codegen_worker_receive.recv() {
+             Ok(CguMessage) => {
+                 // Ok to proceed.
+diff --git a/compiler/rustc_driver/Cargo.toml b/compiler/rustc_driver/Cargo.toml
+index 519097198..aa353c50e 100644
+--- a/compiler/rustc_driver/Cargo.toml
++++ b/compiler/rustc_driver/Cargo.toml
+@@ -4,7 +4,11 @@ version = "0.0.0"
+ edition = "2024"
+ 
+ [lib]
+-crate-type = ["dylib"]
++# "lib" is needed in addition to "dylib" because targets that cannot build dylibs
++# (such as wasm32-wasip1-threads, when rustc itself is hosted there) are rejected
++# by cargo if dylib is the only crate type. Hosts that support dylibs still link the
++# dylib (bootstrap uses -Cprefer-dynamic).
++crate-type = ["lib", "dylib"]
+ 
+ [dependencies]
+ # tidy-alphabetical-start
+diff --git a/compiler/rustc_driver_impl/src/lib.rs b/compiler/rustc_driver_impl/src/lib.rs
+index 210f04a11..1bedc5d03 100644
+--- a/compiler/rustc_driver_impl/src/lib.rs
++++ b/compiler/rustc_driver_impl/src/lib.rs
+@@ -1425,7 +1425,8 @@ fn ice_path_with_config(config: Option<&UnstableOptions>) -> &'static Option<Pat
+         };
+         // Don't use a standard datetime format because Windows doesn't support `:` in paths
+         let file_now = jiff::Zoned::now().strftime("%Y-%m-%dT%H_%M_%S");
+-        let pid = std::process::id();
++        // std::process::id() is unsupported on wasm hosts.
++        let pid = if cfg!(target_family = "wasm") { 1 } else { std::process::id() };
+         path.push(format!("rustc-ice-{file_now}-{pid}.txt"));
+         Some(path)
+     })
+diff --git a/compiler/rustc_interface/src/util.rs b/compiler/rustc_interface/src/util.rs
+index 912f13929..8f72c6361 100644
+--- a/compiler/rustc_interface/src/util.rs
++++ b/compiler/rustc_interface/src/util.rs
+@@ -185,6 +185,17 @@ fn run_in_thread_with_globals<F: FnOnce(CurrentGcx) -> R + Send, R: Send>(
+     // the parallel compiler, in particular to ensure there is no accidental
+     // sharing of data between the main thread and the compilation thread
+     // (which might cause problems for the parallel compiler).
++    // wasm hosts can't spawn a dedicated thread for the compiler, so run on the current one.
++    if cfg!(target_family = "wasm") {
++        let _ = thread_stack_size;
++        return rustc_span::create_session_globals_then(
++            edition,
++            extra_symbols,
++            Some(sm_inputs),
++            || f(CurrentGcx::new()),
++        );
++    }
++
+     let builder = thread::Builder::new().name("rustc".to_string()).stack_size(thread_stack_size);
+ 
+     // We build the session globals and run `f` on the spawned thread, because
+diff --git a/compiler/rustc_llvm/build.rs b/compiler/rustc_llvm/build.rs
+index 450b98f20..8e86eb78b 100644
+--- a/compiler/rustc_llvm/build.rs
++++ b/compiler/rustc_llvm/build.rs
+@@ -229,6 +229,11 @@ fn main() {
+     let mut components = components.split_whitespace().collect::<Vec<_>>();
+     components.retain(|c| OPTIONAL_COMPONENTS.contains(c) || REQUIRED_COMPONENTS.contains(c));
+ 
++    // The compiler for the browser makes programs for Arm Cortex-M: the native one's other targets are left out
++    if env::var("TARGET").is_ok_and(|t| t.contains("wasi")) {
++        components.retain(|c| !matches!(*c, "aarch64" | "x86" | "webassembly"));
++    }
++
+     for component in REQUIRED_COMPONENTS {
+         if !components.contains(component) {
+             panic!("require llvm component {component} but wasn't found");
+@@ -312,6 +317,20 @@ fn main() {
+         cfg.define("NDEBUG", None);
+     }
+ 
++    if target.contains("wasi") {
++        // When rustc itself is compiled to WASI it can't spawn a linker, so it links
++        // in-process through LLD instead. See `RustRunLld` in `llvm-wrapper/LLD.cpp`.
++        // ref src/bootstrap/src/core/build_steps/llvm.rs
++        let wasi_sdk_path =
++            PathBuf::from(env::var_os("WASI_SDK_PATH").expect("WASI_SDK_PATH not set"));
++        cfg.compiler(wasi_sdk_path.join("bin").join(format!("{target}-clang++")));
++        if target.contains("threads") {
++            cfg.flag("-pthread");
++        }
++        cfg.flag("-D_WASI_EMULATED_MMAN");
++        cfg.file("llvm-wrapper/LLD.cpp");
++    }
++
+     rerun_if_changed_anything_in_dir(Path::new("llvm-wrapper"));
+     cfg.file("llvm-wrapper/PassWrapper.cpp")
+         .file("llvm-wrapper/RustWrapper.cpp")
+@@ -439,6 +458,26 @@ fn main() {
+         println!("cargo:rustc-link-lib={kind}={name}");
+     }
+ 
++    if target.contains("wasi") {
++        // The in-process linker (llvm-wrapper/LLD.cpp). Dependents come before their
++        // dependencies for static linking.
++        for lib in [
++            "LLVMOption",
++            "lldMinGW",
++            "lldCOFF",
++            "LLVMWindowsDriver",
++            "LLVMLibDriver",
++            "LLVMWindowsManifest",
++            // LLVMLTO uses DTLTO symbols but its CMake link components do not list it.
++            "LLVMDTLTO",
++            "lldCommon",
++            "lldELF",
++            "lldWasm",
++        ] {
++            println!("cargo:rustc-link-lib=static={lib}");
++        }
++    }
++
+     // LLVM ldflags
+     //
+     // If we're a cross-compile of LLVM then unfortunately we can't trust these
+@@ -490,6 +529,7 @@ fn main() {
+         || target.contains("windows-gnullvm")
+         || target.contains("aix")
+         || target.contains("ohos")
++        || target.contains("wasi")
+     {
+         "c++"
+     } else if target.contains("netbsd") && llvm_static_stdcpp.is_some() {
+@@ -512,7 +552,11 @@ fn main() {
+     // C++ runtime library
+     if !target.contains("msvc") {
+         if let Some(s) = llvm_static_stdcpp {
+-            assert!(cxxflags.into_iter().all(|flag| flag != "-stdlib=libc++"));
++            // (for WASI it is libc++ in any case; the flags are the native llvm-config's)
++            assert!(
++                target.contains("wasi")
++                    || cxxflags.into_iter().all(|flag| flag != "-stdlib=libc++")
++            );
+             let path = PathBuf::from(s);
+             println!("cargo:rustc-link-search=native={}", path.parent().unwrap().display());
+             if target.contains("windows") {
+@@ -527,6 +571,10 @@ fn main() {
+         }
+     }
+ 
++    if target.contains("wasi") {
++        println!("cargo:rustc-link-lib=static=c++abi");
++    }
++
+     // libc++abi and libunwind have to be specified explicitly on AIX.
+     if target.contains("aix") {
+         println!("cargo:rustc-link-lib=c++abi");
+diff --git a/compiler/rustc_llvm/llvm-wrapper/LLD.cpp b/compiler/rustc_llvm/llvm-wrapper/LLD.cpp
+new file mode 100644
+index 000000000..f4f555bea
+--- /dev/null
++++ b/compiler/rustc_llvm/llvm-wrapper/LLD.cpp
+@@ -0,0 +1,12 @@
++#include "lld/Common/Driver.h"
++
++// Used by rustc itself when it is compiled to WASI and cannot spawn a linker.
++// Only built for WASI targets, see build.rs.
++LLD_HAS_DRIVER(elf)
++
++extern "C" int RustRunLld(int argc, char **argv) {
++    llvm::ArrayRef<const char *> args(argv, argv + argc);
++    auto r = lld::lldMain(args, llvm::outs(), llvm::errs(),
++                          {{lld::Gnu, &lld::elf::link}});
++    return r.retCode;
++}
+diff --git a/compiler/rustc_metadata/src/creader.rs b/compiler/rustc_metadata/src/creader.rs
+index aea843ac0..f071c7b64 100644
+--- a/compiler/rustc_metadata/src/creader.rs
++++ b/compiler/rustc_metadata/src/creader.rs
+@@ -932,6 +932,10 @@ fn resolve_crate_deps(
+                 dep_extra_filename,
+                 dep.is_private,
+             );
++            if crate::rmeta::no_proc_macros() && matches!(dep.kind, CrateDepKind::MacrosOnly) {
++                crate_num_map.push(krate);
++                continue;
++            }
+             let dep_kind = match dep_kind {
+                 CrateDepKind::MacrosOnly => CrateDepKind::MacrosOnly,
+                 _ => dep.kind,
+diff --git a/compiler/rustc_metadata/src/host_dylib.rs b/compiler/rustc_metadata/src/host_dylib.rs
+index 8f446d265..9086838d7 100644
+--- a/compiler/rustc_metadata/src/host_dylib.rs
++++ b/compiler/rustc_metadata/src/host_dylib.rs
+@@ -1,7 +1,10 @@
++#[cfg(any(unix, windows))]
+ use std::error::Error;
+ use std::path::Path;
++#[cfg(any(unix, windows))]
+ use std::time::Duration;
+ 
++#[cfg(any(unix, windows))]
+ use rustc_fs_util::try_canonicalize;
+ use rustc_proc_macro::bridge::client::Client as ProcMacroClient;
+ use rustc_session::StableCrateId;
+@@ -9,10 +12,12 @@
+ 
+ use crate::locator::CrateError;
+ 
++#[cfg(any(unix, windows))]
+ fn format_dlopen_err(e: &(dyn std::error::Error + 'static)) -> String {
+     e.sources().map(|e| format!(": {e}")).collect()
+ }
+ 
++#[cfg(any(unix, windows))]
+ fn attempt_load_dylib(path: &Path) -> Result<libloading::Library, libloading::Error> {
+     #[cfg(target_os = "aix")]
+     if let Some(ext) = path.extension()
+@@ -40,6 +45,7 @@ fn attempt_load_dylib(path: &Path) -> Result<libloading::Library, libloading::Er
+ // proc-macro DLL with `Error::LoadLibraryExW`. It is suspected that something in the
+ // system still holds a lock on the file, so we retry a few times before calling it
+ // an error.
++#[cfg(any(unix, windows))]
+ fn load_dylib(path: &Path, max_attempts: usize) -> Result<libloading::Library, String> {
+     assert!(max_attempts > 0);
+ 
+@@ -103,6 +109,7 @@ fn from(err: DylibError) -> CrateError {
+     }
+ }
+ 
++#[cfg(any(unix, windows))]
+ pub unsafe fn load_symbol_from_dylib<T: Copy>(
+     path: &Path,
+     sym_name: &str,
+@@ -123,6 +130,19 @@ pub unsafe fn load_symbol_from_dylib<T: Copy>(
+     Ok(*sym)
+ }
+ 
++/// There is no `dlopen` on this platform (for example when rustc is itself compiled to WASI),
++/// so proc-macro and codegen backend dylibs can't be loaded.
++#[cfg(not(any(unix, windows)))]
++pub unsafe fn load_symbol_from_dylib<T: Copy>(
++    path: &Path,
++    _sym_name: &str,
++) -> Result<T, DylibError> {
++    Err(DylibError::DlOpen(
++        path.display().to_string(),
++        "dlopen is not supported on this platform".to_owned(),
++    ))
++}
++
+ pub(crate) fn dlsym_proc_macros(
+     path: &Path,
+     stable_crate_id: StableCrateId,
+diff --git a/compiler/rustc_metadata/src/rmeta/decoder.rs b/compiler/rustc_metadata/src/rmeta/decoder.rs
+index 27b36c23d..029336f5d 100644
+--- a/compiler/rustc_metadata/src/rmeta/decoder.rs
++++ b/compiler/rustc_metadata/src/rmeta/decoder.rs
+@@ -441,6 +441,15 @@ fn decode(d: &mut MetadataDecodeContext<'a, 'tcx>) -> ExpnIndex {
+     }
+ }
+ 
++/// A host that cannot load procedural macros (WebAssembly has no dlopen) does without the ones its dependencies were
++/// built with: they have been expanded there already. In a crate's `cnum_map` the crate itself stands for such a one.
++/// The variable is for trying the same on another host.
++pub(crate) fn no_proc_macros() -> bool {
++    static ASKED: OnceLock<bool> = OnceLock::new();
++    cfg!(target_family = "wasm")
++        || *ASKED.get_or_init(|| std::env::var_os("RUSTC_NO_PROC_MACROS").is_some())
++}
++
+ impl<'a, 'tcx> SpanDecoder for MetadataDecodeContext<'a, 'tcx> {
+     fn decode_attr_id(&mut self) -> rustc_span::AttrId {
+         self.tcx.sess.psess.attr_id_generator.mk_attr_id()
+@@ -452,7 +461,12 @@ fn decode_crate_num(&mut self) -> CrateNum {
+     }
+ 
+     fn decode_def_id(&mut self) -> DefId {
+-        DefId { krate: Decodable::decode(self), index: Decodable::decode(self) }
++        let encoded = CrateNum::from_u32(self.read_u32());
++        let krate = self.map_encoded_cnum_to_current(encoded);
++        let index: DefIndex = Decodable::decode(self);
++        // An item of a procedural macro crate that is not loaded (see `resolve_crate_deps`) has no index of its own
++        let missing = self.cdata.is_missing(encoded);
++        DefId { krate, index: if missing { CRATE_DEF_INDEX } else { index } }
+     }
+ 
+     fn decode_syntax_context(&mut self) -> SyntaxContext {
+@@ -473,8 +487,12 @@ fn decode_syntax_context(&mut self) -> SyntaxContext {
+ 
+     fn decode_expn_id(&mut self) -> ExpnId {
+         let tcx = self.tcx;
+-        let cnum = CrateNum::decode(self);
++        let encoded = CrateNum::from_u32(self.read_u32());
++        let cnum = self.map_encoded_cnum_to_current(encoded);
+         let index = u32::decode(self);
++        if self.cdata.is_missing(encoded) {
++            return ExpnId::root();
++        }
+ 
+         let expn_id = rustc_span::hygiene::decode_expn_id(cnum, index, |expn_id| {
+             let ExpnId { krate: cnum, local_id: index } = expn_id;
+@@ -616,7 +634,11 @@ fn decode(decoder: &mut MetadataDecodeContext<'a, 'tcx>) -> SpanData {
+                 );
+             }
+             // tag is TAG_VALID_SPAN_FOREIGN, checked by `debug_assert` above
+-            let cnum = CrateNum::decode(decoder);
++            let encoded = CrateNum::from_u32(u32::decode(decoder));
++            if decoder.cdata.is_missing(encoded) {
++                return DUMMY_SP.with_ctxt(ctxt).data();
++            }
++            let cnum = decoder.map_encoded_cnum_to_current(encoded);
+             debug!(
+                 "SpecializedDecoder<Span>::specialized_decode: loading source files from cnum {:?}",
+                 cnum
+@@ -1059,6 +1081,11 @@ fn item_ident(&self, tcx: TyCtxt<'_>, item_index: DefIndex) -> Ident {
+     }
+ 
+     #[inline]
++    /// A procedural macro crate this one was built with, which is not loaded (see `no_proc_macros`)
++    fn is_missing(&self, encoded: CrateNum) -> bool {
++        encoded != LOCAL_CRATE && no_proc_macros() && self.cnum_map[encoded] == self.cnum
++    }
++
+     pub(super) fn map_encoded_cnum_to_current(&self, cnum: CrateNum) -> CrateNum {
+         if cnum == LOCAL_CRATE { self.cnum } else { self.cnum_map[cnum] }
+     }
+@@ -1358,6 +1385,13 @@ fn get_module_children(&self, tcx: TyCtxt<'_>, id: DefIndex) -> impl Iterator<It
+                 let reexports = self.root.tables.module_children_reexports.get(self, id);
+                 if !reexports.is_default() {
+                     for reexport in reexports.decode((self, tcx)) {
++                        // a macro of a crate that is not loaded: no name for it here
++                        if no_proc_macros()
++                            && let Res::Def(DefKind::Macro(..), id) = reexport.res
++                            && id == (DefId { krate: self.cnum, index: CRATE_DEF_INDEX })
++                        {
++                            continue;
++                        }
+                         yield reexport;
+                     }
+                 }
+diff --git a/compiler/rustc_metadata/src/rmeta/encoder.rs b/compiler/rustc_metadata/src/rmeta/encoder.rs
+index afa5646be..2b303a614 100644
+--- a/compiler/rustc_metadata/src/rmeta/encoder.rs
++++ b/compiler/rustc_metadata/src/rmeta/encoder.rs
+@@ -924,7 +924,8 @@ fn analyze_attr(attr: &rustc_attr_ir::Attribute, state: &mut AnalyzeAttrState) -
+         // We keep all doc comments reachable to rustdoc because they might be "imported" into
+         // downstream crates if they use `#[doc(inline)]` to copy an item's documentation into
+         // their own.
+-        if state.is_exported {
++        // Not with RUSTC_NO_DOCS: for libraries that are only linked with, where the comments are a third
++        if state.is_exported && std::env::var_os("RUSTC_NO_DOCS").is_none() {
+             should_encode = true;
+         }
+     } else if let rustc_attr_ir::Attribute::Parsed(AttributeKind::Doc(d)) = attr {
+diff --git a/compiler/rustc_metadata/src/rmeta/mod.rs b/compiler/rustc_metadata/src/rmeta/mod.rs
+index e3f3257ac..d5497b168 100644
+--- a/compiler/rustc_metadata/src/rmeta/mod.rs
++++ b/compiler/rustc_metadata/src/rmeta/mod.rs
+@@ -3,7 +3,7 @@
+ use std::num::NonZero;
+ 
+ use decoder::LazyDecoder;
+-pub(crate) use decoder::{CrateMetadata, CrateNumMap, MetadataBlob, TargetModifiers};
++pub(crate) use decoder::{no_proc_macros, CrateMetadata, CrateNumMap, MetadataBlob, TargetModifiers};
+ use def_path_hash_map::DefPathHashMapRef;
+ use encoder::EncodeContext;
+ pub use encoder::{EncodedMetadata, encode_metadata, rendered_const};
+diff --git a/compiler/rustc_session/src/filesearch.rs b/compiler/rustc_session/src/filesearch.rs
+index 10c62d932..d47423bad 100644
+--- a/compiler/rustc_session/src/filesearch.rs
++++ b/compiler/rustc_session/src/filesearch.rs
+@@ -341,6 +341,14 @@ fn from_env_args_next() -> Option<PathBuf> {
+         rustlib_path.exists().then_some(p)
+     }
+ 
+-    from_env_args_next()
+-        .unwrap_or_else(|| default_from_rustc_driver_dll().expect("Failed finding sysroot"))
++    from_env_args_next().unwrap_or_else(|| {
++        let from_dll = default_from_rustc_driver_dll();
++        // WASI has no way to find the path of the running binary or library, so there is no
++        // default sysroot. `Sysroot::new` computes this eagerly even when `--sysroot` is
++        // passed, so don't panic here; callers must pass `--sysroot` explicitly.
++        if cfg!(target_os = "wasi") && from_dll.is_err() {
++            return PathBuf::from("/");
++        }
++        from_dll.expect("Failed finding sysroot")
++    })
+ }
+diff --git a/compiler/rustc_session/src/output.rs b/compiler/rustc_session/src/output.rs
+index 4824abae6..e2eb73119 100644
+--- a/compiler/rustc_session/src/output.rs
++++ b/compiler/rustc_session/src/output.rs
+@@ -37,6 +37,10 @@ pub fn out_filename(
+ /// check this already -- however, the Linux linker will happily overwrite a
+ /// read-only file. We should be consistent.
+ pub fn check_file_is_writeable(file: &Path, sess: &Session) {
++    // WASI doesn't expose file permissions and reports every file as read-only.
++    if cfg!(target_os = "wasi") {
++        return;
++    }
+     if !is_writeable(file) {
+         sess.dcx().emit_fatal(FileIsNotWriteable { file });
+     }
+diff --git a/compiler/rustc_target/src/spec/targets/wasm32_wasip1_threads.rs b/compiler/rustc_target/src/spec/targets/wasm32_wasip1_threads.rs
+index 0fa7ae291..128da07f2 100644
+--- a/compiler/rustc_target/src/spec/targets/wasm32_wasip1_threads.rs
++++ b/compiler/rustc_target/src/spec/targets/wasm32_wasip1_threads.rs
+@@ -20,7 +20,13 @@ pub(crate) fn target() -> Target {
+ 
+     options.add_pre_link_args(
+         LinkerFlavor::WasmLld(Cc::No),
+-        &["--import-memory", "--export-memory", "--shared-memory", "--max-memory=1073741824"],
++        &[
++            "--import-memory",
++            "--export-memory",
++            "--shared-memory",
++            "--max-memory=1073741824",
++            "-lwasi-emulated-mman",
++        ],
+     );
+     options.add_pre_link_args(
+         LinkerFlavor::WasmLld(Cc::Yes),
+@@ -30,6 +36,7 @@ pub(crate) fn target() -> Target {
+             "-Wl,--export-memory,",
+             "-Wl,--shared-memory",
+             "-Wl,--max-memory=1073741824",
++            "-lwasi-emulated-mman",
+         ],
+     );
+ 
+diff --git a/src/bootstrap/src/core/build_steps/compile.rs b/src/bootstrap/src/core/build_steps/compile.rs
+index b1157ef38..40c194def 100644
+--- a/src/bootstrap/src/core/build_steps/compile.rs
++++ b/src/bootstrap/src/core/build_steps/compile.rs
+@@ -1480,8 +1480,11 @@ fn rustc_llvm_env(builder: &Builder<'_>, cargo: &mut Cargo, target: TargetSelect
+         && !target.contains("apple")
+         && !target.contains("solaris")
+     {
+-        let libstdcxx_name =
+-            if target.contains("windows-gnullvm") { "libc++.a" } else { "libstdc++.a" };
++        let libstdcxx_name = if target.contains("windows-gnullvm") || target.contains("wasi") {
++            "libc++.a"
++        } else {
++            "libstdc++.a"
++        };
+         let file = compiler_file(
+             builder,
+             &builder.cxx(target).unwrap(),
+diff --git a/src/bootstrap/src/core/build_steps/llvm.rs b/src/bootstrap/src/core/build_steps/llvm.rs
+index 7f0aa2a27..038564a2d 100644
+--- a/src/bootstrap/src/core/build_steps/llvm.rs
++++ b/src/bootstrap/src/core/build_steps/llvm.rs
+@@ -628,6 +628,12 @@ fn run(self, builder: &Builder<'_>) -> LlvmOutput {
+             enabled_llvm_projects.push("clang");
+         }
+ 
++        if target.contains("wasi") {
++            // The in-process linker used when rustc is hosted on WASI needs the lld libraries.
++            // See compiler/rustc_llvm/llvm-wrapper/LLD.cpp.
++            enabled_llvm_projects.push("lld");
++        }
++
+         // We want libxml to be disabled.
+         // See https://github.com/rust-lang/rust/pull/50104
+         cfg.define("LLVM_ENABLE_LIBXML2", "OFF");
+@@ -702,6 +708,10 @@ fn run(self, builder: &Builder<'_>) -> LlvmOutput {
+         configure_cmake(builder, target, &mut cfg, true, ldflags, CcFlags::default(), &[]);
+         configure_llvm(builder, target, &mut cfg);
+ 
++        if target.contains("wasi") {
++            configure_llvm_for_wasi(builder, target, &mut cfg);
++        }
++
+         for (key, val) in &builder.config.llvm_build_config {
+             cfg.define(key, val);
+         }
+@@ -866,6 +876,76 @@ fn try_link_with_in_tree_lld(
+     }
+ }
+ 
++/// Settings for building LLVM (and the LLD libraries) to run on WASI, needed when rustc
++/// itself is hosted on WASI. Only used when `target` is a WASI target.
++fn configure_llvm_for_wasi(
++    builder: &Builder<'_>,
++    target: TargetSelection,
++    cfg: &mut cmake::Config,
++) {
++    let wasi_sdk_path = builder
++        .wasi_sdk_path
++        .as_ref()
++        .expect("WASI_SDK_PATH must be set to build LLVM for a WASI target");
++    let wasi_sdk_path = wasi_sdk_path.to_str().expect("invalid WASI_SDK_PATH");
++
++    // LLVM has some (unreachable in our configuration) calls to mmap.
++    let wasi_cflags = " -D_WASI_EMULATED_MMAN";
++    let mut wasi_ldflags = String::from(" -lwasi-emulated-mman");
++    // Depending on the code being compiled, both Clang and LLD can consume unbounded amounts of memory.
++    wasi_ldflags.push_str(" -Wl,--max-memory=4294967296");
++    // Compiling C++ code requires a lot of stack space and can overflow and corrupt the heap.
++    wasi_ldflags.push_str(" -Wl,-z,stack-size=1048576 -Wl,--stack-first");
++
++    let toolchain_file = if target.contains("threads") {
++        format!("{wasi_sdk_path}/share/cmake/wasi-sdk-pthread.cmake")
++    } else {
++        format!("{wasi_sdk_path}/share/cmake/wasi-sdk.cmake")
++    };
++
++    cfg.define("WASI", "TRUE")
++        .define("CMAKE_TOOLCHAIN_FILE", toolchain_file)
++        .define("CMAKE_EXECUTABLE_SUFFIX", ".wasm")
++        // rustc in the browser: for RISC-V and Xtensa (an experimental target) only, and small, since it is downloaded
++        .define("LLVM_TARGETS_TO_BUILD", "RISCV")
++        .define("CMAKE_C_FLAGS_RELEASE", "-Os -DNDEBUG")
++        .define("CMAKE_CXX_FLAGS_RELEASE", "-Os -DNDEBUG")
++        .define("CMAKE_C_FLAGS", wasi_cflags)
++        .define("CMAKE_CXX_FLAGS", wasi_cflags)
++        .define("CMAKE_EXE_LINKER_FLAGS", wasi_ldflags)
++        .define("LLVM_BUILD_SHARED_LIBS", "OFF")
++        .define("LLVM_ENABLE_PIC", "OFF")
++        .define("LLVM_BUILD_STATIC", "ON")
++        .define("LLVM_BUILD_RUNTIME", "OFF")
++        .define("LLVM_BUILD_TOOLS", "OFF")
++        .define("LLVM_INCLUDE_UTILS", "OFF")
++        .define("LLVM_BUILD_UTILS", "OFF")
++        .define("LLVM_INCLUDE_RUNTIMES", "OFF")
++        .define("LLVM_INCLUDE_EXAMPLES", "OFF")
++        .define("LLVM_INCLUDE_TESTS", "OFF")
++        .define("LLVM_INCLUDE_BENCHMARKS", "OFF")
++        .define("LLVM_INCLUDE_DOCS", "OFF")
++        .define("LLD_BUILD_TOOLS", "OFF")
++        .define("CMAKE_BUILD_TYPE", "MinSizeRel")
++        .define("HAVE_DLOPEN", "");
++
++    // No tools are needed (and most don't build on WASI): the compiler only links the
++    // libraries. Disable every tool in llvm/tools rather than listing them, so that tools
++    // added by newer LLVM versions don't break the build.
++    if let Ok(tools) = std::fs::read_dir(builder.src.join("src/llvm-project/llvm/tools")) {
++        for tool in tools.flatten().filter(|tool| tool.path().is_dir()) {
++            let name = tool.file_name().to_string_lossy().to_uppercase().replace('-', "_");
++            cfg.define(format!("LLVM_TOOL_{name}_BUILD"), "OFF");
++        }
++    }
++
++    if target.contains("threads") {
++        cfg.define("LLVM_ENABLE_THREADS", "ON");
++    } else {
++        cfg.define("LLVM_ENABLE_THREADS", "OFF");
++    }
++}
++
+ fn configure_cmake(
+     builder: &Builder<'_>,
+     target: TargetSelection,
+diff --git a/src/bootstrap/src/core/builder/cargo.rs b/src/bootstrap/src/core/builder/cargo.rs
+index 754f4a547..4f9373efd 100644
+--- a/src/bootstrap/src/core/builder/cargo.rs
++++ b/src/bootstrap/src/core/builder/cargo.rs
+@@ -394,6 +394,13 @@ fn configure_linker(&mut self, builder: &Builder<'_>) -> &mut Cargo {
+             self.rustdocflags.arg(&arg);
+         }
+ 
++        if target.contains("wasi") && builder.config.hosts.contains(&target) {
++            // rustc itself is being built for a WASI host. The target's self-contained linking
++            // needs lld to be present, but getting that to link for WASI is difficult, so use
++            // the external WASI SDK linker instead.
++            self.rustflags.arg("-Clink-self-contained=no");
++        }
++
+         match builder.config.compress_debuginfo(target) {
+             CompressDebuginfo::Zlib => {
+                 // Do not enable Zlib compression on:

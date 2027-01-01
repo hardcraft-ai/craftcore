@@ -1,6 +1,6 @@
-# The update bootloader for an RP2040
+# The update bootloader for an RP2040 and an RP2350
 
-For an RP2040 with 2 MB of flash, such as a Raspberry Pi Pico. It sits in the first 32 kB of the flash (6 kB of them
+For an RP2040 with 2 MB of flash, such as a Raspberry Pi Pico, and an RP2350 with 4 MB, such as a Pico 2. It sits in the first 32 kB of the flash (6 kB of them
 used) and does one thing at every start: what was asked for at the last one.
 
 - A new program waits in slot B and `++fw install` asked for it: the two slots change places, unit by unit.
@@ -21,7 +21,9 @@ lines as [boot-stm32wl](../boot-stm32wl), with another chip's flash driver in th
 | 0x10090000 | 516 kB | slot B: a new image is received here |
 | 0x10111000 | 956 kB | nobody's |
 
-The numbers are `layout::RP2040_2M` in craftcore-boot, and [memory.x](memory.x) here and in the program. They are
+The numbers are `layout::RP2040_2M` in craftcore-boot, and [memory-rp2040.x](memory-rp2040.x) here and the program's own. On an
+RP2350 (`layout::RP2350_4M`, [memory-rp2350.x](memory-rp2350.x)) the slots are twice as long, so slot B is at 0x10110000, and in
+place of the second stage there is the image definition its boot ROM looks for. They are
 not the C firmware's ([fw-pico](../../fw-pico)): an update file made for one is refused by the other.
 
 ## Build and install
@@ -32,6 +34,12 @@ BOOTSEL button while plugging it in, then:
 ```sh
 picotool erase -r 0x10008000 0x10010000     # a Pico that had other firmware: empty notes and settings
 cargo run --release                         # picotool writes the bootloader; the Pico stays in BOOTSEL
+```
+
+For an RP2350, with the target `thumbv8m.main-none-eabihf`:
+
+```sh
+cargo run --release --no-default-features --features rp2350 --target thumbv8m.main-none-eabihf
 ```
 
 Once per board. The program goes in after it the same way the first time ([hello-pico](../hello-pico)), and over
@@ -48,4 +56,5 @@ the two together or neither.
 ## Tested
 
 On a Pico: see [hello-pico](../hello-pico/README.md#tested). Not tested: a power cut or a reset in the middle of
-an exchange on this chip (on the STM32WL the same exchange was reset 117 times), and a board with more flash.
+an exchange on this chip (on the STM32WL the same exchange was reset 117 times), and a board with more flash. The RP2350's has started a program on an emulated chip
+only.

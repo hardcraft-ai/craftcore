@@ -247,9 +247,10 @@ function header(raw) {
   const meta = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n)));
   return { meta, blob: raw.subarray(4 + n) };
 }
-function unpack(raw, base = null) {
+// bases: the files that boards have in common, each a pack of its own
+function unpack(raw, bases = []) {
   const { meta, blob } = header(raw), fs = new Files();
-  for (const [m, b] of [...(base ? [header(base)] : []), { meta, blob }].map((x) => [x.meta, x.blob]))
+  for (const [m, b] of [...bases.map(header), { meta, blob }].map((x) => [x.meta, x.blob]))
     for (const [path, [off, len]] of Object.entries(m.files)) fs.put(path, b.subarray(off, off + len), true);
   delete meta.files;
   return { meta, fs };
@@ -574,7 +575,18 @@ async function buildRust(module, bundle, files, progress = () => {}) {
   const elf = fs.get('/out/main');
   if (r.code || !elf) return { ok: false, log, times };
   t = performance.now();
-  const { base, bin } = elfToBin(elf), at = base - XIP, [slot, max] = meta.flash.program;
+  if (meta.esp) {                                            // with ESP-IDF's bootloader and partitions, as a program in C is
+    const packed = await espPack(meta, fs, elf);
+    times.pack = performance.now() - t;
+    return { ok: true, log, times, chip: meta.chip, ...packed };
+  }
+  const { base, bin, parts } = elfToBin(elf);
+  if (!meta.flash) {                                         // no update bootloader: as a program in C is
+    const packed = await pack(meta, fs, bin, base, parts);
+    times.pack = performance.now() - t;
+    return { ok: true, log, times, size: bin.length, chip: meta.chip, ...packed };
+  }
+  const at = base - XIP, [slot, max] = meta.flash.program;
   if (at !== slot) throw new Error(`the program starts at 0x${base.toString(16)}, not in its slot`);
   if (bin.length > max) return { ok: false, log: `${log}error: the program is ${bin.length} bytes, the limit is ${max}\n`, times };
   // the bootloader; its notes empty (an update that was on trial is over); the program, and what describes it
@@ -583,7 +595,7 @@ async function buildRust(module, bundle, files, progress = () => {}) {
   const fw = new Uint8Array(96 + bin.length); fw.set(header); fw.set(bin, 96);
   const u = uf2([[0, fs.get('/boot.bin')], [meta.flash.state[0], new Uint8Array(meta.flash.state[1]).fill(0xff)], [slot, bin], [meta.flash.manifest, manifest]], FAMILY[meta.chip]);
   times.pack = performance.now() - t;
-  return { ok: true, log, times, size: bin.length, chip: meta.chip, fw, uf2: u };
+  return { ok: true, log, times, size: bin.length, chip: meta.chip, fw, uf2: meta.chip === 'rp2350' ? withAbsolute(u) : u };
 }
 
 // ---------------------------------------------------------------- as a worker
@@ -605,20 +617,21 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
     return gunzip(all);
   };
-  // The board's bundle, and the compiler it names (Arm's, or the ESP chips'), each loaded once
+  // The board's bundle, and the compiler it names (Arm's, or the ESP chips'; for C or for Rust), each loaded once
   // share: the page keeps the compiler for its other workers, and hands it to them (modules)
   const ready = async (board, share) => {
     if (!bundles.has(board)) {
       postMessage({ progress: `loading ${board}'s libraries…` });
-      const raw = await fetched(`cc/${board}.pack.gz`, board), { base } = header(raw).meta;
-      if (base && !bases.has(base)) bases.set(base, await fetched(`cc/${base}`, 'libraries'));
-      bundles.set(board, unpack(raw, base ? bases.get(base) : null));
+      const raw = await fetched(`cc/${board}.pack.gz`, board), { base = [] } = header(raw).meta;
+      for (const b of base) if (!bases.has(b)) bases.set(b, await fetched(`cc/${b}`, 'libraries'));
+      bundles.set(board, unpack(raw, base.map((b) => bases.get(b))));
     }
-    const bundle = bundles.get(board), which = bundle.meta.language === 'rust' ? 'rust' : bundle.meta.compiler || 'arm';
+    const bundle = bundles.get(board), arch = bundle.meta.compiler || 'arm';
+    const which = bundle.meta.language !== 'rust' ? arch : arch === 'esp' ? 'rust-esp' : 'rust';
     if (!modules.has(which)) {
       const t = performance.now();
-      postMessage({ progress: `loading the compiler (once, about ${{ rust: 30, esp: 25 }[which] || 20} MB)…` });
-      modules.set(which, await WebAssembly.compile(await fetched(`cc/${{ rust: 'rustc', esp: 'llvm-esp' }[which] || 'llvm'}.wasm.gz`, 'compiler')));
+      postMessage({ progress: `loading the compiler (once, about ${{ rust: 30, 'rust-esp': 30, esp: 25 }[which] || 20} MB)…` });
+      modules.set(which, await WebAssembly.compile(await fetched(`cc/${{ rust: 'rustc', 'rust-esp': 'rustc-esp', esp: 'llvm-esp' }[which] || 'llvm'}.wasm.gz`, 'compiler')));
       if (share) postMessage({ module: [which, modules.get(which)] });
       postMessage({ progress: `compiler ready in ${((performance.now() - t) / 1000).toFixed(1)} s` });
     }

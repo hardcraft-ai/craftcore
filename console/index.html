@@ -896,7 +896,7 @@ $('uf2file').onchange = async () => {
   catch (e) { if (e.name !== 'NotFoundError') log(e.message, 'e'); }
 };
 
-// ---------------------------------------------------------------- an ESP32-S3 or ESP32, through its ROM's loader (esp.js)
+// ---------------------------------------------------------------- an ESP32, S3, C3 or C6, through its ROM's loader (esp.js)
 const button = (label, host) => new Promise((ok) => {       // the browser's device chooser opens only from a click
   const b = document.createElement('button'); b.textContent = label; b.className = 'primary';
   b.onclick = () => { host.hidden = true; ok(); };
@@ -933,8 +933,9 @@ async function installEsp(image) {
 }
 
 $('installesp').onclick = () => installEsp(async (chip) => {
-  const boards = chip === 'esp32s3' ? [['feather_esp32s3', 'Adafruit ESP32-S3 Feather'], ['esp32s3', 'another ESP32-S3 board']] : [['maker_esp32', 'Cytron Maker ESP32'], ['esp32', 'another ESP32 board']];
-  log(`an ${chip === 'esp32s3' ? 'ESP32-S3' : 'ESP32'}: which board is it?`, 'i');
+  const boards = { esp32s3: [['feather_esp32s3', 'Adafruit ESP32-S3 Feather'], ['esp32s3', 'another ESP32-S3 board']], esp32: [['maker_esp32', 'Cytron Maker ESP32'], ['esp32', 'another ESP32 board']],
+    esp32c3: [['xiao_esp32c3', 'Seeed XIAO ESP32-C3']], esp32c6: [['xiao_esp32c6', 'Seeed XIAO ESP32-C6']] }[chip];
+  log(`an ${chip.toUpperCase().replace(/^ESP32(?=.)/, 'ESP32-')}: which board is it?`, 'i');
   const b = await new Promise((ok) => {
     $('esppick').replaceChildren(...[...boards, [null, 'Cancel']].map(([id, name]) => {
       const el = document.createElement('button'); el.textContent = name;

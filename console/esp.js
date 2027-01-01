@@ -1,23 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Hardcraft
 //
-// Writing an ESP32-S3's or ESP32's flash over its serial port (Web Serial), through the loader in the chip's own ROM.
+// Writing the flash of an ESP32, S3, C3 or C6 over its serial port (Web Serial), through the loader in the chip's own ROM.
 // The protocol is the one Espressif documents: packets in SLIP frames, the image compressed, its MD5 asked back. Nothing
 // of ours or Espressif's is loaded into the chip for it.
 //
-//   const e = await connect(port)          restarts the chip into its ROM's loader; e.chip: 'esp32s3' or 'esp32'
+//   const e = await connect(port)          restarts the chip into its ROM's loader; e.chip: 'esp32', 'esp32s3', 'esp32c3' or 'esp32c6'
 //   await e.write(parsed, progress)        { written, pieces, kb }: pieces that are there already are left alone
 //   await e.run()                          restarts it into its program
 //   await e.close()
 //   parse(bytes)                           craftcore's -full.bin: { chip, at, pieces: [[address, bytes], ...] }, or null
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const CHIP_ID = { 0: 'esp32', 9: 'esp32s3' };
+const CHIP_ID = { 0: 'esp32', 5: 'esp32c3', 9: 'esp32s3', 13: 'esp32c6' };
+const named = (chip) => chip.toUpperCase().replace(/^ESP32(?=.)/, 'ESP32-');
+// The two watchdogs that go on after a reset through the chip's own USB port. The first's configuration and its lock; the
+// second's configuration, its lock and key, and the bit with which it feeds itself
+const WATCHDOGS = {
+  esp32s3: [0x60008098, 0x600080b0, 0x600080b4, 0x600080b8, 0x8f1d312a, 0x80000000],
+  esp32c3: [0x60008090, 0x600080a8, 0x600080ac, 0x600080b0, 0x8f1d312a, 0x80000000],
+  esp32c6: [0x600b1c00, 0x600b1c18, 0x600b1c1c, 0x600b1c20, 0x50d83aa1, 0x00040000],
+};
 const BLOCK = 0x400;                    // what the ROM takes at a time
 const FAST = 460800;                    // the line's speed through a bridge, once the loader answers
 const ESPRESSIF = 0x303a, SERIAL_JTAG = 0x1001;
 
-// The bridges boards commonly have in front of an ESP32 (Silicon Labs, WCH, FTDI), the S3's own port, and Adafruit's
+// The bridges boards commonly have in front of an ESP32 (Silicon Labs, WCH, FTDI), the newer chips' own port, and Adafruit's
 export const FILTERS = [0x303a, 0x10c4, 0x1a86, 0x0403, 0x239a].map((usbVendorId) => ({ usbVendorId }));
 
 // ---------------------------------------------------------------- the image
@@ -182,12 +190,13 @@ export async function connect(port) {
       const { data } = await cmd(CMD.SECURITY, new Uint8Array(0), { size: 20 });
       const id = new DataView(data.buffer, data.byteOffset).getUint32(12, true);
       chip = CHIP_ID[id];
-      if (!chip) throw new Error(`this is another chip of the family (number ${id}): an ESP32-S3 or ESP32 is what this page knows`);
+      if (!chip) throw new Error(`this is another chip of the family (number ${id}): an ESP32, ESP32-S3, ESP32-C3 or ESP32-C6 is what this page knows`);
     }
-    if (chip === 'esp32s3' && own) {
+    if (WATCHDOGS[chip] && own) {
       // Reset through its own USB port leaves the watchdogs of the last program running: stop one, let the other feed itself
-      await writeReg(0x600080b0, 0x50d83aa1); await writeReg(0x60008098, 0); await writeReg(0x600080b0, 0);
-      await writeReg(0x600080b8, 0x8f1d312a); await writeReg(0x600080b4, ((await readReg(0x600080b4)) | 0x80000000) >>> 0); await writeReg(0x600080b8, 0);
+      const [dog, lock, superDog, superLock, key, feeds] = WATCHDOGS[chip];
+      await writeReg(lock, 0x50d83aa1); await writeReg(dog, 0); await writeReg(lock, 0);
+      await writeReg(superLock, key); await writeReg(superDog, ((await readReg(superDog)) | feeds) >>> 0); await writeReg(superLock, 0);
     }
     if (!own) {                                     // through a bridge the line's speed is what takes the time
       await cmd(CMD.BAUD, u32(FAST, 0));
@@ -209,7 +218,7 @@ export async function connect(port) {
   return {
     chip,
     async write({ chip: forChip, pieces }, progress = () => {}) {
-      if (forChip !== chip) throw new Error(`this board has an ${chip.toUpperCase().replace('S3', '-S3')}; the program is for an ${forChip.toUpperCase().replace('S3', '-S3')}`);
+      if (forChip !== chip) throw new Error(`this board has an ${named(chip)}; the program is for an ${named(forChip)}`);
       const end = Math.max(...pieces.map(([a, b]) => a + b.length)), all = pieces.reduce((t, [, b]) => t + b.length, 0);
       await cmd(CMD.SPI_PARAMS, u32(0, end > 0x400000 ? 0x1000000 : 0x400000, 0x10000, 0x1000, 0x100, 0xffff));
       let done = 0, written = 0;

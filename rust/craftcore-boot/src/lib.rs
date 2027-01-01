@@ -72,6 +72,15 @@ pub mod layout {
         active: Area { at: 0x1_0000, size: 0x8_0000 },
         staging: Area { at: 0x9_0000, size: 0x8_1000 },
     };
+
+    /// RP2350 with 4 MB of flash in units of 4 kB, as on a Raspberry Pi Pico 2: as above, with a program of at most
+    /// 1020 kB. What comes after slot B is nobody's.
+    pub const RP2350_4M: Layout = Layout {
+        state: Area { at: 0x8000, size: 0x1000 },
+        settings: Area { at: 0x9000, size: 0x7000 },
+        active: Area { at: 0x1_0000, size: 0x10_0000 },
+        staging: Area { at: 0x11_0000, size: 0x10_1000 },
+    };
 }
 
 /// An [`Area`] of a flash that others use too, as a flash of its own.

@@ -11,11 +11,12 @@
 //   again    the board needs the user's hand: asked over and over, with this said
 //   reply    what an answer to that looks like: the board's other lines meanwhile are somebody else's
 //   learnt   told when it is right
-//   needs    'net': only for a board with Wi-Fi
+//   needs    ['net', 'button', 'led']: only for a board that has them
+// {button} in a text is what the board calls its button.
 export const PROJECT = 'rust-lessons';
 
 export const LESSONS = [
-  { id: 'light', title: 'The light',
+  { id: 'light', title: 'The light', needs: ['led'],
     what: '`led(true)` lights the board\'s LED, and `Timer` waits: in milliseconds, a thousandth of a second each.',
     todo: 'Make the light ten times as fast: change both 1000s to 100, and press Run.',
     answer: [['1000', '100'], ['1000', '100']],
@@ -48,26 +49,42 @@ export const LESSONS = [
     learnt: 'It is in the memory until the board restarts: send ++rst, and it counts from the start again.' },
   { id: 'owner', title: 'One owner',
     what: 'Every value has one owner. `pulse(wire)` gives the pin away, so there is nothing left to give the second time.',
-    todo: 'Lend it instead: pulse takes `pin: &mut Flex<\'static>` (without the mut before it), and is called with `&mut wire`.',
-    answer: [['mut pin: Flex<', 'pin: &mut Flex<'], ['pulse(wire)', 'pulse(&mut wire)'], ['pulse(wire)', 'pulse(&mut wire)']],
+    todo: 'Lend it instead: pulse takes `pin: &mut Pin` (without the mut before it), and is called with `&mut wire`.',
+    answer: [['mut pin: Pin', 'pin: &mut Pin'], ['pulse(wire)', 'pulse(&mut wire)'], ['pulse(wire)', 'pulse(&mut wire)']],
     stops: 'use of moved value: `wire`',
     ask: [{ send: '++pulse', want: /^two pulses$/ }],
     learnt: 'Two parts of a program can never drive the same pin, or fill the same buffer, by accident: it does not build.' },
-  { id: 'together', title: 'Two things at once',
+  { id: 'together', title: 'Two things at once', needs: ['led', 'button'],
     what: '`blink()` never ends, so `count()` never gets its turn. `join` runs both: one goes on while the other waits.',
-    todo: 'Make the two lines of app() one: join(blink(), count()).await; Run it, and press the BOOTSEL button of the board.',
+    todo: 'Make the two lines of app() one: join(blink(), count()).await; Run it, and press the {button} button of the board.',
     answer: [['blink().await;\n    count().await;', 'join(blink(), count()).await;']],
-    ask: [{ send: '++presses', want: /^[1-9]\d*$/ }], reply: /^\d+$/, again: 'Now press the BOOTSEL button (BOOT on some boards) on the board.',
+    ask: [{ send: '++presses', want: /^[1-9]\d*$/ }], reply: /^\d+$/, again: 'Now press the {button} button on the board.',
     learnt: 'The light and the button at the same time, with no operating system: at every `.await` the other one gets its turn.' },
-  { id: 'network', title: 'On the network', needs: 'net',
+  { id: 'network', title: 'On the network', needs: ['net'],
     what: 'The board fetches a page. Every step on the way can fail, and each `?` leaves at once if it does.',
-    todo: 'Nothing to write: press Run, then send ++wifi NAME PASSWORD of your own network. The board keeps it.',
+    todo: 'Nothing to write: press Run, then {join}.',
     answer: [],
-    ask: [{ send: '++get example.com', want: /^HTTP\/1\.\d \d+/, wait: 12000 }], reply: /^(HTTP|error: no answer)/, again: 'Send ++wifi NAME PASSWORD on the line below, with your own network\'s name and password.',
+    ask: [{ send: '++get example.com', want: /^HTTP\/1\.\d \d+/, wait: 12000 }], reply: /^(HTTP|error: no answer)/, again: '{online}',
     learnt: 'Your board is on the internet, in Rust you can read. Now make something of your own: + in the project list, or ask Claude.' },
 ];
 
-export const lessonsFor = (net) => LESSONS.filter((l) => l.needs !== 'net' || net);
+// What is on the boards that craft knows: a Pico has a LED and its BOOTSEL button
+const bare = { led: false, button: null };      // a chip whose board may be anything
+const HAS = {
+  pico_w: { net: true }, pico2_w: { net: true }, tiny2040: { button: 'BOOT' },
+  stm32f042: bare, stm32f072: bare, stm32l432: bare, xiao_nrf52840: { button: null }, nrf52dk: { button: 'BUTTON 1' },
+  nucleo_h563zi: { button: 'blue' }, nucleo_h563zi_net: { button: 'blue', net: true, cable: true }, nucleo_g071rb: { button: 'blue' }, nucleo_wba55cg: { button: 'B1' },
+  nucleo_wl33cc1: { button: 'B1' }, max32657: { button: 'SW2' }, same51_cnano: { button: 'SW0' }, pic32cm_cnano: { button: 'SW0' },
+  efr32mg22: { button: null }, efr32mg24: { button: 'BTN0' }, simg301: { button: null }, cc2652: { button: 'BTN-1' },
+  feather_esp32s3: { button: 'BOOT' }, maker_esp32: { button: 'BOOT' }, xiao_esp32c3: { led: false, button: 'BOOT' }, xiao_esp32c6: { button: 'BOOT' },
+};
+export const has = (board) => ({ led: true, button: 'BOOTSEL', net: false, ...HAS[board] });
+// The lessons that one of the boards at least can take
+export const lessonsFor = (...boards) => LESSONS.filter((l) => boards.some((b) => (l.needs || []).every((n) => has(b)[n])));
+// A lesson's text, for one board
+export const said = (text, board) => text.replace('{button}', has(board).button || 'user')
+  .replace('{join}', has(board).cable ? 'put a network cable from your router into the board' : 'send ++wifi NAME PASSWORD of your own network. The board keeps it')
+  .replace('{online}', has(board).cable ? 'Put a network cable from your router into the board; ++net says when it has an address.' : 'Send ++wifi NAME PASSWORD on the line below, with your own network\'s name and password.');
 
 // The start made into a right answer
 export function solve(lesson, text) {

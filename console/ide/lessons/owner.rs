@@ -3,10 +3,8 @@
 #![no_main]
 use craft::*;
 
-use craft::embassy_rp::gpio::Flex;
-
 /// Up for a moment, and down again
-async fn pulse(mut pin: Flex<'static>) {
+async fn pulse(mut pin: Pin) {
     pin.set_high();
     Timer::after_millis(5).await;
     pin.set_low();
@@ -18,7 +16,7 @@ impl Device for Lesson {
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
         match line {
             "pulse" => {
-                let Some(mut wire) = pin("GP2") else { return false };
+                let Some(mut wire) = pin(A_PIN) else { return false };
                 wire.set_as_output();
                 pulse(wire).await;
                 pulse(wire).await;

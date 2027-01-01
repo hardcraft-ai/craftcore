@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Pico W on a Wi-Fi network, as a device of craftcore's: `++wifi NAME PASSWORD` once, kept sealed; then the line
-//! protocol on TCP port 5025 and on the console page the board serves at http://NAME.local/, `++id` on UDP 5025, and
-//! the name on the network by mDNS. The program's own sockets go on the same network: [`net`].
+//! A board on a network, as a device of craftcore's: the line protocol on TCP port 5025 and on the console page the
+//! board serves at http://NAME.local/, `++id` on UDP 5025, and the name on the network by mDNS. The program's own sockets
+//! go on the same network: [`net`]. How the board gets there is wifi.rs's or eth.rs's.
 //!
 //! The tasks are those of rust/hello-pico-w, as plain futures.
 use core::cell::Cell;
@@ -10,54 +10,21 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use craftcore::mdns::{self, Host as MdnsHost, To};
 use craftcore::web::{self, Event, Frames, Request};
-use craftcore::{Input, Reply, Str};
-use craftcore_store::{Fault, Random, Seal, Store};
-use cyw43::JoinOptions;
+use craftcore::{Input, Str};
 use embassy_futures::select::{select, select3, Either, Either3};
 use embassy_net::tcp::{State, TcpSocket};
 use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{IpAddress, IpEndpoint, Ipv4Address, Stack};
-use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::pipe::Pipe;
-use embassy_sync::signal::Signal;
 use embassy_sync::watch::Watch;
-use embassy_time::{with_timeout, Duration, Instant, Timer};
-use embedded_storage::nor_flash::NorFlash;
+use embassy_time::{with_timeout, Duration, Timer};
 
 /// The line protocol's TCP port, and the UDP port that answers "++id": the C firmware's
-const PORT: u16 = 5025;
+pub(crate) const PORT: u16 = 5025;
 type M = CriticalSectionRawMutex;
 
-/// A network to join; an empty name leaves the one joined
-#[derive(Clone, Copy)]
-struct Network {
-    ssid: Str<32>,
-    pass: Str<64>,
-}
-
-/// How the link is, as `++wifi` says it
-#[derive(Clone, Copy, PartialEq)]
-enum Link {
-    Off,
-    Joining,
-    NotFound,
-    WrongPassword,
-    /// The join failed with the radio's status code, or (`LINK_LOST`) the link went down after it
-    Failed(u8),
-    NoAddress,
-    Up([u8; 4]),
-}
-
-static NETWORK: Signal<M, Network> = Signal::new();
-static LINK: Mutex<M, Cell<Link>> = Mutex::new(Cell::new(Link::Off));
-/// `Link::Failed`'s code for a link that went down after joining
-const LINK_LOST: u8 = 0xff;
-/// `Link::Failed`'s code for a join that never ended
-const JOIN_TIMEOUT: u8 = 0xfe;
-/// Joins tried since the network was last up, said by `++wifi` while it is not
-static TRIES: AtomicU32 = AtomicU32::new(0);
 /// Bytes from the TCP client to the line protocol, and its replies back
 static TCP_IN: Pipe<M, 512> = Pipe::new();
 static TCP_OUT: Pipe<M, 1024> = Pipe::new();
@@ -72,117 +39,37 @@ static WS_GEN: AtomicU32 = AtomicU32::new(0);
 /// The newest client's number, watched by the older one: it goes at once, before it can take the new one's replies
 static WS_NEWEST: Watch<M, u32, WEB_TASKS> = Watch::new();
 
-/// The network's name, for `++wifi`
-static SSID: Mutex<M, Cell<Str<32>>> = Mutex::new(Cell::new(Str::new()));
-
 /// The console page, gzipped by build.rs from console/index.html
 static PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/page.html.gz"));
 const WEB_PORT: u16 = 80;
 
-fn link() -> Link {
-    LINK.lock(|l| l.get())
-}
-
-fn set_link(v: Link) {
-    LINK.lock(|l| l.set(v));
-}
-
 /// The network, once the board is on one: sockets of the program's own are made on it
 /// (`embassy_net::tcp::TcpSocket::new(net, ..)`), and names looked up. Four at a time.
 pub fn net() -> Option<Stack<'static>> {
-    match link() {
-        Link::Up(_) => STACK.lock(|s| s.0.get()),
-        _ => None,
-    }
+    ip().and_then(|_| STACK.lock(|s| s.0.get()))
 }
 
 /// The board's address on the network, once it has one.
 pub fn ip() -> Option<[u8; 4]> {
-    match link() {
-        Link::Up(ip) => Some(ip),
-        _ => None,
-    }
+    ADDRESS.lock(|a| a.get())
+}
+
+static ADDRESS: Mutex<M, Cell<Option<[u8; 4]>>> = Mutex::new(Cell::new(None));
+
+/// The address, or none, as whoever looks after the link has it
+pub(crate) fn set_address(ip: Option<[u8; 4]>) {
+    ADDRESS.lock(|a| a.set(ip));
+}
+
+/// Is somebody on the line protocol's TCP port?
+pub(crate) fn client() -> bool {
+    TCP_CLIENT.load(Ordering::Relaxed)
 }
 
 struct Shared(Cell<Option<Stack<'static>>>);
-// SAFETY: the RP2040's second core is not started, and no interrupt handler uses the stack
+// SAFETY: the program runs on one core, and no interrupt handler uses the stack
 unsafe impl Send for Shared {}
 static STACK: Mutex<M, Shared> = Mutex::new(Shared(Cell::new(None)));
-
-/// `++wifi`'s settings, in the settings' part of the flash
-pub struct Settings<F: NorFlash> {
-    /// None: that part could not be used
-    store: Option<Store<F, 192>>,
-    /// Seals the network's name and password: the key is made from this board's id
-    seal: Seal<ChipRandom>,
-}
-
-impl<F: NorFlash> Settings<F> {
-    pub fn new(flash: F, uid: &[u8]) -> Self {
-        Self { store: Store::new(flash).ok(), seal: Seal::new(uid, "craft wifi", ChipRandom) }
-    }
-
-    /// Joins the network that was kept, if one was
-    pub async fn start(&mut self) {
-        let Some(store) = self.store.as_mut() else { return };
-        if let Ok(Some(kept)) = store.get_sealed(&self.seal, "wifi").await {
-            if let Some(n) = network_from(kept) {
-                join(n);
-            }
-        }
-    }
-
-    /// Keeps the network. A board that ran another program before has something else in the settings' place (the C
-    /// craftcore's program is there): what is no store is erased, and the settings begin from nothing
-    async fn keep(&mut self, n: &Network) -> Result<(), Fault> {
-        match self.write(n).await {
-            Err(Fault::Flash) => {
-                self.store.as_mut().ok_or(Fault::Area)?.erase().await?;
-                self.write(n).await
-            }
-            done => done,
-        }
-    }
-
-    async fn write(&mut self, n: &Network) -> Result<(), Fault> {
-        let store = self.store.as_mut().ok_or(Fault::Area)?;
-        if n.ssid.is_empty() {
-            return store.remove("wifi").await;
-        }
-        let (ssid, pass) = (n.ssid.as_bytes(), n.pass.as_bytes());
-        let mut kept = [0u8; 97];
-        kept[..ssid.len()].copy_from_slice(ssid);
-        kept[ssid.len() + 1..][..pass.len()].copy_from_slice(pass);
-        let done = store.set_sealed(&mut self.seal, "wifi", &kept[..ssid.len() + 1 + pass.len()]).await;
-        kept.fill(0);
-        done
-    }
-
-    /// `++wifi [NAME PASSWORD | off]`
-    pub async fn command(&mut self, a: Option<&str>, host: &str, reply: &mut Reply<'_>) {
-        if let Some(a) = a {
-            if !reply.trusted() {
-                reply.text("error: Wi-Fi settings can only be changed over USB\n");
-                return;
-            }
-            let n = if a == "off" { Network { ssid: Str::new(), pass: Str::new() } } else { parse_wifi(a) };
-            if let Err(why) = self.keep(&n).await {
-                let _ = writeln!(reply, "error: could not store the network settings ({why:?})");
-                return;
-            }
-            join(n);
-        }
-        let _ = wifi_status(reply, host);
-        let _ = writeln!(reply);
-    }
-}
-
-fn join(n: Network) {
-    TRIES.store(0, Ordering::Relaxed);
-    SSID.lock(|s| s.set(n.ssid));
-    set_link(if n.ssid.is_empty() { Link::Off } else { Link::Joining });
-    NETWORK.signal(n);
-}
 
 /// The links beside USB: the TCP client and the console page's WebSocket, neither of them trusted
 pub struct Links {
@@ -236,191 +123,25 @@ pub async fn reply(to: From, data: &[u8]) {
     let _ = with_timeout(Duration::from_millis(500), pipe.write_all(data)).await;
 }
 
-/// Everything on the network, for ever; `led` is what the radio's LED is to show
-pub async fn run(control: cyw43::Control<'_>, stack: Stack<'static>, name: &str, id: &str, led: impl Fn() -> bool) {
+/// DHCP, names, the line protocol's two, the console page's three, `++id`'s and mDNS, and four for the program
+pub(crate) const SOCKETS: usize = 13;
+
+/// DHCP asks again after 2 s, not 10: the first DISCOVER after a link comes up is lost now and then (one start in ten on
+/// the Pico W tried), and the address then came 11 s after it
+pub(crate) fn dhcp(name: &str) -> embassy_net::Config {
+    let mut dhcp = embassy_net::DhcpConfig::default();
+    dhcp.retry_config.discover_timeout /= 5;
+    dhcp.hostname = name.try_into().ok(); // as a router lists the board
+    dhcp.retry_config.initial_request_timeout /= 2;
+    embassy_net::Config::dhcpv4(dhcp)
+}
+
+/// What the board does on a network, for ever
+pub(crate) async fn run(stack: Stack<'static>, name: &str, id: &str) {
     use embassy_futures::join::{join3, join4};
     STACK.lock(|s| s.0.set(Some(stack)));
-    join3(
-        join3(wifi_task(control, stack, led), tcp_task(stack), finder_task(stack, id)),
-        mdns_task(stack, name),
-        join4(web_task(stack), web_task(stack), web_task(stack), async {}),
-    )
-    .await;
-}
-
-/// The ring oscillator's random bits, for the nonce of a sealed value
-struct ChipRandom;
-
-impl Random for ChipRandom {
-    async fn fill(&mut self, bytes: &mut [u8]) -> bool {
-        RoscRng.fill_bytes(bytes);
-        true
-    }
-}
-
-/// `NAME PASSWORD`, or `"A NAME" PASSWORD` for a name with spaces in it; a network without a password has none
-fn parse_wifi(a: &str) -> Network {
-    let (ssid, rest) = match a.strip_prefix('"') {
-        Some(q) => q.split_once('"').unwrap_or((q, "")),
-        None => a.split_once(' ').unwrap_or((a, "")),
-    };
-    let mut n = Network { ssid: Str::new(), pass: Str::new() };
-    let _ = n.ssid.write_str(ssid);
-    let _ = n.pass.write_str(rest.trim_start_matches(' '));
-    n
-}
-
-/// What is kept: the name, a zero byte, the password
-fn network_from(kept: &[u8]) -> Option<Network> {
-    let at = kept.iter().position(|&b| b == 0)?;
-    let (ssid, pass) = (core::str::from_utf8(&kept[..at]).ok()?, core::str::from_utf8(&kept[at + 1..]).ok()?);
-    let mut n = Network { ssid: Str::new(), pass: Str::new() };
-    let _ = n.ssid.write_str(ssid);
-    let _ = n.pass.write_str(pass);
-    Some(n)
-}
-
-/// How the Wi-Fi link is, in one line without its end: `++wifi`'s answer
-fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result {
-    let ssid = SSID.lock(|s| s.get());
-    match link() {
-        Link::Off => write!(out, "wifi off"),
-        Link::Up(ip) => write!(
-            out,
-            "wifi {}: up, {}.{}.{}.{} port {PORT} ({name}.local), console http://{name}.local/{}",
-            ssid.as_str(),
-            ip[0],
-            ip[1],
-            ip[2],
-            ip[3],
-            if TCP_CLIENT.load(Ordering::Relaxed) { ", client connected" } else { "" }
-        ),
-        l => {
-            write!(out, "wifi {}: ", ssid.as_str())?;
-            match l {
-                Link::Joining => write!(out, "joining"),
-                Link::NotFound => write!(out, "network not found"),
-                Link::WrongPassword => write!(out, "wrong password"),
-                Link::NoAddress => write!(out, "no address yet"),
-                Link::Failed(LINK_LOST) => write!(out, "failed, the link went down after joining"),
-                Link::Failed(JOIN_TIMEOUT) => write!(out, "failed, the join did not end in 15 s"),
-                Link::Failed(status) => write!(out, "failed, the radio's join status {status}"),
-                Link::Off | Link::Up(_) => Ok(()),
-            }?;
-            match TRIES.load(Ordering::Relaxed) {
-                n @ 2.. => write!(out, " (try {n})"),
-                _ => Ok(()),
-            }
-        }
-    }
-}
-
-/// Joins the network it is given and keeps the link: a lost link, or a network not found, is tried again every ten
-/// seconds. Sets the LED, which is the radio chip's.
-async fn wifi_task(mut control: cyw43::Control<'_>, stack: Stack<'static>, led: impl Fn() -> bool) -> ! {
-    let mut want: Option<Network> = None;
-    let mut shown = false;
-    let (mut joined, mut again, mut retry_at) = (false, false, Instant::now());
-    // The once-a-second look at the link has a deadline of its own: a timer made afresh at every turn of the loop
-    // never ran out while the LED blinked faster than that, and the link was then neither watched nor tried again
-    let mut tick = Instant::now();
-    // when the last join ended: the network stack sees the link up a moment after it, not at once
-    let mut joined_at = Instant::now();
-    loop {
-        if again {
-            again = false;
-            if joined {
-                control.leave().await;
-                joined = false;
-            }
-            match want {
-                Some(n) if !n.ssid.is_empty() => {
-                    set_link(Link::Joining);
-                    TRIES.store(TRIES.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
-                    let options =
-                        if n.pass.is_empty() { JoinOptions::new_open() } else { JoinOptions::new(n.pass.as_bytes()) };
-                    // A join waits for the radio's events: once in sixty starts on the board tried the last never
-                    // came, and the join waited for ever
-                    let result = with_timeout(Duration::from_secs(15), control.join(n.ssid.as_str(), options)).await;
-                    (tick, joined_at) = (Instant::now(), Instant::now());
-                    let result = match result {
-                        Ok(r) => r,
-                        Err(_) => {
-                            // the radio may hold half a join: it is left before the next
-                            joined = true;
-                            Err(cyw43::JoinError::JoinFailure(JOIN_TIMEOUT))
-                        }
-                    };
-                    match result {
-                        Ok(()) => {
-                            joined = true;
-                            // the radio passes multicast frames up only for addresses it is told: mDNS's group
-                            let _ = control.add_multicast_address([0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb]).await;
-                            set_link(Link::NoAddress);
-                        }
-                        Err(e) => {
-                            let wrong = matches!(e, cyw43::JoinError::AuthenticationFailure);
-                            set_link(match e {
-                                cyw43::JoinError::NetworkNotFound => Link::NotFound,
-                                cyw43::JoinError::AuthenticationFailure => Link::WrongPassword,
-                                cyw43::JoinError::JoinFailure(status) => Link::Failed(status),
-                            });
-                            retry_at = Instant::now() + if wrong { Duration::from_secs(10) } else { retry_after() };
-                        }
-                    }
-                }
-                _ => set_link(Link::Off),
-            }
-        }
-        match select3(changed(&led, shown), NETWORK.wait(), Timer::at(tick + Duration::from_secs(1))).await {
-            Either3::First(on) => {
-                shown = on;
-                control.gpio_set(0, on).await;
-            }
-            Either3::Second(n) => {
-                want = Some(n);
-                again = true;
-            }
-            Either3::Third(()) => {
-                tick = Instant::now();
-                match link() {
-                    Link::NoAddress if !stack.is_link_up() && tick < joined_at + Duration::from_secs(5) => {}
-                    Link::NoAddress | Link::Up(_) if !stack.is_link_up() => {
-                        retry_at = Instant::now() + retry_after();
-                        set_link(Link::Failed(LINK_LOST));
-                    }
-                    Link::NoAddress | Link::Up(_) => {
-                        set_link(match stack.config_v4() {
-                            Some(c) => {
-                                TRIES.store(0, Ordering::Relaxed);
-                                Link::Up(c.address.address().octets())
-                            }
-                            None => Link::NoAddress,
-                        });
-                    }
-                    Link::NotFound | Link::WrongPassword | Link::Failed(_) => again = Instant::now() >= retry_at,
-                    Link::Off | Link::Joining => {}
-                }
-            }
-        }
-    }
-}
-
-/// Waits until the LED is to be other than it is. No waker is kept: led() wakes the core, and the program's futures are
-/// then all looked at
-async fn changed(led: &impl Fn() -> bool, shown: bool) -> bool {
-    core::future::poll_fn(|_| if led() != shown { core::task::Poll::Ready(!shown) } else { core::task::Poll::Pending }).await
-}
-
-/// How long to wait before joining again. The first join after a start fails now and then (the radio's status 1,
-/// one start in five on the board tried) and the next goes through, so the first tries come soon, then every 10 s
-fn retry_after() -> Duration {
-    Duration::from_secs(match TRIES.load(Ordering::Relaxed) {
-        0 | 1 => 1,
-        2 => 2,
-        3 => 5,
-        _ => 10,
-    })
+    join4(tcp_task(stack), finder_task(stack, id), mdns_task(stack, name), join3(web_task(stack), web_task(stack), web_task(stack)))
+        .await;
 }
 
 /// Waits for a client on the socket that listens. `accept` puts it to listen; when that wait was given up for

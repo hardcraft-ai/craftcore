@@ -28,19 +28,35 @@
 //! ```
 //!
 //! `app` and the device's answers take turns at their `await`s: a program that computes for long without one, or
-//! waits in a loop, stops the USB port too, and the watchdog restarts the board after eight seconds. A program that
+//! waits in a loop, stops the USB port too, and the watchdog restarts the board after four to eight seconds. A program that
 //! cannot get going (three restarts within ten seconds of their start) leaves the board in BOOTSEL, ready for the
 //! next one, so that nobody needs to reach its button.
 //!
-//! The chip itself is there as well: `craft::embassy_rp`.
+//! The chip itself is there as well: `craft::embassy_rp`, `embassy_nrf` or `embassy_stm32`, and on a chip that none of
+//! them knows of its registers, with `craft::reg`.
 #![no_std]
 #![allow(async_fn_in_trait)]
 
-mod rp2040;
-#[cfg(feature = "pico_w")]
+#[cfg_attr(feature = "rp", path = "rp.rs")]
+#[cfg_attr(feature = "nrf", path = "nrf.rs")]
+#[cfg_attr(feature = "stm32", path = "stm32.rs")]
+#[cfg_attr(feature = "bare", path = "bare.rs")]
+#[cfg_attr(feature = "esp", path = "esp.rs")]
+mod chip;
+mod link;
+mod pins;
+#[cfg(feature = "uart")]
+mod uart;
+#[cfg(feature = "usb")]
+mod usb;
+#[cfg(feature = "wifi")]
 mod radio;
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "eth")]
+mod eth;
+#[cfg(feature = "net")]
 mod net;
+#[cfg(feature = "wifi")]
+mod wifi;
 
 pub use core::cell::{Cell, RefCell};
 pub use core::fmt::Write;
@@ -49,14 +65,22 @@ pub use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed
 pub use craftcore::{atoi, is_cmd, Device, Info, Reply, Sink, Str};
 pub use embassy_futures::join::{join, join3, join4};
 pub use embassy_futures::select::{select, select3, Either, Either3};
+#[cfg(feature = "nrf")]
+pub use embassy_nrf;
+#[cfg(feature = "rp")]
 pub use embassy_rp;
+#[cfg(feature = "stm32")]
+pub use embassy_stm32;
+#[cfg(feature = "esp")]
+pub use esp_hal;
 pub use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
 
-pub use rp2040::*;
+pub use chip::*;
+pub use pins::{pin, Pin, Pull};
 
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "net")]
 pub use embassy_net;
-#[cfg(feature = "pico_w")]
+#[cfg(feature = "net")]
 pub use net::{ip, net};
 
 /// Milliseconds since the start.
@@ -82,4 +106,16 @@ macro_rules! main {
             $crate::start($name, VERSION, $device, $app)
         }
     };
+}
+
+/// A panic: the program starts again. The browser's builds have none of its texts, and stop at a fault instead.
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    chip::crashed()
+}
+
+#[cfg(not(feature = "esp"))]
+#[cortex_m_rt::exception]
+unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
+    chip::crashed()
 }
