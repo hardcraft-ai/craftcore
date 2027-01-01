@@ -486,3 +486,9 @@ pub(crate) fn crashed() -> ! {
     pac::WATCHDOG.ctrl().modify(|w| w.set_trigger(true));
     cortex_m::peripheral::SCB::sys_reset();
 }
+
+/// The ring oscillator's random bits
+#[cfg(feature = "wifi")]
+pub(crate) fn random(bytes: &mut [u8]) {
+    embassy_rp::clocks::RoscRng.fill_bytes(bytes);
+}

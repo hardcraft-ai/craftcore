@@ -122,12 +122,12 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
     let mut out = Out { buf: [0; OUT], len: 0 };
     let mut bytes = [0u8; 64];
     let mut going = false;
-    #[cfg(feature = "eth")]
+    #[cfg(feature = "net")]
     let (mut links, mut link_bytes) = (crate::net::Links::new(), [0u8; 128]);
     loop {
-        #[cfg(feature = "eth")]
+        #[cfg(feature = "net")]
         let network = crate::net::read(&mut link_bytes);
-        #[cfg(not(feature = "eth"))]
+        #[cfg(not(feature = "net"))]
         let network = core::future::pending::<()>();
         craft.platform.feed();
         if !going && crate::ms() >= 10_000 {
@@ -144,7 +144,7 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
             Either3::First(Event::Garbled) => input = Input::new(true),
             Either3::First(Event::Loader) => craft.platform.loader(),
             Either3::Second(()) => {}
-            #[cfg(feature = "eth")]
+            #[cfg(feature = "net")]
             Either3::Third((from, n)) => {
                 for &c in &link_bytes[..n] {
                     craft.feed(links.input(from), c, &mut out).await;
@@ -152,7 +152,7 @@ pub(crate) async fn lines<L: Link, C: Chip, D: Device>(link: &mut L, craft: &mut
                 crate::net::reply(from, &out.buf[..out.len]).await;
                 out.len = 0;
             }
-            #[cfg(not(feature = "eth"))]
+            #[cfg(not(feature = "net"))]
             Either3::Third(()) => {}
         }
         if out.len > 0 {

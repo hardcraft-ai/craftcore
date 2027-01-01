@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Wi-Fi of a Pico W and a Pico 2 W: `++wifi NAME PASSWORD` once, kept sealed, and joined again whenever the link is
-//! lost. What the board does on the network is net.rs's.
+//! A board's Wi-Fi: `++wifi NAME PASSWORD` once, kept sealed, and joined again whenever the link is lost. The radio itself
+//! is radio.rs's (a Pico W's and a Pico 2 W's) or esp_radio.rs's; what the board does on the network is net.rs's.
 //!
 //! The tasks are those of rust/hello-pico-w, as plain futures.
 use core::cell::Cell;
@@ -9,10 +9,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use craftcore::{Reply, Str};
 use craftcore_store::{Fault, Random, Seal, Store};
-use cyw43::JoinOptions;
 use embassy_futures::select::{select3, Either3};
 use embassy_net::Stack;
-use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
@@ -30,13 +28,25 @@ struct Network {
     pass: Str<64>,
 }
 
+/// What a chip's radio does for the network
+pub(crate) trait Radio {
+    /// Joins a network; an empty password is for one that has none. Says how it went wrong
+    async fn join(&mut self, name: &str, password: &str) -> Result<(), Link>;
+    async fn leave(&mut self);
+    /// For a board whose LED is on the radio chip
+    async fn led(&mut self, _on: bool) {}
+}
+
 /// How the link is, as `++wifi` says it
 #[derive(Clone, Copy, PartialEq)]
-enum Link {
+#[allow(dead_code)] // each radio has its own
+pub(crate) enum Link {
     Off,
     Joining,
     NotFound,
     WrongPassword,
+    /// The radio did not start
+    NoRadio,
     /// The join failed with the radio's status code, or (`LINK_LOST`) the link went down after it
     Failed(u8),
     NoAddress,
@@ -58,7 +68,7 @@ fn link() -> Link {
     LINK.lock(|l| l.get())
 }
 
-fn set_link(v: Link) {
+pub(crate) fn set_link(v: Link) {
     LINK.lock(|l| l.set(v));
     crate::net::set_address(match v {
         Link::Up(ip) => Some(ip),
@@ -67,8 +77,14 @@ fn set_link(v: Link) {
 }
 
 /// Everything on the network, for ever; `led` is what the radio's LED is to show
-pub async fn run(control: cyw43::Control<'_>, stack: Stack<'static>, name: &str, id: &str, led: impl Fn() -> bool) {
-    embassy_futures::join::join(wifi_task(control, stack, led), crate::net::run(stack, name, id)).await;
+pub(crate) async fn run(radio: impl Radio, stack: Stack<'static>, name: &str, id: &str, led: impl Fn() -> bool) {
+    embassy_futures::join::join(wifi_task(radio, stack, led), crate::net::run(stack, name, id)).await;
+}
+
+/// Waits until there is a network to join
+#[cfg(feature = "esp")]
+pub(crate) async fn wanted() {
+    core::future::poll_fn(|_| if link() == Link::Joining { core::task::Poll::Ready(()) } else { core::task::Poll::Pending }).await
 }
 
 /// `++wifi`'s settings, in the settings' part of the flash
@@ -146,12 +162,12 @@ fn join(n: Network) {
     NETWORK.signal(n);
 }
 
-/// The ring oscillator's random bits, for the nonce of a sealed value
+/// The chip's random bits, for the nonce of a sealed value
 struct ChipRandom;
 
 impl Random for ChipRandom {
     async fn fill(&mut self, bytes: &mut [u8]) -> bool {
-        RoscRng.fill_bytes(bytes);
+        crate::chip::random(bytes);
         true
     }
 }
@@ -197,6 +213,7 @@ fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result
             write!(out, "wifi {}: ", ssid.as_str())?;
             match l {
                 Link::Joining => write!(out, "joining"),
+                Link::NoRadio => write!(out, "the radio did not start; ++rst tries again"),
                 Link::NotFound => write!(out, "network not found"),
                 Link::WrongPassword => write!(out, "wrong password"),
                 Link::NoAddress => write!(out, "no address yet"),
@@ -214,8 +231,8 @@ fn wifi_status(out: &mut impl core::fmt::Write, name: &str) -> core::fmt::Result
 }
 
 /// Joins the network it is given and keeps the link: a lost link, or a network not found, is tried again every ten
-/// seconds. Sets the LED, which is the radio chip's.
-async fn wifi_task(mut control: cyw43::Control<'_>, stack: Stack<'static>, led: impl Fn() -> bool) -> ! {
+/// seconds. Sets the LED, if it is the radio chip's.
+async fn wifi_task(mut radio: impl Radio, stack: Stack<'static>, led: impl Fn() -> bool) -> ! {
     let mut want: Option<Network> = None;
     let mut shown = false;
     let (mut joined, mut again, mut retry_at) = (false, false, Instant::now());
@@ -228,41 +245,33 @@ async fn wifi_task(mut control: cyw43::Control<'_>, stack: Stack<'static>, led: 
         if again {
             again = false;
             if joined {
-                control.leave().await;
+                radio.leave().await;
                 joined = false;
             }
             match want {
                 Some(n) if !n.ssid.is_empty() => {
                     set_link(Link::Joining);
                     TRIES.store(TRIES.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
-                    let options =
-                        if n.pass.is_empty() { JoinOptions::new_open() } else { JoinOptions::new(n.pass.as_bytes()) };
                     // A join waits for the radio's events: once in sixty starts on the board tried the last never
                     // came, and the join waited for ever
-                    let result = with_timeout(Duration::from_secs(15), control.join(n.ssid.as_str(), options)).await;
+                    let result = with_timeout(Duration::from_secs(15), radio.join(n.ssid.as_str(), n.pass.as_str())).await;
                     (tick, joined_at) = (Instant::now(), Instant::now());
                     let result = match result {
                         Ok(r) => r,
                         Err(_) => {
                             // the radio may hold half a join: it is left before the next
                             joined = true;
-                            Err(cyw43::JoinError::JoinFailure(JOIN_TIMEOUT))
+                            Err(Link::Failed(JOIN_TIMEOUT))
                         }
                     };
                     match result {
                         Ok(()) => {
                             joined = true;
-                            // the radio passes multicast frames up only for addresses it is told: mDNS's group
-                            let _ = control.add_multicast_address([0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb]).await;
                             set_link(Link::NoAddress);
                         }
-                        Err(e) => {
-                            let wrong = matches!(e, cyw43::JoinError::AuthenticationFailure);
-                            set_link(match e {
-                                cyw43::JoinError::NetworkNotFound => Link::NotFound,
-                                cyw43::JoinError::AuthenticationFailure => Link::WrongPassword,
-                                cyw43::JoinError::JoinFailure(status) => Link::Failed(status),
-                            });
+                        Err(why) => {
+                            let wrong = why == Link::WrongPassword;
+                            set_link(why);
                             retry_at = Instant::now() + if wrong { Duration::from_secs(10) } else { retry_after() };
                         }
                     }
@@ -273,7 +282,7 @@ async fn wifi_task(mut control: cyw43::Control<'_>, stack: Stack<'static>, led: 
         match select3(changed(&led, shown), NETWORK.wait(), Timer::at(tick + Duration::from_secs(1))).await {
             Either3::First(on) => {
                 shown = on;
-                control.gpio_set(0, on).await;
+                radio.led(on).await;
             }
             Either3::Second(n) => {
                 want = Some(n);
@@ -297,7 +306,7 @@ async fn wifi_task(mut control: cyw43::Control<'_>, stack: Stack<'static>, led: 
                         });
                     }
                     Link::NotFound | Link::WrongPassword | Link::Failed(_) => again = Instant::now() >= retry_at,
-                    Link::Off | Link::Joining => {}
+                    Link::Off | Link::Joining | Link::NoRadio => {}
                 }
             }
         }

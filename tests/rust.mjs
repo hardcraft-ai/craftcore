@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // node tests/rust.mjs CC [BOARD...]: the browser's Rust compiler with the bundles in the folder CC (tools/webrustc). Each board's
-// own example is built, a mistake in it is told with its line, and a Pico W's program has the network. Then the IDE's lessons.
+// own example is built, a mistake in it is told with its line, and a program of a board with Wi-Fi has the network. Then the IDE's lessons.
 import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
 import { createRequire } from 'node:module'; import os from 'node:os'; import path from 'node:path';
 import { lessonsFor, solve } from '../console/ide/lessons.js';
@@ -27,7 +27,7 @@ for (const board of JSON.parse(fs.readFileSync(path.join(cc, 'rust.json'))).filt
   const wrong = await build(main.replace('led(!led_state())', 'led(!led_stat())'));
   assert.ok(!wrong.ok && /main\.rs:\d+:\d+: error: cannot find function `led_stat`|cannot find function `led_stat`/.test(wrong.log), wrong.log);
   let more = '';
-  if (/^pico_w$|_net$/.test(board)) {
+  if (/^pico_w$|_net$|esp32/.test(board)) {
     const get = await build(fs.readFileSync(path.join(root, 'rust/craft/examples/get.rs'), 'utf8'));
     assert.ok(get.ok, get.log);
     more = `, get ${get.size} bytes`;

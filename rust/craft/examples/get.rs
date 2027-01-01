@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A board as a client on the network (a Pico W: ++wifi NAME PASSWORD once), then ++get example.com
+//! A board as a client on the network (a Pico W or an ESP board: ++wifi NAME PASSWORD once), then ++get example.com
 #![no_std]
 #![no_main]
 use craft::*;
