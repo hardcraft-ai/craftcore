@@ -180,6 +180,20 @@ dependencies = [
 
 [[package]]
 name = "bt-hci"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "211713d2e9fb4793ce4360a712c0764264aff6be48932ccf02ca2a331c0436a9"
+dependencies = [
+ "btuuid",
+ "embassy-sync 0.8.0",
+ "embedded-io 0.7.1",
+ "embedded-io-async 0.7.0",
+ "futures-intrusive",
+ "heapless",
+]
+
+[[package]]
+name = "bt-hci"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f3c66fd0a41a3b3a5906847b1bf5516048ce083e24fa9341a0fa31d3b4cd73d"
@@ -416,6 +430,7 @@ dependencies = [
 name = "craft"
 version = "0.1.0"
 dependencies = [
+ "bt-hci 0.8.1",
  "bt-hci-transport",
  "cortex-m",
  "cortex-m-rt",
@@ -433,6 +448,8 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-usb",
+ "embedded-io 0.7.1",
+ "embedded-io-async 0.7.0",
  "embedded-storage",
  "esp-alloc",
  "esp-bootloader-esp-idf",
@@ -531,6 +548,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "033e856bf6f38c96fee3e3f398cceff0ca2c2fae5db255bcd23495216c7047da"
 dependencies = [
  "aligned",
+ "bt-hci 0.8.1",
  "cortex-m",
  "cortex-m-rt",
  "embassy-futures",
@@ -539,6 +557,7 @@ dependencies = [
  "embassy-time",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
+ "embedded-io-async 0.7.0",
  "futures",
  "heapless",
 ]

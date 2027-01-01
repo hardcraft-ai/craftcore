@@ -255,6 +255,9 @@ struct Board<'a> {
     wifi: crate::wifi::Settings<craftcore_boot::Part<'a, PicoFlash>>,
     #[cfg(feature = "wifi")]
     host: Str<32>,
+    /// The board's name in the air
+    #[cfg(feature = "ble")]
+    ble_name: Str<32>,
 }
 
 impl Platform for Board<'_> {
@@ -282,6 +285,11 @@ impl Platform for Board<'_> {
             self.wifi.command(a, self.host.as_str(), reply).await;
             return true;
         }
+        #[cfg(feature = "ble")]
+        if let Some(a) = is_cmd(line, "ble") {
+            self.wifi.ble(a, self.ble_name.as_str(), reply).await;
+            return true;
+        }
         if is_cmd(line, "bootsel").is_none() {
             return false;
         }
@@ -294,12 +302,18 @@ impl Platform for Board<'_> {
         true
     }
     fn help(&self) -> &str {
-        #[cfg(feature = "wifi")]
+        #[cfg(feature = "ble")]
+        return "++wifi [NAME PASSWORD | off]  ++ble [on | off]  ++bootsel (to the board's own USB drive)  ";
+        #[cfg(all(feature = "wifi", not(feature = "ble")))]
         return "++wifi [NAME PASSWORD | off]  ++bootsel (to the board's own USB drive)  ";
         #[cfg(not(feature = "wifi"))]
         "++bootsel (to the board's own USB drive)  "
     }
     async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
+        #[cfg(feature = "ble")]
+        if !reply.trusted() && !matches!(args, None | Some("status" | "verify")) {
+            return crate::ble::refuse(reply, "the program");
+        }
         self.update.command(args, reply).await
     }
 }
@@ -360,6 +374,8 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
         wifi,
         #[cfg(feature = "wifi")]
         host: Str::new(),
+        #[cfg(feature = "ble")]
+        ble_name: Str::new(),
     };
     let mut craft = Craft::new(info, board, device);
     // What the network calls the board, and its answer to who is there
@@ -370,6 +386,14 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
         let _ = craft.id_line(&mut id);
         craft.platform.host = host;
         (host, id)
+    };
+    #[cfg(feature = "ble")]
+    let (full, radio_id) = {
+        let (mut full, mut radio_id) = (Str::<32>::new(), [0u8; 6]);
+        let _ = full.write_str(craft.ble_name());
+        craft.platform.ble_name = full;
+        radio_id.copy_from_slice(&uid[2..]);
+        (full, radio_id)
     };
 
     // USB: one serial port, numbered by the board's id as `++id` gives it
@@ -478,6 +502,8 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
             },
             host.as_str(),
             id.as_str(),
+            #[cfg(feature = "ble")]
+            crate::radio::Air { title: name, full: full.as_str(), uid: radio_id },
             led_state,
         ),
     );

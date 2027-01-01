@@ -18,6 +18,9 @@ use crate::wifi::Link;
 
 #[path = "../../hello-pico-w/src/radio_spi.rs"]
 mod radio_spi;
+#[cfg(feature = "ble")]
+#[path = "radio_ble.rs"]
+mod radio_ble;
 
 bind_interrupts!(struct Irqs {
     PIO0_IRQ_0 => pio::InterruptHandler<PIO0>;
@@ -58,12 +61,20 @@ pub struct Parts {
     pub clock: Peri<'static, PIN_29>,
 }
 
+/// The board on Bluetooth: its name, that with the end of the board's id, and the chip's id
+#[cfg(feature = "ble")]
+pub struct Air<'a> {
+    pub title: &'a str,
+    pub full: &'a str,
+    pub uid: [u8; 6],
+}
+
 /// Starts the radio and keeps its LED as `led` has it. A chip that does not answer keeps this waiting, and the rest
 /// of the program goes on without its LED; one that answers wrong ends in a panic, and the next start tries again.
 ///
 /// To be called once: what the network keeps is in statics of its own. `name` is the board's on the network, `id` the
 /// answer to who is there.
-pub async fn run(p: Parts, name: &str, id: &str, led: impl Fn() -> bool) {
+pub async fn run(p: Parts, name: &str, id: &str, #[cfg(feature = "ble")] air: Air<'_>, led: impl Fn() -> bool) {
     static mut RADIO: MaybeUninit<cyw43::State> = MaybeUninit::uninit();
     static mut NET: MaybeUninit<StackResources<{ crate::net::SOCKETS }>> = MaybeUninit::uninit();
     // SAFETY: the one call of this function has them to itself
@@ -81,14 +92,16 @@ pub async fn run(p: Parts, name: &str, id: &str, led: impl Fn() -> bool) {
         p.clock,
         dma::Channel::new(p.dma, Irqs),
     );
-    let (device, mut control, runner) = cyw43::new(
-        radio,
-        Output::new(p.power, Level::Low),
-        spi,
-        cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0.bin")),
-        cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/nvram_rp2040.bin")),
-    )
-    .await;
+    let power = Output::new(p.power, Level::Low);
+    let firmware = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0.bin"));
+    let nvram = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/nvram_rp2040.bin"));
+    #[cfg(not(feature = "ble"))]
+    let (device, mut control, runner) = cyw43::new(radio, power, spi, firmware, nvram).await;
+    #[cfg(feature = "ble")]
+    let (device, bluetooth, mut control, runner) = {
+        let bluetooth = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0_btfw.bin"));
+        cyw43::new_with_bluetooth(radio, power, spi, firmware, bluetooth, nvram).await
+    };
     let online = async {
         control.init(cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/43439A0_clm.bin"))).await;
         // Powered from USB: the radio stays awake, for answers without delay
@@ -96,6 +109,18 @@ pub async fn run(p: Parts, name: &str, id: &str, led: impl Fn() -> bool) {
         let (stack, mut stack_runner) =
             embassy_net::new(device, crate::net::dhcp(name), resources, RoscRng.next_u64());
         join(stack_runner.run(), crate::wifi::run(control, stack, name, id, led)).await;
+    };
+    #[cfg(feature = "ble")]
+    let online = {
+        let hci = radio_ble::Hci(bluetooth);
+        join(online, async move {
+            let Some(server) = crate::ble::server(air.full) else { return };
+            loop {
+                crate::ble::switched(true).await;
+                crate::ble::set_state(crate::ble::State::Starting);
+                crate::ble::run(&hci, &server, air.uid, name, air.title, air.full).await;
+            }
+        })
     };
     join(runner.run(), online).await;
 }
