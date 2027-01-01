@@ -10,17 +10,21 @@
 #include "hardware/flash.h"
 #include "hardware/structs/watchdog.h"
 #include "hardware/watchdog.h"
+#include "delta.h"
 #include "layout.h"
 #include "pico/flash.h"
 #include "pico/stdlib.h"
 #include "platform.h"
 #include "sha256.h"
 
+#define DELTA_ROOM (2u * SECTOR)  // written for one line of a difference at most: a reply comes in time, whatever is copied
 #define TRIAL_MS 300000u        // an unconfirmed image is given this long before the previous one comes back
 
 static struct {
     bool receiving;
     uint32_t size, received;
+    uint32_t delta_size, delta_taken;       // a difference from the running program is received: its bytes, 0 = the image itself
+    craft_delta_t delta;
     uint8_t sha256[32];
     char version[24];
 } rx;
@@ -55,6 +59,7 @@ static void flash_job(void *param) {
 }
 
 static bool write_sector(uint32_t offset, const uint8_t *data) {
+    if (memcmp(flash(offset), data, SECTOR) == 0) return true;      // there already, from an earlier try
     flash_job_t j = { offset, data, SECTOR, true };
     return flash_safe_execute(flash_job, &j, 1000) == PICO_OK && memcmp(flash(offset), data, SECTOR) == 0;
 }
@@ -189,10 +194,51 @@ static void begin(const char *a, void (*reply)(const char *)) {
     // slot B, so that a half received image is never taken for a whole one, then the journal itself.
     if (!spoil_journal() || !erase_sector(SLOT_B + MANIFEST_OFFSET) || !erase_sector(JOURNAL)) { reply("error: fw flash\n"); return; }
     rx.size = n;
-    rx.received = 0;
+    rx.received = rx.delta_size = 0;
     memset(rx.version, 0, sizeof rx.version);
     memcpy(rx.version, version, strlen(version));       // word() kept it shorter than the buffer
     rx.receiving = true;
+    reply("ok 0\n");
+}
+
+// The image's next bytes: into slot B, a sector at a time
+static bool take(const uint8_t *p, size_t n) {
+    while (n--) {
+        sector[rx.received++ % SECTOR] = *p++;
+        if (rx.received % SECTOR == 0 || rx.received == rx.size) {
+            uint32_t start = (rx.received - 1) / SECTOR * SECTOR, used = rx.received - start;
+            memset(sector + used, 0xff, SECTOR - used);
+            if (!write_sector(SLOT_B + start, sector)) return false;
+        }
+    }
+    return true;
+}
+
+static bool running(uint32_t at, uint8_t *to, size_t n) { memcpy(to, flash(SLOT_A + at), n); return true; }
+
+// "++fw base": the program that runs, as a difference is made from it
+static void base(void (*reply)(const char *)) {
+    const manifest_t *m = manifest(SLOT_A);
+    char b[96];
+    if (!m) { reply("error: fw no manifest\n"); return; }
+    int n = snprintf(b, sizeof b, "ok %lu ", (unsigned long)m->size);
+    for (int i = 0; i < 32; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%02x", m->sha256[i]);
+    snprintf(b + n, sizeof b - (size_t)n, "\n");
+    reply(b);
+}
+
+// "++fw delta <bytes>", between begin and the first data: what comes is the difference (common/delta.h). Its offsets
+// are then in the difference. What it makes is checked against begin's SHA-256 as any image is.
+static void delta(const char *a, void (*reply)(const char *)) {
+    char size[12];
+    const manifest_t *m = manifest(SLOT_A);
+    uint32_t n = word(a, size, sizeof size) ? (uint32_t)strtoul(size, NULL, 10) : 0;
+    if (!n) { reply("error: fw delta <bytes>\n"); return; }
+    if (!rx.receiving || rx.received || (rx.delta_size && rx.delta_taken)) { reply("error: fw begin first\n"); return; }
+    if (!m) { reply("error: fw no manifest\n"); return; }
+    rx.delta_size = n;
+    rx.delta_taken = 0;
+    rx.delta = (craft_delta_t){ .size = rx.size, .old_size = m->size, .read = running, .write = take };
     reply("ok 0\n");
 }
 
@@ -204,21 +250,19 @@ static void data(const char *a, void (*reply)(const char *)) {
     while (*a == ' ') a++;
     int n = base64_decode(a, chunk, sizeof chunk);
     uint32_t at = (uint32_t)strtoul(offset, NULL, 10);
-    if (n <= 0 || at != rx.received || rx.received + (uint32_t)n > rx.size) {
-        snprintf(b, sizeof b, "error: fw expected %lu\n", (unsigned long)rx.received);     // the sender continues from here
+    uint32_t *got = rx.delta_size ? &rx.delta_taken : &rx.received, all = rx.delta_size ? rx.delta_size : rx.size;
+    if (n <= 0 || at != *got || (uint32_t)n > all - *got) {
+        snprintf(b, sizeof b, "error: fw expected %lu\n", (unsigned long)*got);     // the sender continues from here
         reply(b);
         return;
     }
-    for (int i = 0; i < n; i++) {
-        sector[rx.received % SECTOR] = chunk[i];
-        rx.received++;
-        if (rx.received % SECTOR == 0 || rx.received == rx.size) {
-            uint32_t start = (rx.received - 1) / SECTOR * SECTOR, used = rx.received - start;
-            memset(sector + used, 0xff, SECTOR - used);
-            if (!write_sector(SLOT_B + start, sector)) { rx.receiving = false; reply("error: fw flash\n"); return; }
-        }
-    }
-    snprintf(b, sizeof b, "ok %lu\n", (unsigned long)rx.received);
+    if (rx.delta_size) {
+        // It may take less than it was given, or nothing, while it copies: the sender goes on from what the reply says
+        int taken = craft_delta_take(&rx.delta, chunk, (size_t)n, DELTA_ROOM);
+        if (taken >= 0) rx.delta_taken += (uint32_t)taken;
+        if (taken < 0 || (rx.received == rx.size && rx.delta_taken != rx.delta_size)) { rx.receiving = false; reply("error: fw delta does not fit\n"); return; }
+    } else if (!take(chunk, (size_t)n)) { rx.receiving = false; reply("error: fw flash\n"); return; }
+    snprintf(b, sizeof b, "ok %lu\n", (unsigned long)*got);
     reply(b);
 }
 
@@ -250,6 +294,8 @@ void fw_command(const char *a, bool trusted, void (*reply)(const char *)) {
     if (strcmp(cmd, "verify") == 0) { verify(reply); return; }
     if (!trusted) { reply("error: firmware can only be changed over USB or Bluetooth\n"); return; }
     if (strcmp(cmd, "begin") == 0) begin(rest, reply);
+    else if (strcmp(cmd, "base") == 0) base(reply);
+    else if (strcmp(cmd, "delta") == 0) delta(rest, reply);
     else if (strcmp(cmd, "data") == 0) data(rest, reply);
     else if (strcmp(cmd, "end") == 0) end(reply);
     else if (strcmp(cmd, "install") == 0) {
@@ -279,7 +325,7 @@ void fw_command(const char *a, bool trusted, void (*reply)(const char *)) {
         reply("ok restarting\n");
         restart_at = now_ms() + 300;
 #endif
-    } else reply("error: fw status | verify | begin | data | end | install | confirm\n");
+    } else reply("error: fw status | verify | base | begin | delta | data | end | install | confirm\n");
 }
 
 void fw_poll(void) {

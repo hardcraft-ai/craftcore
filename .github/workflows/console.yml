@@ -287,7 +287,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/fw site/cc
-          cp console/index.html console/webcc.js console/chat.js console/dfu.js console/esp.js console/nrfdfu.js console/jlink.js console/stlink.js console/cmsisdap.js console/icepick.js console/swd.js console/flash.js console/cedit.js console/install.js console/projfs.js console/project.js console/identify.js console/probes.js console/stm32.js console/wiring.js console/sdp.js console/fastboot.js console/imx.js site/
+          cp console/index.html console/webcc.js console/chat.js console/dfu.js console/esp.js console/nrfdfu.js console/jlink.js console/stlink.js console/cmsisdap.js console/icepick.js console/swd.js console/flash.js console/cedit.js console/install.js console/delta.js console/projfs.js console/project.js console/identify.js console/probes.js console/stm32.js console/wiring.js console/sdp.js console/fastboot.js console/imx.js site/
           cp -r console/efr32 site/efr32
           cp -r console/imx site/imx
           cp -r console/ide site/ide

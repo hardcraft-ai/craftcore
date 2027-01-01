@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # craftcore as a component of ESP-IDF: see craftcore.cmake beside this file
 idf_component_register(
-    SRCS ../common/line.c ../common/id.c ../common/hal.c ../common/log.c src/esp32.c src/start.c src/log.c src/hal.c src/periph.c src/fw.c src/net.c src/ble.c
+    SRCS ../common/line.c ../common/id.c ../common/hal.c ../common/log.c ../common/delta.c src/esp32.c src/start.c src/log.c src/hal.c src/periph.c src/fw.c src/net.c src/ble.c
     INCLUDE_DIRS ../common
     PRIV_INCLUDE_DIRS src
     PRIV_REQUIRES app_update bootloader_support bt esp_adc esp_driver_gpio esp_driver_gptimer esp_driver_ledc esp_driver_spi
