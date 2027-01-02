@@ -318,20 +318,23 @@ export async function fwUpdate(ctx, fw) {
   let r = await reply(`++fw begin ${size} ${sha} ${target} ${version}`);
   if (!r || !r.startsWith('ok')) throw new Error(r || 'no answer to ++fw begin');
   const t0 = performance.now(), CHUNK = 288;
+  // What is sent: the difference from the program the board runs, when both know that one (delta.js), or the image
+  const d = await import('./delta.js').catch(() => null), what = d ? await d.body(reply, fw) : { data: image };
+  const all = what.data.length;
   if (link.hush) link.hush(true);
   try {
-    for (let sent = 0; sent < size;) {
-      r = await reply(`++fw data ${sent} ${btoa(String.fromCharCode(...image.subarray(sent, sent + CHUNK)))}`);
+    for (let sent = 0; sent < all;) {
+      r = await reply(`++fw data ${sent} ${btoa(String.fromCharCode(...what.data.subarray(sent, sent + CHUNK)))}`);
       if (r && r.startsWith('ok ')) sent = +r.slice(3);
       else if (r && r.startsWith('error: fw expected ')) sent = +r.slice(19);
       else if (r === null) continue;                 // a lost reply: the same piece again, the board says where it is
-      else throw new Error(r);
-      ctx.progress(sent / size);
+      else { if (what.delta) d.forget(); throw new Error(r); }
+      ctx.progress(sent / all);
     }
   } finally { if (link.hush) link.hush(false); }
   r = await reply('++fw end', 15000);
-  if (r !== 'ok staged') throw new Error(r || 'no answer to ++fw end');
-  ctx.log(`sent ${size} bytes in ${secs(t0)} s; the board restarts with it…`, 'd');
+  if (r !== 'ok staged') { if (what.delta) d.forget(); throw new Error(r || 'no answer to ++fw end'); }
+  ctx.log(`sent ${what.delta ? `${all} bytes, the changes in ${size},` : `${size} bytes`} in ${secs(t0)} s; the board restarts with it…`, 'd');
   ctx.status('restarting…'); ctx.progress(null);
   await reply('++fw install', 3000);
   await link.close();
@@ -345,6 +348,7 @@ export async function fwUpdate(ctx, fw) {
   if (!id || id.match(RUNS)[1] !== version) throw new Error(`the new program is not running (${id || 'no answer'}): the previous one comes back by itself`);
   r = await reply('++fw confirm');
   if (!r || !r.startsWith('ok')) throw new Error(`++fw confirm: ${r || 'no answer'}; the previous program comes back in some minutes`);
+  if (d) d.remember(fw);
   return { secs: secs(t0), back: secs(t1) };
 }
 
@@ -388,7 +392,14 @@ export function method(chip, viaProbe = false) {
   return { rp2040: 'bootsel', rp2350: 'bootsel', stm32: 'dfu', stm32l4: 'dfu', nrf52: 'serial dfu' }[chip] || 'probe';
 }
 
+// What was written is kept for the next ++fw update, which then sends only the changes (delta.js)
 export async function install(ctx, r) {
+  const done = await write(ctx, r);
+  if (done && r.fw && !r.ram) import('./delta.js').then((d) => d.remember(r.fw)).catch(() => {});
+  return done;
+}
+
+async function write(ctx, r) {
   if (!r || !r.ok) throw new Error('nothing built to write');
   try {
     if (r.ram) return await runRam(ctx, r);

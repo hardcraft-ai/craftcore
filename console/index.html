@@ -759,17 +759,20 @@ async function update(fw) {
   if (!r || !r.startsWith('ok')) throw new Error(r || 'no answer to ++fw begin');
   const bar = $('progress'); bar.style.display = 'block';
   const CHUNK = 288, t0 = performance.now();
-  for (let sent = 0; sent < size;) {
-    r = await reply(`++fw data ${sent} ${b64(image.slice(sent, sent + CHUNK))}`);
+  // The difference from the program the device runs, when both know that one (delta.js), or the image itself
+  const d = await import('./delta.js').catch(() => null), what = d ? await d.body(reply, fw) : { data: image };
+  const all = what.data.length;
+  for (let sent = 0; sent < all;) {
+    r = await reply(`++fw data ${sent} ${b64(what.data.slice(sent, sent + CHUNK))}`);
     if (r && r.startsWith('ok ')) sent = +r.slice(3);
     else if (r && r.startsWith('error: fw expected ')) sent = +r.slice(19);
     else if (r === null) continue;   // a lost reply: the same piece again, the device says where it is
-    else throw new Error(r);
-    bar.value = sent / size;
+    else { if (what.delta) d.forget(); throw new Error(r); }
+    bar.value = sent / all;
   }
-  log(`sent in ${((performance.now() - t0) / 1000).toFixed(1)} s`, 'i');
+  log(`${what.delta ? `the changes, ${all} bytes, ` : ''}sent in ${((performance.now() - t0) / 1000).toFixed(1)} s`, 'i');
   r = await reply('++fw end', 15000);
-  if (r !== 'ok staged') throw new Error(r || 'no answer to ++fw end');
+  if (r !== 'ok staged') { if (what.delta) d.forget(); throw new Error(r || 'no answer to ++fw end'); }
   const port = link.port;
   await reply('++fw install', 3000);
   await disconnect('installing: the device restarts with the new program…');
@@ -789,6 +792,7 @@ async function update(fw) {
   log(id);
   r = await reply('++fw confirm');
   log('confirmed: ' + (r || ''), 'i');
+  if (d && r && r.startsWith('ok')) d.remember(fw);
   await hello(true);
 }
 

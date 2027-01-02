@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Updates the firmware of a Hardcraft adapter over its USB serial port, through the update bootloader.
 
-usage: python3 update.py PORT FILE.fw        (macOS, Linux; PORT like /dev/cu.usbmodem1101 or /dev/ttyACM0)
+usage: python3 update.py PORT FILE.fw [--from OLD.fw]       (macOS, Linux; PORT like /dev/cu.usbmodem1101 or /dev/ttyACM0)
 
 The image is sent to the adapter's staging slot and checked there. The bootloader then exchanges it with the
 running image and starts it on trial; this script confirms it once the adapter answers with the new version.
 Without the confirmation the bootloader brings the previous image back at the next restart, at the latest after
 five minutes. Nothing is changed if the transfer is interrupted: run the script again.
+
+--from names the update file of the program the adapter runs now: only the difference is sent, when that is what it
+runs and its craftcore can take one (it needs Node.js here). Otherwise the whole image goes.
 
 Test options (bootloader built with CRAFT_BOOT_TEST): --fail N restarts the bootloader at step N of the
 exchange, --no-confirm leaves the new image on trial, --revert [N] then restarts it unconfirmed.
@@ -17,7 +20,9 @@ import base64
 import os
 import select
 import struct
+import subprocess
 import sys
+import tempfile
 import termios
 import time
 import zlib
@@ -98,6 +103,7 @@ def restart(port):
 p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
 p.add_argument("port")
 p.add_argument("file")
+p.add_argument("--from", dest="old", metavar="OLD.fw")
 p.add_argument("--fail", type=int)
 p.add_argument("--no-confirm", action="store_true")
 p.add_argument("--revert", type=int, nargs="?", const=0)
@@ -118,16 +124,27 @@ t0 = time.time()
 reply = port.ask(f"++fw begin {size} {sha.hex()} {target} {version}")
 if not reply.startswith("ok"):
     raise SystemExit(reply)
+body = image
+if a.old:
+    old = open(a.old, "rb").read()
+    if port.ask("++fw base") == f"ok {struct.unpack_from('<I', old, 8)[0]} {old[12:44].hex()}":
+        with tempfile.NamedTemporaryFile() as f:
+            subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tools/delta.mjs"), a.old, a.file, f.name], check=True)
+            delta = f.read()
+        if len(delta) < size and port.ask(f"++fw delta {len(delta)}") == "ok 0":
+            body = delta
+    if body is image:
+        print("the adapter does not take a difference from that file: the whole image goes")
 sent = 0
-while sent < size:
-    reply = port.ask(f"++fw data {sent} {base64.b64encode(image[sent:sent + CHUNK]).decode()}")
+while sent < len(body):
+    reply = port.ask(f"++fw data {sent} {base64.b64encode(body[sent:sent + CHUNK]).decode()}")
     if reply.startswith("ok "):
         sent = int(reply[3:])
     elif reply.startswith("error: fw expected "):
         sent = int(reply[19:])              # the adapter says where it is
     else:
         raise SystemExit(reply)
-print(f"sent {size} bytes in {time.time() - t0:.1f} s")
+print(f"sent {len(body)} bytes for an image of {size} in {time.time() - t0:.1f} s")
 reply = port.ask("++fw end", wait=15)
 if reply != "ok staged":
     raise SystemExit(reply)

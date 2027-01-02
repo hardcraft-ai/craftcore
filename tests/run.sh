@@ -45,3 +45,10 @@ fi
 
 # the console's project layout and device identification
 if command -v node >/dev/null 2>&1; then node tests/console.mjs; fi
+
+# Firmware update by differences: the console's sender against the Pico's receiver
+if command -v node >/dev/null 2>&1; then
+    ${CC:-cc} -std=gnu11 -Wall -Wextra -g -O1 -fsanitize=address,undefined -DCRAFT_BOOTLOADER=1 -DCRAFT_TARGET='"test"' -DCRAFT_VERSION='"1.0.0"' \
+        -Itests/pico -Icommon -Ifw-pico/src -Ifw-pico/boot tests/fw_pico.c fw-pico/src/fw.c fw-pico/boot/sha256.c common/delta.c -o "$OUT/fw_pico"
+    node tests/delta.mjs "$OUT/fw_pico"
+fi

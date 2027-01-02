@@ -16,6 +16,8 @@ compiler's worker and the chat's module, nothing to install. Served from main at
   restart it opens the same device again, not another one it has leave to open. Tested with a LoRa-E5 mini behind
   its adapter (78 kB: sent in 14.3 s, running and confirmed 24.6 s from the start) and a Pico on its own USB (sent
   in 1.3 s, confirmed after 5.0 s), the page having leave to open both.
+  The page keeps the last dozen programs it has sent, in the browser's own storage. When the device runs one of them and its
+  craftcore can take it, only the difference goes (`delta.js`); otherwise, or after an update that failed, the whole image.
 - **Install** writes a `.uf2` onto a Pico in BOOTSEL through its boot ROM's own USB interface (PICOBOOT, over
   WebUSB): erased, written and read back sector by sector, then the Pico restarts. Nothing to drag. Windows needs a
   driver for that interface on an RP2040; there the drive is the way.
