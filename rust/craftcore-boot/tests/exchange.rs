@@ -213,6 +213,42 @@ fn update_trial_and_confirm() {
 }
 
 #[test]
+fn an_update_as_its_difference_from_the_program_the_exchange_left() {
+    let (old, new) = (image(40_000, 1), image(70_001, 2));
+    let flash = fresh(&old);
+    let feed = || ();
+    let mut fw = Running::start(&flash, &feed, "1.0.0");
+    assert_eq!(fw.ask("++fw base"), "error: fw no manifest\n"); // as a debug probe leaves it
+    fw.send(&new, "1.1.0");
+    fw.ask("++fw install");
+    let mut fw = Running::start(&flash, &feed, "1.1.0");
+    assert!(fw.ask("++fw base").starts_with("ok 70001 "));
+    fw.ask("++fw confirm");
+
+    // the same program with one byte changed: 1000 as they are, one not, the rest as they are
+    let mut third = new.clone();
+    third[1000] ^= 1;
+    let stream = [0, 0xf1, 0xa2, 4, 0, 0xe8, 7, 1, third[1000], 0x88, 0x9b, 4];
+    let mut sum = Sha256::new();
+    sum.update(&third);
+    let sum: String = sum.finish().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(fw.ask(&format!("++fw begin 70001 {sum} board 1.2.0")), "ok 0\n");
+    assert_eq!(fw.ask(&format!("++fw delta {}", stream.len())), "ok 0\n");
+    let (mut at, mut lines) = (0, 0);
+    while at < stream.len() {
+        at = fw.ask(&format!("++fw data {at} {}", b64(&stream[at..]))).trim().strip_prefix("ok ").unwrap().parse().unwrap();
+        lines += 1;
+    }
+    assert_eq!(lines, 9); // 8 kB at a time
+    assert_eq!(fw.ask("++fw end"), "ok staged\n");
+    assert_eq!(slot_a(&flash, new.len()), new);
+    assert_eq!(fw.ask("++fw install"), "ok restarting\n");
+    let mut fw = Running::start(&flash, &feed, "1.2.0");
+    assert_eq!(slot_a(&flash, third.len()), third);
+    assert!(fw.ask("++fw verify").starts_with("A ok 1.2.0"));
+}
+
+#[test]
 fn a_program_nobody_confirms_goes_back() {
     let (old, new) = (image(40_000, 1), image(52_345, 2));
     let flash = fresh(&old);

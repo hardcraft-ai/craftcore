@@ -88,7 +88,10 @@ start at slot A.
 Only what changes need go over the line ([common/delta.h](../common/delta.h)): a host that has the file of the program
 that runs (`update.py --from OLD.fw`, or a browser that sent it) asks `++fw base`, and sends the difference after
 `++fw delta`. A program written with a probe since the last update is not the one slot A's manifest names; `++fw base`
-checks that, and the whole image goes.
+checks that, and the whole image goes. On an ESP32 so does the first update after a program in C, which keeps no manifest.
+
+On a Maker ESP32, hello with another greeting: 4.6 kB in 7.5 s, where its 620 kB take 92 s. hello-lora-e5 with another
+greeting is 0.9 kB instead of 81 kB (counted, not yet sent to the board); the receiver is 2.3 kB of its flash.
 
 One thing differs from a Pico. After an update `++fw` shows slot B as empty, where a Pico names the previous version:
 Embassy's bootloader leaves the previous program one page further on than an image is received to. It is there, and
@@ -135,6 +138,9 @@ code doing the exchange: received, exchanged, on trial, confirmed; not confirmed
 over a first. `cargo test` in `craftcore-store/` stores, replaces and removes settings on such a flash, one that
 refuses a word written twice as an STM32's does, through thousands of writes and a restart, and with `--features
 seal` seals values and tries to open them changed, moved and in another board. `tests/run.sh` runs both.
+
+On a Maker ESP32, differences that were damaged or made for another program were refused, a reset in the middle of one
+left the program that ran and the next try went through, and a program received as a difference and not confirmed went back.
 
 On a board, [hello-lora-e5/tools/cut.py](hello-lora-e5/tools/cut.py) resets the chip through the probe in the middle
 of the bootloader's exchange, at many moments, and checks what comes up after each.
