@@ -522,6 +522,8 @@ struct Board<'a> {
     wifi: crate::wifi::Settings<Area<'a>>,
     /// The board's name on the network
     host: Str<32>,
+    /// and in the air
+    ble_name: Str<32>,
 }
 
 impl Platform for Board<'_> {
@@ -544,14 +546,21 @@ impl Platform for Board<'_> {
         Some(crate::ms())
     }
     async fn command(&mut self, line: &str, reply: &mut Reply<'_>) -> bool {
+        if let Some(a) = craftcore::is_cmd(line, "ble") {
+            self.wifi.ble(a, self.ble_name.as_str(), reply).await;
+            return true;
+        }
         let Some(a) = craftcore::is_cmd(line, "wifi") else { return false };
         self.wifi.command(a, self.host.as_str(), reply).await;
         true
     }
     fn help(&self) -> &str {
-        "++wifi [NAME PASSWORD | off]  "
+        "++wifi [NAME PASSWORD | off]  ++ble [on | off]  "
     }
     async fn fw(&mut self, args: Option<&str>, reply: &mut Reply<'_>) {
+        if !reply.trusted() && !matches!(args, None | Some("status" | "verify")) {
+            return crate::ble::refuse(reply, "the program");
+        }
         self.update.command(args, reply).await
     }
 }
@@ -603,13 +612,16 @@ async fn run<D: Device>(name: &'static str, version: &'static str, device: D, ap
     let info = Info { name, title: name, what: name, fw: FW, version: version_text(version) };
     let mut wifi = crate::wifi::Settings::new(Area(&flash), esp_hal::efuse::base_mac_address().as_bytes());
     wifi.start().await;
-    let mut craft = Craft::new(info, Board { dog: &dog, update, wifi, host: Str::new() }, device);
+    let mut craft = Craft::new(info, Board { dog: &dog, update, wifi, host: Str::new(), ble_name: Str::new() }, device);
     // What the network calls the board, and its answer to who is there
     let (mut host, mut id) = (Str::<32>::new(), Str::<96>::new());
     let _ = host.write_str(craft.name());
     let _ = craft.id_line(&mut id);
     craft.platform.host = host;
+    let mut full = Str::<32>::new();
+    let _ = full.write_str(craft.ble_name());
+    craft.platform.ble_name = full;
     let mut serial = Serial { port, stuck: false };
-    let radio = crate::radio::run(crate::radio::Parts { radio: p.WIFI, timer: p.TIMG0 }, host.as_str(), id.as_str());
+    let radio = crate::radio::run(crate::radio::Parts { radio: p.WIFI, ble: p.BT, timer: p.TIMG0 }, host.as_str(), id.as_str(), name, full.as_str());
     join3(lines(&mut serial, &mut craft), app, radio).await;
 }

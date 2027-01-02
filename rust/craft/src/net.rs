@@ -75,17 +75,26 @@ static STACK: Mutex<M, Shared> = Mutex::new(Shared(Cell::new(None)));
 pub struct Links {
     tcp: Input<512>,
     ws: Input<512>,
+    #[cfg(feature = "ble")]
+    ble: Input<512>,
 }
 
 #[derive(Clone, Copy)]
 pub enum From {
     Tcp,
     Ws,
+    #[cfg(feature = "ble")]
+    Ble,
 }
 
 impl Links {
     pub const fn new() -> Self {
-        Self { tcp: Input::new(false), ws: Input::new(false) }
+        Self {
+            tcp: Input::new(false),
+            ws: Input::new(false),
+            #[cfg(feature = "ble")]
+            ble: Input::new(false),
+        }
     }
 
     /// The line being put together on a link; a new client begins a new one
@@ -93,11 +102,15 @@ impl Links {
         let (input, new) = match from {
             From::Tcp => (&mut self.tcp, &TCP_NEW),
             From::Ws => (&mut self.ws, &WS_NEW),
+            #[cfg(feature = "ble")]
+            From::Ble => (&mut self.ble, &crate::ble::NEW),
         };
         if new.load(Ordering::Relaxed) {
             new.store(false, Ordering::Relaxed);
             *input = Input::new(false);
         }
+        #[cfg(feature = "ble")]
+        input.set_trusted(matches!(from, From::Ble) && crate::ble::take());
         input
     }
 }
@@ -127,12 +140,31 @@ impl Teller {
 /// Bytes from one of the links
 pub async fn read(buf: &mut [u8; 128]) -> (From, usize) {
     let mut ws = [0u8; 128];
-    match select(TCP_IN.read(buf), WS_IN.read(&mut ws)).await {
-        Either::First(n) => (From::Tcp, n),
-        Either::Second(n) => {
+    let network = select(TCP_IN.read(buf), WS_IN.read(&mut ws));
+    #[cfg(feature = "ble")]
+    let (network, mut ble) = (network, [0u8; 128]);
+    #[cfg(feature = "ble")]
+    let network = async {
+        match select(network, crate::ble::IN.read(&mut ble)).await {
+            Either::First(n) => Ok(n),
+            Either::Second(n) => Err(n),
+        }
+    };
+    #[cfg(not(feature = "ble"))]
+    let network = async { Ok::<_, usize>(network.await) };
+    match network.await {
+        Ok(Either::First(n)) => (From::Tcp, n),
+        Ok(Either::Second(n)) => {
             buf[..n].copy_from_slice(&ws[..n]);
             (From::Ws, n)
         }
+        #[cfg(feature = "ble")]
+        Err(n) => {
+            buf[..n].copy_from_slice(&ble[..n]);
+            (From::Ble, n)
+        }
+        #[cfg(not(feature = "ble"))]
+        Err(n) => (From::Tcp, n), // never
     }
 }
 
@@ -141,6 +173,11 @@ pub async fn reply(to: From, data: &[u8]) {
     let pipe = match to {
         From::Tcp => &TCP_OUT,
         From::Ws => &WS_OUT,
+        #[cfg(feature = "ble")]
+        From::Ble => {
+            crate::ble::taken();
+            &crate::ble::OUT
+        }
     };
     let _ = with_timeout(Duration::from_millis(500), pipe.write_all(data)).await;
 }

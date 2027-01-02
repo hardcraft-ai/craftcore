@@ -54,6 +54,7 @@ codegen-backends = ["llvm"]
 deny-warnings = false
 llvm-bitcode-linker = false
 debug = false
+debug-assertions = false
 debuginfo-level = 0
 llvm-tools = false
 strip = true

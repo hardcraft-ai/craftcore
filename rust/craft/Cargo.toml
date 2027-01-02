@@ -14,7 +14,7 @@ pico = ["rp2040"]
 tiny2040 = ["rp2040"]
 pico_w = ["rp2040", "cyw43"]
 pico2 = ["rp2350"]
-pico2_w = ["rp2350", "cyw43"]
+pico2_w = ["rp2350", "cyw43", "cyw43_ble"]
 xiao_nrf52840 = ["nrf", "embassy-nrf/nrf52840", "usb"]
 nrf52dk = ["nrf", "embassy-nrf/nrf52832", "uart"]
 stm32f042 = ["stm32", "tiny", "embassy-stm32/stm32f042k6", "usb"]
@@ -46,7 +46,7 @@ nrf = ["embassy-time/generic-queue-32", "dep:embassy-nrf", "cortex-m/critical-se
 stm32 = ["dep:embassy-stm32", "cortex-m/critical-section-single-core"]
 bare = ["uart", "dep:embassy-time-driver", "cortex-m/critical-section-single-core", "cortex-m-rt/device", "cortex-m-rt/set-vtor"]
 sam = ["bare"]
-esp = ["wifi", "dep:esp-hal", "dep:esp-bootloader-esp-idf", "dep:esp-alloc", "dep:esp-rtos", "dep:esp-radio", "dep:embassy-time-driver", "dep:nb"]
+esp = ["wifi", "ble", "dep:esp-hal", "dep:esp-bootloader-esp-idf", "dep:esp-alloc", "dep:esp-rtos", "dep:esp-radio", "dep:embassy-time-driver", "dep:nb"]
 efr32 = ["bare"]
 # timers at a time: an STM32F042 has 6 kB of RAM in all
 tiny = ["embassy-time/generic-queue-8"]
@@ -54,8 +54,12 @@ tiny = ["embassy-time/generic-queue-8"]
 usb = ["dep:embassy-usb"]
 uart = []
 wifi = ["net", "dep:craftcore-store", "dep:embedded-storage"]
+# the line protocol on Bluetooth LE, beside the Wi-Fi
+ble = ["wifi", "dep:trouble-host", "dep:bt-hci-transport", "dep:heapless", "dep:static_cell"]
 # the radio chip of a Pico W and a Pico 2 W, which the LED is on too
 cyw43 = ["wifi", "dep:cyw43"]
+# its Bluetooth, which a Pico W's half of 1 MB has no room for beside the Wi-Fi
+cyw43_ble = ["ble", "cyw43/bluetooth", "dep:bt-hci", "dep:embedded-io", "dep:embedded-io-async"]
 # an STM32's Ethernet
 eth = ["net"]
 net = ["dep:embassy-net", "dep:embassy-sync"]
@@ -77,10 +81,19 @@ esp-bootloader-esp-idf = { version = "0.7", default-features = false, optional =
 # Wi-Fi: Espressif's radio library, and the threads it runs in. They start when there is a network to join
 esp-alloc = { version = "0.12", optional = true }
 esp-rtos = { version = "0.5", features = ["esp-radio", "esp-alloc"], optional = true }
-esp-radio = { version = "=1.0.0-rc.0", features = ["wifi", "unstable"], optional = true }
+esp-radio = { version = "=1.0.0-rc.0", features = ["wifi", "ble", "coex", "unstable"], optional = true }
+# The Bluetooth host, over the radio's HCI. Its attribute table is made by macros, in craft only: a program needs none
+trouble-host = { version = "0.8", default-features = false, features = ["peripheral", "gatt", "derive", "security", "default-packet-pool"], optional = true }
+bt-hci-transport = { version = "0.1", optional = true }
+heapless = { version = "0.9", optional = true }
+static_cell = { version = "2", optional = true }
 nb = { version = "1", optional = true }
 critical-section = "1"
 cyw43 = { version = "0.7", optional = true }
+# of the version that cyw43 speaks: the host has a newer one
+bt-hci = { version = "0.8", optional = true }
+embedded-io = { version = "0.7", optional = true }
+embedded-io-async = { version = "0.7", optional = true }
 craftcore-store = { path = "../craftcore-store", features = ["seal"], optional = true }
 embassy-net = { version = "0.9", features = ["tcp", "udp", "dns", "dhcpv4", "dhcpv4-hostname", "medium-ethernet", "proto-ipv4", "multicast", "auto-icmp-echo-reply"], optional = true }
 embassy-sync = { version = "0.8", optional = true }
