@@ -3,26 +3,26 @@
 //! and both ends of it.
 
 use core::cell::{Cell, RefCell};
-use core::convert::Infallible;
 
 use craftcore::fw::{Update, TRIAL_MS};
 use craftcore::{Craft, Device, Info, Input, Platform, Reply, Sha256, Sink};
 use craftcore_boot::layout::STM32WL_256K as LAYOUT;
 use craftcore_boot::{prepare, BootSlots};
-use embedded_storage::nor_flash::{ErrorType, NorFlash, ReadNorFlash};
+use embedded_storage::nor_flash::{ErrorType, NorFlash, NorFlashErrorKind, ReadNorFlash};
 
 const PAGE: usize = 2048;
 
-/// 256 kB that behave as flash does: writing only clears bits, in words of eight bytes, and erasing is by the page
-struct Ram(Vec<u8>);
+/// 256 kB that behave as flash does: writing only clears bits, in words of eight bytes, and erasing is by the page.
+/// The second is a word that reads as erased and is refused until its page is erased, as a reset can leave one
+struct Ram(Vec<u8>, Option<u32>);
 
 impl ErrorType for Ram {
-    type Error = Infallible;
+    type Error = NorFlashErrorKind;
 }
 
 impl ReadNorFlash for Ram {
     const READ_SIZE: usize = 1;
-    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Infallible> {
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), NorFlashErrorKind> {
         bytes.copy_from_slice(&self.0[offset as usize..offset as usize + bytes.len()]);
         Ok(())
     }
@@ -34,12 +34,16 @@ impl ReadNorFlash for Ram {
 impl NorFlash for Ram {
     const WRITE_SIZE: usize = 8;
     const ERASE_SIZE: usize = PAGE;
-    fn erase(&mut self, from: u32, to: u32) -> Result<(), Infallible> {
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), NorFlashErrorKind> {
+        self.1 = self.1.filter(|at| !(from..to).contains(at));
         assert!(from as usize % PAGE == 0 && to as usize % PAGE == 0);
         self.0[from as usize..to as usize].fill(0xff);
         Ok(())
     }
-    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Infallible> {
+    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), NorFlashErrorKind> {
+        if self.1.is_some_and(|at| (offset..offset + bytes.len() as u32).contains(&at)) {
+            return Err(NorFlashErrorKind::Other);
+        }
         assert!(offset % 8 == 0 && bytes.len() % 8 == 0);
         for (to, from) in self.0[offset as usize..].iter_mut().zip(bytes) {
             assert!(*to == 0xff || *to == *from || *from == 0, "flash written twice at {offset:#x}");
@@ -144,7 +148,7 @@ fn slot_a(flash: &RefCell<Ram>, n: usize) -> Vec<u8> {
 
 /// A flash with a bootloader's version and a first program in slot A, as a debug probe leaves it
 fn fresh(first: &[u8]) -> RefCell<Ram> {
-    let mut ram = Ram(vec![0xff; 256 * 1024]);
+    let mut ram = Ram(vec![0xff; 256 * 1024], None);
     ram.0[LAYOUT.settings.at as usize..][..LAYOUT.settings.size as usize].fill(0x5e);
     ram.0[LAYOUT.boot_version() as usize..][..16].copy_from_slice(b"0.1.0\0\0\0\0\0\0\0\0\0\0\0");
     ram.0[LAYOUT.active.at as usize..][..first.len()].copy_from_slice(first);
@@ -249,6 +253,26 @@ fn an_update_as_its_difference_from_the_program_the_exchange_left() {
 }
 
 #[test]
+fn a_word_of_the_notes_that_the_flash_refuses() {
+    let new = image(30_000, 2);
+    let flash = fresh(&image(40_000, 1));
+    let feed = || ();
+    let refused = Some(LAYOUT.state.at + 8);
+    let mut fw = Running::start(&flash, &feed, "1.0.0");
+    flash.borrow_mut().1 = refused;
+    fw.send(&new, "1.1.0");
+    assert_eq!(fw.ask("++fw install"), "ok restarting\n");
+    let mut fw = Running::start(&flash, &feed, "1.1.0");
+    assert_eq!(slot_a(&flash, new.len()), new);
+    flash.borrow_mut().0[LAYOUT.state.at as usize + 8..][..8].fill(0xff);
+    flash.borrow_mut().1 = refused;
+    assert_eq!(fw.ask("++fw confirm"), "ok confirmed\n");
+    let mut fw = Running::start(&flash, &feed, "1.1.0");
+    assert_eq!(slot_a(&flash, new.len()), new);
+    assert!(fw.ask("++fw").contains("normal"));
+}
+
+#[test]
 fn a_program_nobody_confirms_goes_back() {
     let (old, new) = (image(40_000, 1), image(52_345, 2));
     let flash = fresh(&old);
@@ -292,7 +316,7 @@ fn an_image_larger_than_the_room() {
 
 #[test]
 fn a_board_without_the_bootloader() {
-    let flash = RefCell::new(Ram(vec![0xff; 256 * 1024]));
+    let flash = RefCell::new(Ram(vec![0xff; 256 * 1024], None));
     let feed = || ();
     let mut fw = Running::start(&flash, &feed, "1.0.0");
     assert_eq!(fw.ask("++fw"), "fw-test 1.0.0 (board), boot none, normal, slot B: empty\n");

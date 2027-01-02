@@ -93,6 +93,11 @@ from a .fw file…**. It sends the file, waits through the exchange and confirms
   place, which takes longer the further the exchange had come, over half a second towards its end: resets that keep
   coming faster than that hold it in place until they stop. A reset after the exchange finds a program that nobody
   has confirmed yet, and the previous one is brought back, as after any restart on trial.
+- **Opening the serial port can restart the board**: its USB chip's control lines reach the reset now and then. On trial
+  that brings the previous program back, so keep the port open from `++fw install` to `++fw confirm`, as `update.py` does.
+- **A reset while the flash is written** can leave a word that reads as erased and that the flash refuses (PROGERR). In
+  the bootloader's notes that stopped every later update with "error: fw flash", seen on a board with 0.4.2. From 0.4.3
+  on the notes are erased and written again; a board stuck on an older version needs 0.4.3 written with a probe, once.
 - **Writing the program with a probe while it is on trial** leaves the bootloader's note in place: at the next
   restart it exchanges the slots back, and the program just written goes to slot B. Confirm first (`++fw confirm`),
   or erase the chip and start over.

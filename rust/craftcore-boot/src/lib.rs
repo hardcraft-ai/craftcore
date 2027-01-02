@@ -211,6 +211,17 @@ impl<'a, F: NorFlash> BootSlots<'a, F> {
         let mut word = AlignedBuffer([0; 32]);
         f(&mut BlockingFirmwareState::new(self.part(self.layout.state), &mut word.0[..F::WRITE_SIZE.max(F::READ_SIZE)]))
     }
+
+    /// Writes a note. A reset in the middle of an earlier one can leave a word that reads as erased and that an STM32's
+    /// flash still refuses to write, before the page is erased: without the second try such a board could never be
+    /// updated again. Erased notes alone say that the program in slot A starts, should the power go in between.
+    fn note<E>(&self, f: impl Fn(&mut BlockingFirmwareState<'_, Part<'a, F>>) -> Result<(), E>) -> Result<(), Fault> {
+        if self.notes(&f).is_ok() {
+            return Ok(());
+        }
+        self.part(self.layout.state).erase(0, self.layout.state.size).map_err(|_| Fault)?;
+        self.notes(&f).map_err(|_| Fault)
+    }
 }
 
 impl<F: NorFlash> Slots for BootSlots<'_, F> {
@@ -253,10 +264,10 @@ impl<F: NorFlash> Slots for BootSlots<'_, F> {
     }
 
     async fn install(&mut self) -> Result<(), Fault> {
-        self.notes(|n| n.mark_updated()).map_err(|_| Fault)
+        self.note(|n| n.mark_updated())
     }
 
     async fn confirm(&mut self) -> Result<(), Fault> {
-        self.notes(|n| n.mark_booted()).map_err(|_| Fault)
+        self.note(|n| n.mark_booted())
     }
 }
