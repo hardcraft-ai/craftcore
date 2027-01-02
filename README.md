@@ -25,7 +25,7 @@ For a Raspberry Pi Pico (`fw-pico/`):
 - **Firmware update** over the same protocol (`++fw`), on the RP2040 and the RP2350 through a bootloader with a staging slot: a new
   image starts on trial and the previous one comes back by itself if it is not confirmed.
   Where the sender knows the program that runs, only the changes go over the line, a few per cent of the image
-  ([common/delta.h](common/delta.h)); on the ESP32 as well, not yet in the Rust craftcore.
+  ([common/delta.h](common/delta.h)); on the ESP32 and in the Rust craftcore as well.
   Tried on a Pico W and a Maker ESP32. hello with a small change, sent over USB: 7 s instead of 15 s on the Pico W, whose
   bootloader then takes its 21 s to exchange the programs either way, and 13 s instead of 137 s on the ESP32. Over
   Bluetooth LE a line of `++fw data` must fit one write (244 bytes with an MTU of 247) on a Pico, which ends a line with every write.

@@ -53,6 +53,7 @@
 #[cfg(test)]
 extern crate std;
 
+mod delta;
 pub mod fw;
 pub mod mdns;
 pub mod web;

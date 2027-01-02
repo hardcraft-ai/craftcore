@@ -85,6 +85,11 @@ A port to another chip is a [`Layout`](craftcore-boot/src/lib.rs) (where the boo
 are), a bootloader of some forty lines like [boot-stm32wl](boot-stm32wl/src/main.rs), and the program linked to
 start at slot A.
 
+Only what changes need go over the line ([common/delta.h](../common/delta.h)): a host that has the file of the program
+that runs (`update.py --from OLD.fw`, or a browser that sent it) asks `++fw base`, and sends the difference after
+`++fw delta`. A program written with a probe since the last update is not the one slot A's manifest names; `++fw base`
+checks that, and the whole image goes.
+
 One thing differs from a Pico. After an update `++fw` shows slot B as empty, where a Pico names the previous version:
 Embassy's bootloader leaves the previous program one page further on than an image is received to. It is there, and
 it comes back if the new one is not confirmed.
@@ -122,7 +127,8 @@ its id and make the key. The sealing is the RustCrypto project's XChaCha20-Poly1
 `tests/run.sh` at the top of the repository feeds the same bytes (commands, plain lines, both line ends, ESC, lines
 too long, text that is not UTF-8) to the C craftcore and to this crate, each with the same test device, and compares
 every byte of what they answer. It needs `cargo`; `cargo test` in `craftcore/` runs the crate's own, the `++fw`
-commands on two slots in memory among them.
+commands on two slots in memory among them. It also sends differences made by the console's own code to this crate's
+`++fw`, whole and damaged ones, as it does to the Pico's.
 
 `cargo test` in `craftcore-boot/` takes images the whole way round on a flash in memory, with the bootloader's own
 code doing the exchange: received, exchanged, on trial, confirmed; not confirmed and brought back; a second update

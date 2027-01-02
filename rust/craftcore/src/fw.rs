@@ -7,12 +7,16 @@
 //! exchange and restarts. The new program then runs **on trial**: `++fw confirm` keeps it, and a restart before that,
 //! or five minutes without it, brings the previous program back.
 //!
+//! A host that knows the program in slot A sends only what changes: `++fw base` says which program that is, and after
+//! `++fw delta` what comes in `data` is the difference from it. What is made of it is checked as any image is.
+//!
 //! This module is the protocol and the checking. The flash and the bootloader are the platform's, behind [`Slots`].
 //! A firmware keeps one [`Update`], hands it `++fw` from [`Platform::fw`](crate::Platform::fw), and calls
 //! [`Update::poll`] from its loop.
 
 use core::fmt::Write;
 
+use crate::delta::{Delta, Piece};
 use crate::text::head;
 use crate::{Reply, Sha256, Str};
 
@@ -20,6 +24,9 @@ use crate::{Reply, Sha256, Str};
 pub const BLOCK: usize = 256;
 /// An unconfirmed program is given this long before the previous one comes back.
 pub const TRIAL_MS: u32 = 300_000;
+
+/// Written for one line of a difference at most: a reply comes in time, whatever is copied.
+const DELTA_ROOM: u32 = 8192;
 
 const MANIFEST_MAGIC: u32 = 0x464d_4342; // "BCMF"
 const FILE_MAGIC: &[u8; 4] = b"BCFW";
@@ -158,12 +165,21 @@ pub trait Slots {
     /// stretch: the place to feed a watchdog.
     async fn read(&mut self, slot: Slot, offset: u32, buf: &mut [u8]) -> Result<(), Fault>;
     /// One block into slot B, at a multiple of [`BLOCK`]. A block that starts an erase unit of the flash erases the
-    /// unit first. An image comes in rising order from 0; the manifest goes to [`Slots::room`].
+    /// unit first. An image comes in rising order from 0; the manifest goes to [`Slots::room`]. Slot A is read between
+    /// the blocks when the image comes as a difference.
     async fn write(&mut self, offset: u32, block: &[u8; BLOCK]) -> Result<(), Fault>;
     /// Asks the bootloader to exchange the slots at the next start.
     async fn install(&mut self) -> Result<(), Fault>;
     /// The program on trial stays.
     async fn confirm(&mut self) -> Result<(), Fault>;
+}
+
+/// A difference from the program in slot A, being received.
+struct Patch {
+    /// Bytes of the difference, and how many of them are done with
+    size: u32,
+    taken: u32,
+    delta: Delta,
 }
 
 /// The `++fw` commands on top of a platform's [`Slots`].
@@ -178,6 +194,8 @@ pub struct Update<S> {
     staged: bool,
     size: u32,
     received: u32,
+    /// None: the image itself is received
+    patch: Option<Patch>,
     sha256: [u8; 32],
     rx_version: Str<24>,
     block: [u8; BLOCK],
@@ -200,6 +218,7 @@ impl<S: Slots> Update<S> {
             staged: false,
             size: 0,
             received: 0,
+            patch: None,
             sha256: [0; 32],
             rx_version: Str::new(),
             block: [0xff; BLOCK],
@@ -241,7 +260,9 @@ impl<S: Slots> Update<S> {
             return;
         }
         match cmd {
+            "base" => self.base(reply).await,
             "begin" => self.begin(rest, reply).await,
+            "delta" => self.delta(rest, reply).await,
             "data" => self.data(rest, reply).await,
             "end" => self.end(reply).await,
             "install" => {
@@ -266,7 +287,7 @@ impl<S: Slots> Update<S> {
                 }
                 reply.text("ok confirmed\n");
             }
-            _ => reply.text("error: fw status | verify | begin | data | end | install | confirm\n"),
+            _ => reply.text("error: fw status | verify | base | begin | delta | data | end | install | confirm\n"),
         }
     }
 
@@ -352,10 +373,48 @@ impl<S: Slots> Update<S> {
         }
         self.size = size as u32;
         self.received = 0;
+        self.patch = None;
         self.sha256 = sum;
         self.rx_version.clear();
         let _ = self.rx_version.write_str(version);
         self.receiving = true;
+        reply.text("ok 0\n");
+    }
+
+    /// The program in slot A, as a difference is made from it. Only when it is what its manifest says: one written
+    /// with a probe since the last update is not, and the host then sends the whole image.
+    async fn base(&mut self, reply: &mut Reply<'_>) {
+        let Some(m) = self.manifest(Slot::A).await else {
+            reply.text(NO_MANIFEST);
+            return;
+        };
+        if !self.matches(Slot::A, m.size, &m.sha256).await {
+            reply.text("error: fw slot A is not what its manifest says\n");
+            return;
+        }
+        let _ = write!(reply, "ok {} ", m.size);
+        for b in m.sha256 {
+            let _ = write!(reply, "{b:02x}");
+        }
+        reply.text("\n");
+    }
+
+    /// Between begin and the first data: what comes is a difference of so many bytes, and the offsets are in it
+    async fn delta(&mut self, mut rest: Option<&str>, reply: &mut Reply<'_>) {
+        let size = word(&mut rest, 11).map_or(0, number);
+        let Some(size) = u32::try_from(size).ok().filter(|&n| n != 0) else {
+            reply.text("error: fw delta <bytes>\n");
+            return;
+        };
+        if !self.receiving || self.received != 0 || self.patch.as_ref().is_some_and(|p| p.taken != 0) {
+            reply.text("error: fw begin first\n");
+            return;
+        }
+        let Some(old) = self.manifest(Slot::A).await else {
+            reply.text(NO_MANIFEST);
+            return;
+        };
+        self.patch = Some(Patch { size, taken: 0, delta: Delta::new(self.size, old.size) });
         reply.text("ok 0\n");
     }
 
@@ -367,24 +426,67 @@ impl<S: Slots> Update<S> {
         };
         let mut chunk = [0u8; 384];
         let n = base64(data.trim_start_matches(' '), &mut chunk).unwrap_or(0);
-        if n == 0 || number(offset) != self.received as u64 || self.received as u64 + n as u64 > self.size as u64 {
-            let _ = writeln!(reply, "error: fw expected {}", self.received); // the sender continues from here
+        let (got, all) = self.patch.as_ref().map_or((self.received, self.size), |p| (p.taken, p.size));
+        if n == 0 || number(offset) != got as u64 || n as u64 > (all - got) as u64 {
+            let _ = writeln!(reply, "error: fw expected {got}"); // the sender continues from here
             return;
         }
-        for &byte in &chunk[..n] {
+        let done = match self.patch.take() {
+            // It may take less than it was given, or nothing, while it copies: the sender goes on from the reply
+            Some(mut patch) => {
+                let done = self.apply(&mut patch, &chunk[..n]).await;
+                self.patch = Some(patch);
+                done
+            }
+            None => self.take(&chunk[..n]).await.map(|()| self.received).map_err(|Fault| FLASH),
+        };
+        match done {
+            Ok(got) => {
+                let _ = writeln!(reply, "ok {got}");
+            }
+            Err(why) => {
+                self.receiving = false;
+                reply.text(why);
+            }
+        }
+    }
+
+    /// The difference's next bytes: how many of it are done with after them.
+    async fn apply(&mut self, patch: &mut Patch, input: &[u8]) -> Result<u32, &'static str> {
+        let mut turn = patch.delta.turn(input, DELTA_ROOM);
+        let mut b = [0; 64];
+        while let Some(piece) = patch.delta.next(&mut turn, b.len()).map_err(|_| UNFIT)? {
+            let n = match piece {
+                Piece::Byte(byte) => {
+                    b[0] = byte;
+                    1
+                }
+                Piece::Copy { from, len } => {
+                    self.slots.read(Slot::A, from, &mut b[..len]).await.map_err(|Fault| FLASH)?;
+                    len
+                }
+            };
+            self.take(&b[..n]).await.map_err(|Fault| FLASH)?;
+        }
+        patch.taken += turn.taken();
+        if patch.delta.whole() && patch.taken != patch.size {
+            return Err(UNFIT); // the program is whole and the difference goes on
+        }
+        Ok(patch.taken)
+    }
+
+    /// The image's next bytes: into slot B, a block at a time.
+    async fn take(&mut self, data: &[u8]) -> Result<(), Fault> {
+        for &byte in data {
             self.block[self.received as usize % BLOCK] = byte;
             self.received += 1;
             if self.received as usize % BLOCK == 0 || self.received == self.size {
                 let start = (self.received - 1) / BLOCK as u32 * BLOCK as u32;
                 self.block[(self.received - start) as usize..].fill(0xff);
-                if self.slots.write(start, &self.block).await.is_err() {
-                    self.receiving = false;
-                    reply.text(FLASH);
-                    return;
-                }
+                self.slots.write(start, &self.block).await?;
             }
         }
-        let _ = writeln!(reply, "ok {}", self.received);
+        Ok(())
     }
 
     async fn end(&mut self, reply: &mut Reply<'_>) {
@@ -439,6 +541,8 @@ impl<S: Slots> Update<S> {
 }
 
 const FLASH: &str = "error: fw flash\n";
+const NO_MANIFEST: &str = "error: fw no manifest\n";
+const UNFIT: &str = "error: fw delta does not fit\n";
 const BEGIN: &str = "error: fw begin <size> <sha256> <target> <version>\n";
 
 /// The next word of what is left of a line, at most `max` bytes of it.
@@ -682,7 +786,7 @@ mod tests {
         let (image, sum) = image(600);
         assert_eq!(ask_as(&mut u, &format!("begin 600 {sum} board 1.3.0"), false), "error: firmware can only be changed over USB or Bluetooth\n");
         assert_eq!(ask_as(&mut u, "status", false), "fw-test 1.2.3 (board), boot 0.1.0, normal, slot B: empty\n");
-        assert_eq!(ask(&mut u, "fly"), "error: fw status | verify | begin | data | end | install | confirm\n");
+        assert_eq!(ask(&mut u, "fly"), "error: fw status | verify | base | begin | delta | data | end | install | confirm\n");
         assert_eq!(ask(&mut u, &format!("begin 600 {sum} board")), "error: fw begin <size> <sha256> <target> <version>\n");
         assert_eq!(ask(&mut u, "begin 600 abcd board 1.3.0"), "error: fw begin <size> <sha256> <target> <version>\n");
         assert_eq!(ask(&mut u, &format!("begin 600 {sum} other 1.3.0")), "error: fw image is for another board, this is board\n");
@@ -749,6 +853,72 @@ mod tests {
         u.slots.fail = true;
         assert_eq!(ask(&mut u, &format!("data 0 {}", b64(&image[..288]))), "error: fw flash\n");
         assert_eq!(ask(&mut u, &format!("data 0 {}", b64(&image[..288]))), "error: fw begin first\n");
+    }
+
+    /// A board that runs `a`, with its manifest
+    fn board_with(a: &[u8]) -> Update<Ram> {
+        let mut u = update();
+        let mut s = Sha256::new();
+        s.update(a);
+        u.slots.a[..a.len()].copy_from_slice(a);
+        u.slots.a[ROOM..][..Manifest::SIZE].copy_from_slice(&Manifest::new(a.len() as u32, s.finish(), "1.2.3", "board").to_bytes());
+        u
+    }
+
+    #[test]
+    fn a_difference_from_the_program_that_runs() {
+        let (a, sum) = image(3000);
+        let mut u = board_with(&a);
+        assert_eq!(ask(&mut u, "base"), format!("ok 3000 {sum}\n"));
+        assert_eq!(ask_as(&mut u, "base", false), "error: firmware can only be changed over USB or Bluetooth\n");
+
+        // the same but for one byte, and three more at the end
+        let mut new = a.clone();
+        new[1000] ^= 1;
+        new.extend_from_slice(&[7, 8, 9]);
+        let mut s = Sha256::new();
+        s.update(&new);
+        let new_sum = hex(&s.finish());
+        let stream = [0, 0xb8, 0x17, 0, 0xe8, 7, 1, new[1000], 0xcf, 15, 3, 7, 8, 9];
+        let begin = format!("begin 3003 {new_sum} board 1.3.0");
+        assert_eq!(ask(&mut u, "delta 14"), "error: fw begin first\n");
+        assert_eq!(ask(&mut u, &begin), "ok 0\n");
+        assert_eq!(ask(&mut u, "delta"), "error: fw delta <bytes>\n");
+        assert_eq!(ask(&mut u, "delta 0"), "error: fw delta <bytes>\n");
+        assert_eq!(ask(&mut u, "delta 4294967297"), "error: fw delta <bytes>\n");
+        assert_eq!(ask(&mut u, "delta 14"), "ok 0\n");
+        assert_eq!(ask(&mut u, "delta 14"), "ok 0\n"); // asked again after a lost reply
+        assert_eq!(ask(&mut u, &format!("data 0 {}", b64(&stream[..5]))), "ok 5\n");
+        assert_eq!(ask(&mut u, "delta 14"), "error: fw begin first\n");
+        assert_eq!(ask(&mut u, &format!("data 0 {}", b64(&stream[..5]))), "error: fw expected 5\n");
+        assert_eq!(ask(&mut u, "end"), "error: fw image incomplete\n");
+        assert_eq!(ask(&mut u, &format!("data 5 {}", b64(&stream[5..]))), "ok 14\n");
+        assert_eq!(ask(&mut u, "end"), "ok staged\n");
+        assert_eq!(&u.slots.b[..3003], &new[..]);
+
+        // bytes after the program is whole, and a stream for no program of these
+        assert_eq!(ask(&mut u, &begin), "ok 0\n");
+        assert_eq!(ask(&mut u, "delta 15"), "ok 0\n");
+        assert_eq!(ask(&mut u, &format!("data 0 {}", b64(&[&stream[..], &[0]].concat()))), "error: fw delta does not fit\n");
+        assert_eq!(ask(&mut u, "end"), "error: fw image incomplete\n");
+        assert_eq!(ask(&mut u, "install"), "error: fw nothing staged\n");
+
+        // flash that fails is told as that, and the next begin takes an image again
+        assert_eq!(ask(&mut u, &begin), "ok 0\n");
+        assert_eq!(ask(&mut u, "delta 14"), "ok 0\n");
+        u.slots.fail = true;
+        assert_eq!(ask(&mut u, &format!("data 0 {}", b64(&stream))), "error: fw flash\n");
+        u.slots.fail = false;
+        send(&mut u, &new, &new_sum, "1.3.0");
+        assert_eq!(ask(&mut u, "end"), "ok staged\n");
+
+        // a program written with a probe since is not what the manifest says: no difference can be made from it
+        u.slots.a[5] ^= 1;
+        assert_eq!(ask(&mut u, "base"), "error: fw slot A is not what its manifest says\n");
+        let mut u = update();
+        assert_eq!(ask(&mut u, "base"), "error: fw no manifest\n");
+        assert_eq!(ask(&mut u, &begin), "ok 0\n");
+        assert_eq!(ask(&mut u, "delta 14"), "error: fw no manifest\n");
     }
 
     #[test]
